@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
+import { NewsArchiveIndex } from "@/components/news-archive-index";
 import { NewsDate } from "@/components/news-date";
 import { renderNewsBody } from "@/lib/news";
-import { getPublishedPost } from "@/lib/news-store";
+import { getPublishedPost, listPublishedPosts } from "@/lib/news-store";
 
 export const dynamic = "force-dynamic";
 
@@ -25,20 +26,27 @@ type NewsPostPageProps = {
  */
 export default async function NewsPostPage({ params }: NewsPostPageProps) {
   const { slug } = await params;
-  const post = await getPublishedPost(slug).catch(() => null);
+
+  // El archivo viaja con la noticia para el rail: es el mismo índice que el
+  // listado, con la entrada que se está leyendo marcada. Si el archivo no se
+  // puede leer, la noticia se lee igual, sin rail.
+  const [post, posts] = await Promise.all([
+    getPublishedPost(slug).catch(() => null),
+    listPublishedPosts().catch(() => []),
+  ]);
 
   if (post === null) {
     notFound();
   }
 
   return (
-    <article className="news-article">
+    <article className="league-doc">
       <Link href="/noticias" className="news-back">
         <ArrowLeft size={14} aria-hidden="true" />
         Noticias
       </Link>
 
-      <header className="news-article-head">
+      <header className="news-article-head league-page-intro">
         <NewsDate publishedAt={post.publishedAt} />
         <h1>{post.title}</h1>
         {post.summary !== null ? (
@@ -46,17 +54,25 @@ export default async function NewsPostPage({ params }: NewsPostPageProps) {
         ) : null}
       </header>
 
-      <div
-        className="news-body"
-        dangerouslySetInnerHTML={{ __html: renderNewsBody(post.body) }}
-      />
+      <div className="league-doc-body">
+        <div className="league-doc-rail">
+          <NewsArchiveIndex posts={posts} currentSlug={post.slug} />
+        </div>
 
-      <footer className="news-article-foot">
-        <Link href="/noticias" className="news-back">
-          <ArrowLeft size={14} aria-hidden="true" />
-          Volver a Noticias
-        </Link>
-      </footer>
+        <div className="league-doc-reading">
+          <div
+            className="news-body"
+            dangerouslySetInnerHTML={{ __html: renderNewsBody(post.body) }}
+          />
+
+          <footer className="news-article-foot">
+            <Link href="/noticias" className="news-back">
+              <ArrowLeft size={14} aria-hidden="true" />
+              Volver a Noticias
+            </Link>
+          </footer>
+        </div>
+      </div>
     </article>
   );
 }

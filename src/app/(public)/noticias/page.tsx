@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
+import { NewsArchiveIndex } from "@/components/news-archive-index";
 import { NewsDate } from "@/components/news-date";
 import { newsExcerpt } from "@/lib/news";
 import { listPublishedPosts, type NewsPost } from "@/lib/news-store";
@@ -33,7 +34,7 @@ export default async function NewsPage() {
 
   if (posts === null) {
     return (
-      <div className="news-page">
+      <div className="league-doc">
         <NewsHeading />
         <section className="news-state" aria-labelledby="news-error-title">
           <WarningCircle size={28} aria-hidden="true" />
@@ -46,7 +47,7 @@ export default async function NewsPage() {
 
   if (posts.length === 0) {
     return (
-      <div className="news-page">
+      <div className="league-doc">
         <NewsHeading />
         <section className="news-state" aria-labelledby="news-empty-title">
           <h2 id="news-empty-title">Todavía no hay ninguna noticia publicada</h2>
@@ -59,33 +60,48 @@ export default async function NewsPage() {
   const [lead, ...earlier] = posts;
 
   return (
-    <div className="news-page">
+    <div className="league-doc">
       <NewsHeading />
 
-      <article className="news-lead">
-        <Link href={`/noticias/${lead.slug}`} aria-labelledby="news-lead-title">
-          <NewsDate publishedAt={lead.publishedAt} />
-          <h2 id="news-lead-title">{lead.title}</h2>
-          <p>{newsExcerpt(lead.summary, lead.body)}</p>
-          <span className="news-more">
-            Leer la noticia
-            <ArrowUpRight size={14} aria-hidden="true" />
-          </span>
-        </Link>
-      </article>
+      <div className="league-doc-body">
+        <div className="league-doc-rail">
+          <NewsArchiveIndex posts={posts} currentSlug={lead.slug} />
+        </div>
 
-      {earlier.length > 0 ? (
-        <section className="news-archive" aria-labelledby="news-archive-title">
-          <h2 id="news-archive-title">Noticias anteriores</h2>
-          <ul className="news-list">
-            {earlier.map((post) => (
-              <li key={post.id}>
-                <NewsItem post={post} />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+        <div className="league-doc-reading">
+          <article className="news-lead league-doc-section">
+            <div className="news-lead-body">
+              <NewsDate publishedAt={lead.publishedAt} />
+              <h2>
+                <Link href={`/noticias/${lead.slug}`}>{lead.title}</Link>
+              </h2>
+              <p>{newsExcerpt(lead.summary, lead.body)}</p>
+              <span className="news-more">
+                Leer la noticia
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </span>
+            </div>
+          </article>
+
+          {earlier.length > 0 ? (
+            <section
+              className="news-archive league-doc-section"
+              aria-labelledby="news-archive-title"
+            >
+              <h2 id="news-archive-title" className="league-doc-heading">
+                Noticias anteriores
+              </h2>
+              <ul className="news-list">
+                {earlier.map((post) => (
+                  <li key={post.id}>
+                    <NewsItem post={post} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
+      </div>
     </div>
   );
 }
@@ -93,7 +109,7 @@ export default async function NewsPage() {
 /** El título y la entradilla de la sección; común a la lista y a sus dos estados. */
 function NewsHeading() {
   return (
-    <header className="news-heading">
+    <header className="news-heading league-page-intro">
       <h1>Noticias</h1>
       <p>Los avisos de la organización sobre la liga: ediciones, calendario y normas.</p>
     </header>
@@ -101,23 +117,22 @@ function NewsHeading() {
 }
 
 /**
- * Una noticia del archivo: fecha, titular y entradilla, todo enlazado.
+ * Una noticia del archivo: fecha, titular y entradilla.
  *
- * Sin «Leer la noticia»: en la lista se repite en cada fila y sobra, porque la
- * fila entera es el enlace. El enlace ocupa la fila completa —es un blanco cómodo
- * en móvil— pero su nombre accesible es solo el titular (`aria-labelledby`): sin
- * él, el lector de pantalla anunciaría la fecha y la entradilla como nombre.
+ * Sin «Leer la noticia»: en la lista se repite en cada fila y sobra. El titular
+ * es el enlace y su pseudo-elemento lo estira hasta la fila entera —un blanco
+ * cómodo en móvil—, de modo que el nombre accesible es el titular y no la fecha
+ * con la entradilla: un nombre que no contuviera el texto visible incumpliría
+ * 2.5.3 y, si lo contuviera, anunciaría tres frases por fila.
  */
 function NewsItem({ post }: { post: NewsPost }) {
-  const titleId = `news-title-${post.id}`;
-
   return (
     <article className="news-item">
-      <Link href={`/noticias/${post.slug}`} aria-labelledby={titleId}>
-        <NewsDate publishedAt={post.publishedAt} />
-        <h3 id={titleId}>{post.title}</h3>
-        <p>{newsExcerpt(post.summary, post.body)}</p>
-      </Link>
+      <NewsDate publishedAt={post.publishedAt} />
+      <h3>
+        <Link href={`/noticias/${post.slug}`}>{post.title}</Link>
+      </h3>
+      <p>{newsExcerpt(post.summary, post.body)}</p>
     </article>
   );
 }
