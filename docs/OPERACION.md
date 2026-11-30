@@ -1112,10 +1112,13 @@ de audiencia, descrita abajo, sin modificar ese campo.
   se vuelve a resolver una sola vez.
 - Un fallo **no** mueve `lastSuccessAt`; sale en `streamsError`.
 
-### Tarjetas de Twitch en la portada
+### Directos en la portada
 
-- Hasta **5 canales únicos** de participantes que la clasificación marca en directo. Sin
-  credenciales, miniatura pública del CDN de Twitch, usuario canónico y espectadores desconocidos.
+- Hasta **5 participantes** que la clasificación marca en directo, una entrada por jugador: quien
+  emite en varias plataformas aparece una sola vez. El bloque media enlaza a la plataforma principal
+  (Twitch, después Kick y YouTube): con Twitch enseña su miniatura y su audiencia; sin Twitch, el
+  mismo panel con el glifo de la plataforma viva. Sin credenciales, miniatura pública del CDN de
+  Twitch, usuario canónico y espectadores desconocidos.
 - Con `TWITCH_CLIENT_ID` y `TWITCH_CLIENT_SECRET`, se consulta
   [Helix Get Streams](https://dev.twitch.tv/docs/api/reference/streams) para los primeros **100**
   canales candidatos, en un lote. Se conservan solo los canales de la liga que Twitch devuelve
@@ -1128,8 +1131,10 @@ de audiencia, descrita abajo, sin modificar ese campo.
 - Token de aplicación por [client credentials](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/#client-credentials-grant-flow),
   con validación al crearlo y al reutilizarlo tras 55 minutos. Un `401` permite una sola renovación;
   errores, cuota o timeout conservan las miniaturas de la liga con espectadores desconocidos.
-- `unavailable` señala que la audiencia no pudo verificarse, aunque haya tarjetas; `ok` con lista
-  vacía significa que no hay canales candidatos o Twitch no devuelve ninguno en directo.
+- `unavailable` señala que la audiencia no pudo verificarse, aunque haya participantes; `ok` con
+  lista vacía significa que no hay canales candidatos o Twitch no devuelve ninguno en directo. La
+  portada distingue ese vacío del que no se pudo comprobar: con la clasificación degradada o Twitch
+  caído no afirma que no haya nadie en directo.
 - La caché es local al proceso/isolate; un arranque en frío vuelve a consultar. Las miniaturas
   pueden tener la antigüedad propia del CDN de Twitch. Configuración en
   [`DESPLIEGUE.md`](./DESPLIEGUE.md#previews-base-desarrollo).
