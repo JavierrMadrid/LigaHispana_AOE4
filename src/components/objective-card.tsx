@@ -24,8 +24,9 @@ import {
  * lista entera de participantes no vive aquí: se enseña en la ventana que abre la
  * tarjeta (`ObjectiveDialogCard`).
  *
- * Es presentacional: quien la coloca decide el alto —y el `BorderGlow` que le
- * pinta el cromo— y le pone encima el botón que abre la clasificación.
+ * Es presentacional: quien la coloca decide el alto y el cromo —el `BorderGlow`
+ * de la tarjeta suelta o la superficie de la familia, sin caja propia— y le pone
+ * encima el botón que abre la clasificación.
  */
 
 /** Id estable de `por-tierra-y-agua`, que lista el pool de mapas. */
@@ -43,6 +44,12 @@ type ObjectiveSummaryProps = {
    * del objetivo.
    */
   note?: ReactNode;
+  /**
+   * Nivel del título. `h3` cuando el objetivo es una tarjeta suelta del grupo y
+   * `h4` cuando es subobjetivo de una familia: la cabeza ya es el `h3` que lo
+   * agrupa, y el lector de pantalla no debe oír a los hijos como hermanos suyos.
+   */
+  titleAs?: "h3" | "h4";
 };
 
 export function ObjectiveSummary({
@@ -50,33 +57,38 @@ export function ObjectiveSummary({
   mapPool = [],
   actionLabel = "Ver clasificación",
   note,
+  titleAs: Title = "h3",
 }: ObjectiveSummaryProps) {
   return (
-    <div className="flex h-full flex-col p-4">
+    <div className="objective-summary flex h-full flex-col p-4">
       <div className="flex items-center gap-3">
         <span className="flex size-11 shrink-0 items-center justify-center rounded-md border border-line bg-surface-raised">
           <ObjectiveIcon option={option} className="size-6 shrink-0" />
         </span>
-        <h3 className="min-w-0 flex-1 font-display text-base font-semibold leading-snug text-foreground">
+        <Title className="min-w-0 flex-1 font-display text-base font-semibold leading-snug text-foreground">
           {option.label}
-        </h3>
+        </Title>
         <PrizePlate option={option} />
       </div>
 
-      <p className="mt-2 text-sm leading-relaxed text-muted">{option.description}</p>
+      <p className="objective-summary-description mt-2 text-sm leading-relaxed text-muted">
+        {option.description}
+      </p>
 
       {note !== undefined ? (
-        <p className="mt-2 text-xs leading-relaxed text-muted">{note}</p>
+        <p className="objective-summary-note mt-2 text-xs leading-relaxed text-muted">
+          {note}
+        </p>
       ) : null}
 
       {option.metric === "mapas" && mapPool.length > 0 ? <MapPool maps={mapPool} /> : null}
 
-      <div className="mt-auto flex items-end justify-between gap-4 border-t border-line pt-3">
+      <div className="objective-summary-foot mt-auto flex items-end justify-between gap-4 border-t border-line pt-3">
         <ObjectiveStatus option={option} />
         {/* El icono y el texto acompañan al botón invisible que cubre la tarjeta
             (ver `ObjectiveDialogCard`); el `pointer-events-none` deja que el clic
             lo recoja ese botón. */}
-        <span className="pointer-events-none inline-flex shrink-0 items-center gap-1 text-sm font-medium text-accent">
+        <span className="objective-summary-action pointer-events-none inline-flex shrink-0 items-center gap-1 text-sm font-medium text-accent">
           {actionLabel}
           <Chevron />
         </span>
@@ -208,12 +220,10 @@ export function PrizePlate({ option }: { option: ObjectiveOption }) {
   const figure = option.pointsPerUnit ?? option.points;
   const perUnit = option.pointsPerUnit !== undefined;
 
+  // Cifra y etiqueta, sin caja propia: la placa era una tarjeta dentro de la
+  // tarjeta. El oro y el cuerpo de la cifra ya la separan del resto.
   return (
-    <span
-      className={`shrink-0 rounded-md border border-accent/30 bg-accent/5 text-right ${
-        perUnit ? "px-2 py-1" : "px-3 py-1.5"
-      }`}
-    >
+    <span className="shrink-0 text-right">
       <span
         className={`block font-display font-semibold leading-none tabular-nums text-accent ${
           perUnit ? "text-lg" : "text-xl"
