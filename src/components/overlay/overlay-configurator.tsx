@@ -64,23 +64,6 @@ const SECTION_OPTIONS: ReadonlyArray<{ value: OverlayConfig["secciones"]; label:
   { value: "objetivos", label: "Objetivos" },
 ];
 
-/** El aspecto de un botón de prueba, igual que el de las acciones secundarias. */
-const DEMO_BUTTON =
-  "inline-flex min-h-9 items-center justify-center rounded-md border border-accent/50 bg-accent/10 px-3 text-sm font-semibold text-accent transition-colors hover:bg-accent/20 disabled:cursor-default disabled:border-line disabled:bg-transparent disabled:text-muted";
-
-/** La prueba de una pérdida es la única que va en rojo. */
-const DEMO_LOSS_BUTTON =
-  "inline-flex min-h-9 items-center justify-center rounded-md border border-loss/50 bg-loss/10 px-3 text-sm font-semibold text-loss transition-colors hover:bg-loss/20 disabled:cursor-default disabled:border-line disabled:bg-transparent disabled:text-muted";
-
-/** El aspecto de un botón de opción, encendido o apagado. */
-function optionClass(active: boolean): string {
-  return `inline-flex h-9 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors ${
-    active
-      ? "border-accent/60 bg-accent/10 text-accent"
-      : "border-line-strong text-muted hover:border-accent/40 hover:text-foreground"
-  }`;
-}
-
 /** El origen de la ventana no cambia durante la vida de la página. */
 function subscribeToOrigin(): () => void {
   return () => {};
@@ -127,9 +110,14 @@ async function loadClassification(id: string): Promise<OverlayClasificacion | nu
  * la URL y probar las animaciones, con la vista previa al lado y los pasos de
  * OBS.
  *
- * La lista y la vista previa van en dos columnas en escritorio y apiladas en
- * móvil. La selección es estado local; la URL se construye con el origen público
- * si lo hay y, si no, con el de la ventana. Los botones de prueba lanzan un
+ * Es un taller de dos piezas: el selector de participantes en un carril a la
+ * izquierda y el lienzo de OBS a la derecha —con su URL y sus pruebas debajo—, y
+ * una banda de ajustes cerrada por filetes al final. El carril y el lienzo se
+ * apilan en móvil, donde la lista se queda con un alto máximo y desplaza por
+ * dentro para no comerse la pantalla.
+ *
+ * La selección es estado local; la URL se construye con el origen público si lo
+ * hay y, si no, con el de la ventana. Los botones de prueba lanzan un
  * `postMessage` solo al iframe de la vista previa: no tocan el torneo.
  *
  * Los ejemplos de objeto llegan hechos del servidor (`objetosDemo`), desde el
@@ -203,6 +191,29 @@ export function OverlayConfigurator({
   // Las pruebas comparten regla: sin animaciones, sin iframe cargado o sin
   // participante no hay a quién enseñarle la demo.
   const demoDisabled = !config.animaciones || !iframeLoaded || selected === null;
+
+  // El iframe puede acabar de cargar antes de que React hidrate, y entonces el
+  // evento de carga no llega nunca: la tarjeta se vería, pero las pruebas
+  // seguirían desactivadas. El efecto mira el documento al montar y vuelve a
+  // escuchar la carga cada vez que cambia la URL.
+  useEffect(() => {
+    const frame = iframeRef.current;
+
+    if (frame === null) {
+      return;
+    }
+
+    const markLoaded = () => setIframeLoaded(true);
+
+    if (frame.contentDocument?.readyState === "complete") {
+      markLoaded();
+      return;
+    }
+
+    frame.addEventListener("load", markLoaded);
+
+    return () => frame.removeEventListener("load", markLoaded);
+  }, [previewUrl]);
 
   if (participants.length === 0) {
     return null;
@@ -396,363 +407,341 @@ export function OverlayConfigurator({
   }
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
-      <section
-        aria-labelledby="overlay-participants-heading"
-        className="rounded-lg border border-line bg-surface"
-      >
-        <div className="flex flex-col gap-3 border-b border-line px-4 py-4">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2
-              id="overlay-participants-heading"
-              className="font-display text-base font-semibold text-foreground"
-            >
-              Participantes
-            </h2>
-            <p className="text-xs tabular-nums text-muted" role="status">
-              {query.trim() === ""
-                ? `${participants.length} ${participants.length === 1 ? "participante" : "participantes"}`
-                : `${filtered.length} de ${participants.length}`}
+    <>
+      <div className="overlay-studio">
+        <aside className="overlay-rail" aria-labelledby="overlay-participants-heading">
+          <div className="overlay-rail-head">
+            <div className="overlay-rail-title">
+              <h2 id="overlay-participants-heading">Participantes</h2>
+              <p className="overlay-rail-count" role="status">
+                {query.trim() === ""
+                  ? `${participants.length} ${participants.length === 1 ? "participante" : "participantes"}`
+                  : `${filtered.length} de ${participants.length}`}
+              </p>
+            </div>
+
+            <p className="overlay-rail-note">
+              Busca tu nombre y pulsa tu fila. Solo aparecen participantes con
+              clasificación publicada.
             </p>
+
+            <label className="overlay-search">
+              <span className="sr-only">Buscar tu nombre</span>
+              <MagnifyingGlass size={16} aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Busca tu nombre…"
+              />
+            </label>
           </div>
 
-          <p className="text-xs leading-relaxed text-muted">
-            Busca tu nombre y pulsa tu fila. Solo aparecen participantes con
-            clasificación publicada.
-          </p>
+          {filtered.length === 0 ? (
+            <p className="overlay-rail-empty">
+              Ningún participante coincide con la búsqueda.
+            </p>
+          ) : (
+            <ul className="overlay-players">
+              {filtered.map((participant) => {
+                const flag = countryFlagUrl(participant.pais);
+                const active = participant.id === selected?.id;
 
-          <label className="flex h-10 items-center gap-2 rounded-md border border-line-strong bg-background px-3 text-muted transition-colors focus-within:border-accent focus-within:ring-1 focus-within:ring-accent">
-            <span className="sr-only">Buscar tu nombre</span>
-            <MagnifyingGlass size={16} aria-hidden="true" />
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Busca tu nombre…"
-              className="w-full min-w-0 bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
-            />
-          </label>
-        </div>
+                return (
+                  <li key={participant.id}>
+                    <button
+                      type="button"
+                      onClick={() => selectParticipant(participant.id)}
+                      aria-pressed={active}
+                      className="overlay-player"
+                    >
+                      <PlayerAvatar
+                        name={participant.alias}
+                        avatarUrl={participant.avatarUrl}
+                        className="size-8 text-[11px]"
+                        shape="circle"
+                      />
+                      <span className="overlay-player-name">{participant.alias}</span>
+                      {flag ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- bandera de flagcdn
+                        <img
+                          src={flag}
+                          alt=""
+                          width={18}
+                          height={12}
+                          loading="lazy"
+                          decoding="async"
+                          className="overlay-player-flag"
+                        />
+                      ) : null}
+                      <span className="overlay-player-points" aria-hidden="true">
+                        {participant.points.toLocaleString("es-ES")} pts
+                      </span>
+                      <span className="sr-only">
+                        {participant.points.toLocaleString("es-ES")} puntos
+                      </span>
+                      {active ? (
+                        <Check size={14} aria-hidden="true" className="overlay-player-check" />
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </aside>
 
-        {filtered.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted">
-            Ningún participante coincide con la búsqueda.
-          </p>
-        ) : (
-          <ul className="max-h-[32rem] overflow-y-auto">
-            {filtered.map((participant) => {
-              const flag = countryFlagUrl(participant.pais);
-              const active = participant.id === selected?.id;
+        <div className="overlay-main">
+          <section className="overlay-preview" aria-labelledby="overlay-preview-heading">
+            <div className="overlay-preview-head">
+              <h2 id="overlay-preview-heading">Vista previa</h2>
+              {selected !== null ? (
+                <p className="overlay-preview-owner">
+                  Overlay de <strong>{selected.alias}</strong>
+                </p>
+              ) : null}
+            </div>
 
-              return (
-                <li key={participant.id}>
+            <div className="overlay-stage">
+              <iframe
+                ref={iframeRef}
+                key={previewUrl}
+                src={previewUrl}
+                title={
+                  selected === null
+                    ? "Vista previa del overlay"
+                    : `Vista previa del overlay de ${selected.alias}`
+                }
+                className="overlay-stage-frame"
+              />
+            </div>
+
+            <div className="overlay-url">
+              <input
+                ref={urlInputRef}
+                readOnly
+                value={publicUrl}
+                aria-label="URL del overlay"
+                onFocus={(event) => event.currentTarget.select()}
+                className="overlay-url-input"
+              />
+              <div className="overlay-url-actions">
+                <button
+                  type="button"
+                  onClick={() => void copyUrl()}
+                  className="overlay-action overlay-action-primary"
+                >
+                  <span aria-live="polite">{copied ? "Copiado" : "Copiar URL"}</span>
+                </button>
+                <a
+                  href={publicUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="overlay-action overlay-action-secondary"
+                >
+                  Abrir en una pestaña nueva
+                </a>
+              </div>
+            </div>
+
+            <div className="overlay-demos">
+              <div
+                role="group"
+                aria-labelledby="overlay-demo-puntos"
+                className="overlay-demo-row"
+              >
+                <span id="overlay-demo-puntos" className="overlay-demo-label">
+                  Puntos
+                </span>
+                <div className="overlay-demo-buttons">
                   <button
                     type="button"
-                    onClick={() => selectParticipant(participant.id)}
-                    aria-pressed={active}
-                    className={`flex w-full items-center gap-3 border-l-2 px-3 py-2 text-left transition-colors ${
-                      active
-                        ? "border-accent bg-accent/10"
-                        : "border-transparent hover:bg-surface-raised"
-                    }`}
+                    onClick={() => void testAnimation("directo")}
+                    disabled={demoDisabled}
+                    className="overlay-demo-button"
                   >
-                    <span className="w-7 shrink-0 text-right text-xs tabular-nums text-muted">
-                      {participant.rank}
-                    </span>
-                    <PlayerAvatar
-                      name={participant.alias}
-                      avatarUrl={participant.avatarUrl}
-                      className="size-8 text-[11px]"
-                      shape="circle"
-                    />
-                    <span className="min-w-0 flex-1 truncate text-sm text-foreground">
-                      {participant.alias}
-                    </span>
-                    {active ? (
-                      <Check
-                        size={14}
-                        aria-hidden="true"
-                        className="shrink-0 text-accent"
-                      />
-                    ) : null}
-                    {flag ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- bandera de flagcdn
-                      <img
-                        src={flag}
-                        alt={participant.pais ?? ""}
-                        width={18}
-                        height={12}
-                        loading="lazy"
-                        decoding="async"
-                        className="h-3 w-[18px] shrink-0 rounded-[1px] object-cover"
-                      />
-                    ) : null}
-                    <span className="shrink-0 text-xs tabular-nums text-muted">
-                      {participant.points.toLocaleString("es-ES")} pts
-                    </span>
+                    Probar puntos
                   </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <div className="flex min-w-0 flex-col gap-6">
-        <section aria-labelledby="overlay-preview-heading" className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-            <h2
-              id="overlay-preview-heading"
-              className="font-display text-base font-semibold text-foreground"
-            >
-              Vista previa
-            </h2>
-            {selected !== null ? (
-              <p className="text-xs text-muted">
-                Overlay de{" "}
-                <strong className="font-medium text-foreground">{selected.alias}</strong>
-              </p>
-            ) : null}
-          </div>
-
-          <div className="rounded-lg border border-line bg-linear-to-br from-[#122039] via-background to-[#1b2d48] p-3">
-            <iframe
-              ref={iframeRef}
-              key={previewUrl}
-              src={previewUrl}
-              title={
-                selected === null
-                  ? "Vista previa del overlay"
-                  : `Vista previa del overlay de ${selected.alias}`
-              }
-              onLoad={() => setIframeLoaded(true)}
-              className="h-[380px] w-full rounded-md border border-line bg-transparent sm:h-[420px]"
-            />
-          </div>
-
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <input
-              ref={urlInputRef}
-              readOnly
-              value={publicUrl}
-              aria-label="URL del overlay"
-              onFocus={(event) => event.currentTarget.select()}
-              className="h-10 min-w-0 flex-1 rounded-md border border-line-strong bg-background px-3 text-xs text-foreground"
-            />
-            <div className="flex shrink-0 gap-2">
-              <button
-                type="button"
-                onClick={() => void copyUrl()}
-                className="inline-flex min-h-10 items-center justify-center rounded-md border border-accent/60 bg-accent/10 px-3 text-sm font-semibold text-accent transition-colors hover:bg-accent/20"
-              >
-                {copied ? "Copiado" : "Copiar URL"}
-              </button>
-              <a
-                href={publicUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-10 items-center justify-center rounded-md border border-line-strong px-3 text-sm font-medium text-foreground transition-colors hover:border-accent/60 hover:text-accent"
-              >
-                Abrir en una pestaña nueva
-              </a>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void testAnimation("directo")}
-                disabled={demoDisabled}
-                className={DEMO_BUTTON}
-              >
-                Probar puntos
-              </button>
-              <button
-                type="button"
-                onClick={() => void testAnimation("meta")}
-                disabled={demoDisabled}
-                className={DEMO_BUTTON}
-              >
-                Probar meta
-              </button>
-              <button
-                type="button"
-                onClick={() => void testAnimation("liderato")}
-                disabled={demoDisabled}
-                className={DEMO_BUTTON}
-              >
-                Probar 1º
-              </button>
-              <button
-                type="button"
-                onClick={() => void testLossAnimation()}
-                disabled={demoDisabled}
-                className={DEMO_LOSS_BUTTON}
-              >
-                Probar pérdida
-              </button>
-            </div>
-
-            <div
-              role="group"
-              aria-label="Probar objetos"
-              className="flex flex-wrap items-center gap-x-2.5 gap-y-2"
-            >
-              <span
-                aria-hidden="true"
-                className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted"
-              >
-                Objetos
-              </span>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => testObjeto("recibido")}
-                  disabled={demoDisabled}
-                  className={DEMO_BUTTON}
-                >
-                  Probar objeto recibido
-                </button>
-                <button
-                  type="button"
-                  onClick={() => testObjeto("lanzado")}
-                  disabled={demoDisabled}
-                  className={DEMO_BUTTON}
-                >
-                  Probar objeto lanzado
-                </button>
-                <button
-                  type="button"
-                  onClick={() => testObjeto("devuelto")}
-                  disabled={demoDisabled}
-                  className={DEMO_BUTTON}
-                >
-                  Probar objeto devuelto
-                </button>
+                </div>
               </div>
-            </div>
 
-            <p className="text-xs text-muted">
-              {config.animaciones
-                ? (demoNotice ??
-                  "Reproduce cada animación en la vista previa; no cambia nada del torneo.")
-                : "Activa las animaciones para probarlas."}
+              <div
+                role="group"
+                aria-labelledby="overlay-demo-meta"
+                className="overlay-demo-row"
+              >
+                <span id="overlay-demo-meta" className="overlay-demo-label">
+                  Meta
+                </span>
+                <div className="overlay-demo-buttons">
+                  <button
+                    type="button"
+                    onClick={() => void testAnimation("meta")}
+                    disabled={demoDisabled}
+                    className="overlay-demo-button"
+                  >
+                    Probar meta
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void testAnimation("liderato")}
+                    disabled={demoDisabled}
+                    className="overlay-demo-button"
+                  >
+                    Probar 1º
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void testLossAnimation()}
+                    disabled={demoDisabled}
+                    className="overlay-demo-button overlay-demo-button-loss"
+                  >
+                    Probar pérdida
+                  </button>
+                </div>
+              </div>
+
+              <div
+                role="group"
+                aria-labelledby="overlay-demo-objetos"
+                className="overlay-demo-row"
+              >
+                <span id="overlay-demo-objetos" className="overlay-demo-label">
+                  Objetos
+                </span>
+                <div className="overlay-demo-buttons">
+                  <button
+                    type="button"
+                    onClick={() => testObjeto("recibido")}
+                    disabled={demoDisabled}
+                    className="overlay-demo-button"
+                  >
+                    Probar objeto recibido
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => testObjeto("lanzado")}
+                    disabled={demoDisabled}
+                    className="overlay-demo-button"
+                  >
+                    Probar objeto lanzado
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => testObjeto("devuelto")}
+                    disabled={demoDisabled}
+                    className="overlay-demo-button"
+                  >
+                    Probar objeto devuelto
+                  </button>
+                </div>
+              </div>
+
+              <p className="overlay-demo-note">
+                {config.animaciones
+                  ? (demoNotice ??
+                    "Reproduce cada animación en la vista previa; no cambia nada del torneo.")
+                  : "Activa las animaciones para probarlas."}
+              </p>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <section className="overlay-settings" aria-labelledby="overlay-settings-heading">
+        <h2 id="overlay-settings-heading" className="overlay-settings-title">
+          Configuración y OBS
+        </h2>
+
+        <div className="overlay-settings-grid">
+          <fieldset className="overlay-setting">
+            <legend>Posición</legend>
+            <div className="overlay-positions">
+              {POSITION_OPTIONS.map(({ value, label, Icon }) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => updateConfig({ posicion: value })}
+                  aria-pressed={config.posicion === value}
+                  className="overlay-option"
+                >
+                  <Icon size={14} aria-hidden="true" />
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="overlay-setting">
+            <legend>Tamaño</legend>
+            <div className="overlay-options">
+              {SIZE_OPTIONS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => updateConfig({ tamano: value })}
+                  aria-pressed={config.tamano === value}
+                  className="overlay-option"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="overlay-setting">
+            <legend>Qué mostrar</legend>
+            <div className="overlay-options">
+              {SECTION_OPTIONS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => updateConfig({ secciones: value })}
+                  aria-pressed={config.secciones === value}
+                  className="overlay-option"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="overlay-setting">
+            <legend>Animaciones</legend>
+            <label className="overlay-toggle">
+              <input
+                type="checkbox"
+                checked={config.animaciones}
+                onChange={(event) => updateConfig({ animaciones: event.target.checked })}
+              />
+              Mostrar animaciones al cumplir o progresar
+            </label>
+          </fieldset>
+        </div>
+
+        <div className="overlay-obs">
+          <div>
+            <h3>Añadir a OBS</h3>
+            <p>
+              Fuente de navegador ·{" "}
+              <strong>{OBS_SIZE[config.tamano]}</strong> · sin fondo
             </p>
           </div>
-        </section>
-
-        <section
-          aria-labelledby="overlay-settings-heading"
-          className="rounded-lg border border-line bg-surface"
-        >
-          <h2
-            id="overlay-settings-heading"
-            className="border-b border-line px-4 py-3 font-display text-base font-semibold text-foreground"
-          >
-            Configuración y OBS
-          </h2>
-
-          <div className="grid gap-6 px-4 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-foreground">Configuración</h3>
-              <p className="mt-1 text-xs leading-relaxed text-muted">
-                Ajusta la tarjeta; la URL de la vista previa se actualiza sola.
-              </p>
-
-              <div className="mt-4 flex flex-col gap-4">
-                <fieldset className="min-w-0">
-                  <legend className="mb-2 text-xs font-medium text-muted">Posición</legend>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {POSITION_OPTIONS.map(({ value, label, Icon }) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => updateConfig({ posicion: value })}
-                        aria-pressed={config.posicion === value}
-                        className={optionClass(config.posicion === value)}
-                      >
-                        <Icon size={14} aria-hidden="true" />
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <fieldset className="min-w-0">
-                  <legend className="mb-2 text-xs font-medium text-muted">Tamaño</legend>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SIZE_OPTIONS.map(({ value, label }) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => updateConfig({ tamano: value })}
-                        aria-pressed={config.tamano === value}
-                        className={optionClass(config.tamano === value)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <fieldset className="min-w-0">
-                  <legend className="mb-2 text-xs font-medium text-muted">Qué mostrar</legend>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SECTION_OPTIONS.map(({ value, label }) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => updateConfig({ secciones: value })}
-                        aria-pressed={config.secciones === value}
-                        className={optionClass(config.secciones === value)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <label className="flex items-center gap-2.5 text-sm text-foreground">
-                  <input
-                    type="checkbox"
-                    checked={config.animaciones}
-                    onChange={(event) => updateConfig({ animaciones: event.target.checked })}
-                    className="size-4 shrink-0 accent-accent"
-                  />
-                  Mostrar animaciones al cumplir o progresar
-                </label>
-              </div>
-            </div>
-
-            <div className="min-w-0 lg:border-l lg:border-line lg:pl-6">
-              <h3 className="text-sm font-semibold text-foreground">Añadir a OBS</h3>
-              <p className="mt-2 rounded-md border border-line bg-background px-3 py-2 text-xs leading-relaxed text-muted">
-                Fuente de navegador ·{" "}
-                <strong className="font-medium text-foreground">
-                  {OBS_SIZE[config.tamano]}
-                </strong>{" "}
-                · sin fondo
-              </p>
-              <ol className="mt-3 flex list-decimal flex-col gap-2 pl-5 text-sm leading-relaxed text-muted">
-                <li>
-                  Añade una fuente de{" "}
-                  <strong className="font-medium text-foreground">Navegador</strong> a la
-                  escena.
-                </li>
-                <li>Pega la URL de la vista previa.</li>
-                <li>
-                  Usa el tamaño indicado arriba o, a pantalla completa,{" "}
-                  <strong className="font-medium text-foreground">1920 × 1080</strong>.
-                </li>
-                <li>No añadas fondo: la página ya es transparente.</li>
-                <li>Activa «Refrescar el navegador cuando la escena se active».</li>
-                <li>El contenido se actualiza solo cada 30 segundos.</li>
-              </ol>
-            </div>
-          </div>
-        </section>
-      </div>
-    </div>
+          <ol className="overlay-obs-steps">
+            <li>
+              Añade una fuente de <strong>Navegador</strong> a la escena.
+            </li>
+            <li>Pega la URL de la vista previa.</li>
+            <li>
+              Usa el tamaño indicado arriba o, a pantalla completa,{" "}
+              <strong>1920 × 1080</strong>.
+            </li>
+            <li>No añadas fondo: la página ya es transparente.</li>
+            <li>Activa «Refrescar el navegador cuando la escena se active».</li>
+            <li>El contenido se actualiza solo cada 30 segundos.</li>
+          </ol>
+        </div>
+      </section>
+    </>
   );
 }
