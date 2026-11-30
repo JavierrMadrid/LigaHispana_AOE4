@@ -9,7 +9,7 @@ import { StatusLine } from "./fields";
 const initialState: AdminActionResult = { status: "idle", message: null };
 
 const BUTTON_CLASS =
-  "h-10 rounded-md border border-line-strong px-4 text-sm text-foreground transition-colors hover:border-accent/60 hover:text-accent disabled:cursor-not-allowed disabled:opacity-60";
+  "h-11 rounded-sm border border-line-strong px-4 text-sm text-foreground transition-colors hover:border-accent/60 hover:text-accent disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
  * Prueba del canal de avisos del bot.
@@ -29,6 +29,7 @@ export function AnnouncementsForm() {
 
   return (
     <SectionCard
+      level={2}
       title="Prueba de envío"
       description="La prueba no cuenta como enviada; el aviso real saldrá igual al cruzar su fecha."
     >

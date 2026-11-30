@@ -72,7 +72,7 @@ export function TextField({
         required={required}
         aria-describedby={hintId}
         autoComplete="off"
-        className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+        className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
       />
       {hint !== undefined ? (
         <p id={hintId} className="text-xs leading-relaxed text-muted">
@@ -136,7 +136,7 @@ export function TextareaField({
         rows={rows}
         required={required}
         aria-describedby={hintId}
-        className="resize-y rounded-md border border-line bg-background px-3 py-2 text-foreground placeholder:text-muted"
+        className="resize-y rounded-sm border border-line bg-background px-3 py-2 text-foreground placeholder:text-muted"
       />
       {hint !== undefined ? (
         <p id={hintId} className="text-xs leading-relaxed text-muted">

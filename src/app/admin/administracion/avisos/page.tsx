@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { AnnouncementsForm } from "@/app/admin/administracion/announcements-form";
-import { AdminPageHeader } from "@/components/admin/page-header";
 
 export const metadata: Metadata = {
   title: { absolute: "Avisos · Admin" },
@@ -15,12 +14,6 @@ export const metadata: Metadata = {
 export default function AdminAnnouncementsPage() {
   return (
     <div className="flex flex-col gap-6">
-      <AdminPageHeader
-        level={2}
-        title="Avisos"
-        description="El canal de Discord donde el bot avisa del comienzo y del final."
-      />
-
       <AnnouncementsForm />
     </div>
   );

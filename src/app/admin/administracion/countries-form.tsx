@@ -56,6 +56,7 @@ export function CountriesForm({ catalog, selected }: CountriesFormProps) {
   return (
     <form action={formAction}>
       <SectionCard
+        level={2}
         title="Países admitidos"
         description="Solo se puede elegir un país de esta lista; deja al menos uno marcado."
         footer={
@@ -63,7 +64,7 @@ export function CountriesForm({ catalog, selected }: CountriesFormProps) {
             <button
               type="submit"
               disabled={pending}
-              className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+              className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
             >
               {pending ? "Guardando…" : "Guardar los países"}
             </button>
@@ -71,9 +72,9 @@ export function CountriesForm({ catalog, selected }: CountriesFormProps) {
           </div>
         }
       >
-        <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
           {catalog.map((country) => (
-            <label key={country} className="flex items-center gap-2 text-sm">
+            <label key={country} className="flex min-h-11 items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 name="countries"

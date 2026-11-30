@@ -98,6 +98,7 @@ export function EventForm({
   return (
     <form action={formAction}>
       <SectionCard
+        level={2}
         title={editing ? "Editar el evento" : "Nuevo evento"}
         description={
           editing
@@ -109,7 +110,7 @@ export function EventForm({
             <button
               type="submit"
               disabled={pending}
-              className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+              className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
             >
               {pending ? "Guardando…" : editing ? "Guardar los cambios" : "Crear el evento"}
             </button>
@@ -117,7 +118,7 @@ export function EventForm({
             {editing ? (
               <Link
                 href="/admin/administracion/eventos"
-                className="h-10 rounded-md border border-line px-3 text-sm leading-10 text-foreground transition-colors hover:border-line-strong"
+                className="inline-flex h-11 items-center rounded-sm border border-line px-3 text-sm text-foreground transition-colors hover:border-line-strong"
               >
                 Cancelar la edición
               </Link>
@@ -212,7 +213,7 @@ function DiscordField({
   const hintId = `${id}-hint`;
 
   return (
-    <div className="mt-5 flex items-start gap-3 rounded-md border border-line bg-background px-3 py-3">
+    <div className="mt-5 flex items-start gap-3 border-t border-line pt-4">
       <input
         id={id}
         name="discordRequired"

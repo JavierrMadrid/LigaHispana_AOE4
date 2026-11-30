@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { WindowForm } from "@/app/admin/administracion/fechas/window-form";
 import { RegistrationDeadlineForm } from "@/app/admin/administracion/registration-deadline-form";
-import { AdminPageHeader } from "@/components/admin/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { formatMadridDateTime } from "@/lib/format";
 import { editionEnded, editionStarted, formatMadridLocalInstant } from "@/lib/ranked-match";
@@ -52,12 +51,8 @@ export default async function AdminDatesPage() {
   if (ruleset === null) {
     return (
       <div className="flex flex-col gap-6">
-        <AdminPageHeader
-          level={2}
-          title="Fechas"
-          description="Las dos fechas que enmarcan la edición: cierre de inscripciones y ventana del torneo."
-        />
         <EmptyState
+          variant="flat"
           title="No se han podido leer las fechas de la edición"
           body="La base de datos no ha respondido. Sin la ventana guardada no se puede saber si la edición ha empezado, así que no se ofrece el formulario. Vuelve a intentarlo en unos minutos."
         />
@@ -89,12 +84,6 @@ export default async function AdminDatesPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <AdminPageHeader
-        level={2}
-        title="Fechas"
-        description="Las dos fechas que enmarcan la edición: cierre de inscripciones y ventana del torneo."
-      />
-
       <RegistrationDeadlineForm
         closesAt={closesAt}
         reason={registration?.reason ?? null}

@@ -43,7 +43,7 @@ export function SwitchField({
   const hintId = hint !== undefined ? `${labelId}-hint` : undefined;
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-md border border-line bg-background px-3 py-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-line pt-3 first:border-t-0 first:pt-0">
       <div className="flex min-w-0 flex-col gap-0.5">
         <span id={labelId} className="text-sm text-foreground">
           {label}
