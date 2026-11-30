@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { logout } from "@/app/login/actions";
+import { AccessPanel, AccessShell } from "@/components/access-shell";
 import { getCurrentUser } from "@/lib/auth";
 
 export const metadata: Metadata = {
@@ -27,49 +28,44 @@ export default async function SinAccesoPage() {
   const user = await getCurrentUser();
 
   return (
-    <main className="flex flex-1 items-center justify-center px-4 py-16">
-      <div className="w-full max-w-sm rounded-lg border border-line bg-surface p-6">
+    <AccessShell>
+      <AccessPanel>
         <Image
           src="/imagenes/marca/emblema-256.png"
           alt="Emblema de la Liga Hispana de Age of Empires IV"
           width={56}
           height={56}
-          className="mb-4 size-14"
+          className="access-emblem"
         />
 
-        <h1 className="mb-1 text-xl font-semibold text-foreground">Sin acceso al panel</h1>
+        <h1>Sin acceso al panel</h1>
 
-        <div className="mb-6">
-          <p className="text-sm text-muted">
+        <div>
+          <p className="access-lead">
             Has iniciado sesión, pero esta cuenta no tiene permiso para el panel de
             administración. Pide a la organización que te añada.
           </p>
 
           {user?.email ? (
-            <p className="mt-2 text-sm text-muted">
-              Has entrado como <span className="break-all text-foreground">{user.email}</span>.
+            <p className="access-lead">
+              Has entrado como{" "}
+              <span className="break-all text-foreground">{user.email}</span>.
             </p>
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <form action={logout} className="sm:flex-1">
-            <button
-              type="submit"
-              className="h-10 w-full rounded-md bg-accent px-4 text-sm font-medium text-accent-ink transition-colors hover:bg-accent-strong active:translate-y-px"
-            >
+        <div className="access-actions">
+          <form action={logout}>
+            <button type="submit" className="w-full">
               Cerrar sesión
             </button>
           </form>
 
-          <Link
-            href="/"
-            className="inline-flex h-10 items-center justify-center rounded-md border border-line px-4 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground sm:flex-1"
-          >
+          <Link href="/" className="access-secondary">
             Volver a la web
           </Link>
         </div>
-      </div>
-    </main>
+      </AccessPanel>
+    </AccessShell>
   );
 }

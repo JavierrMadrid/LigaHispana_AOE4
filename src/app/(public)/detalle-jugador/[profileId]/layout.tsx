@@ -1,6 +1,8 @@
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
+import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { notFound } from "next/navigation";
+import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import { PageHead } from "@/components/page-head";
 import { ParticipantHeader, type ParticipantFigures } from "@/components/participant-header";
@@ -76,23 +78,19 @@ async function ParticipantFrame({
   // mentir sobre la persona.
   if (read.status === "degraded") {
     return (
-      <div className="flex flex-col gap-8">
+      <div className="participant-state">
         <PageHead title="Detalle del participante" />
         <EmptyState
+          variant="flat"
+          icon={<WarningCircle size={18} aria-hidden="true" />}
           title="No se han podido cargar los datos del participante"
           body="La base de datos no ha respondido, así que no se sabe cómo va este participante en los objetivos ni qué puntos ha sumado. No es lo mismo que no existir ni que no haber ganado nada. Vuelve a cargar la página en unos minutos."
           action={
-            <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-              <Link
-                href="/"
-                className="text-accent underline underline-offset-4 hover:text-accent-strong"
-              >
+            <nav className="participant-actions">
+              <Link href="/" className="text-accent">
                 Volver a la clasificación
               </Link>
-              <Link
-                href="/objetivos"
-                className="text-muted transition-colors hover:text-accent"
-              >
+              <Link href="/objetivos" className="text-muted hover:text-accent-strong">
                 Ver todos los objetivos
               </Link>
             </nav>
@@ -122,39 +120,40 @@ async function ParticipantFrame({
   };
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+    <div>
+      <div className="participant-crumbs">
         <nav aria-label="Migas de pan" className="min-w-0">
-          <ol className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <li className="flex min-w-0 items-center gap-x-2">
-              <Link href="/" className="text-muted transition-colors hover:text-accent">
-                Clasificación
-              </Link>
-              <span aria-hidden="true" className="text-muted/50">
+          <ol className="min-w-0">
+            <li>
+              <Link href="/">Clasificación</Link>
+              <span aria-hidden="true" className="participant-crumb-sep">
                 /
               </span>
             </li>
             <li className="min-w-0">
-              <span aria-current="page" title={player.name} className="block truncate">
+              <span aria-current="page" title={player.name}>
                 {player.name}
               </span>
             </li>
           </ol>
         </nav>
-        <Link
-          href={`/overlay/${player.profileId}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-muted transition-colors hover:text-accent"
-        >
-          Abrir overlay del directo
-        </Link>
       </div>
 
       <ParticipantHeader player={player} figures={figures} />
 
-      <div className="flex flex-col gap-6">
-        <ParticipantTabs profileId={player.profileId} />
+      <div className="participant-views">
+        <div className="participant-view-bar">
+          <ParticipantTabs profileId={player.profileId} />
+          <Link
+            href={`/overlay/${player.profileId}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="participant-overlay-link"
+          >
+            Abrir overlay del directo
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </Link>
+        </div>
         {children}
       </div>
     </div>
@@ -172,44 +171,24 @@ async function ParticipantFrame({
  */
 function ParticipantFrameSkeleton() {
   return (
-    <div
-      aria-hidden="true"
-      className="flex animate-pulse flex-col gap-8 motion-reduce:animate-none"
-    >
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <span className="h-4 w-32 rounded bg-surface-raised" />
-        <span className="h-4 w-28 rounded bg-surface-raised" />
-      </div>
+    <div aria-hidden="true" className="participant-skeleton">
+      <span className="participant-skeleton-crumbs" />
 
-      <div className="thread-top relative overflow-hidden rounded-lg border border-line bg-surface px-5 py-5">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-          <span className="size-16 shrink-0 rounded-md border border-line bg-surface-raised" />
-          <div className="flex flex-col gap-2">
-            <span className="h-6 w-44 rounded bg-surface-raised" />
-            <span className="h-3 w-32 rounded bg-surface-raised" />
-          </div>
-          <div className="ml-auto flex gap-8">
-            <FrameFigure />
-            <FrameFigure />
-            <FrameFigure />
-          </div>
+      <div className="participant-skeleton-identity">
+        <span className="participant-skeleton-avatar" />
+        <div className="participant-skeleton-copy">
+          <span className="participant-skeleton-bar participant-skeleton-name" />
+          <span className="participant-skeleton-meta" />
         </div>
       </div>
 
-      <div className="flex w-max items-center gap-1 rounded-full border border-line bg-surface p-1">
-        <span className="h-8 w-24 rounded-full bg-surface-raised" />
-        <span className="h-8 w-36 rounded-full bg-surface-raised" />
+      <div className="participant-skeleton-figures">
+        <span />
+        <span />
+        <span />
       </div>
-    </div>
-  );
-}
 
-/** Una de las tres cifras de la cabecera, en su caja de espera. */
-function FrameFigure() {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <span className="h-5 w-12 rounded bg-surface-raised" />
-      <span className="h-3 w-20 rounded bg-surface-raised" />
+      <span className="participant-skeleton-tabs" />
     </div>
   );
 }

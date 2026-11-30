@@ -1,0 +1,478 @@
+/*
+ * Ficha de participante (`/detalle-jugador/<id>` y su pestaña de historial) —
+ * issue 132.
+ *
+ * La identidad deja de ser una tarjeta: el nombre en Cinzel, el emblema de liga y
+ * las cifras en una banda tipográfica cerrada por filetes. Las pestañas siguen
+ * siendo el selector de la casa y el resto —objetivos, resumen e historial— usa
+ * la lectura plana: títulos funcionales en Inter, filetes en vez de placas y la
+ * cifra como tipografía.
+ *
+ * Todo vive bajo `.league-participant`, así que la ficha no tiñe ninguna otra
+ * ruta. Las piezas del feed las comparte con `/historial` (`history.css`).
+ */
+.league-participant {
+  --participant-title-size: clamp(1.5rem, 1.15rem + 1.1vw, 2rem);
+}
+
+/* Migas: dos niveles discretos y el atajo al overlay, sobre la misma línea. */
+.league-participant .participant-state {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.league-participant .participant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+.league-participant .participant-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 20px;
+  font-size: 12px;
+}
+.league-participant .participant-crumbs ol {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+}
+.league-participant .participant-crumbs li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+.league-participant .participant-crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--muted);
+}
+.league-participant .participant-crumbs a:hover {
+  color: var(--accent-strong);
+}
+.league-participant .participant-crumbs .participant-crumb-sep {
+  padding: 0 8px;
+  color: var(--line-strong);
+}
+.league-participant .participant-crumbs [aria-current="page"] {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.league-participant .participant-view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 24px;
+}
+.league-participant .participant-overlay-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.league-participant .participant-overlay-link:hover {
+  color: var(--accent-strong);
+}
+
+/* Identidad: avatar, nombre de la casa y liga; debajo, las cifras en banda.
+   La banda ya cierra con su filete inferior, así que la identidad no añade otro. */
+.league-participant .participant-identity {
+  min-width: 0;
+}
+.league-participant .participant-person {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 18px;
+  width: fit-content;
+  border-radius: 4px;
+}
+.league-participant .participant-person-copy {
+  min-width: 0;
+}
+.league-participant .participant-name-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+.league-participant .participant-name {
+  overflow: hidden;
+  color: var(--foreground);
+  font: 600 var(--participant-title-size) / 1.2 var(--font-cinzel), serif;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.league-participant .participant-person:hover .participant-name {
+  color: var(--accent-strong);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.league-participant .participant-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.league-participant .participant-profile-link {
+  text-underline-offset: 4px;
+}
+.league-participant .participant-person:hover .participant-profile-link {
+  color: var(--accent-strong);
+}
+
+/* Banda de cifras: filete arriba y abajo, columnas separadas por filete vertical. */
+.league-participant .participant-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.league-participant .participant-figures > div {
+  min-width: 0;
+  padding: 14px 0 14px 24px;
+  border-left: 1px solid var(--line);
+}
+.league-participant .participant-figures > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+/* Pestañas: el mismo control segmentado de la casa, con alto de toque. */
+.league-participant .participant-views {
+  margin-top: 28px;
+}
+.league-participant .participant-views > .participant-view-bar > .participant-tabs {
+  margin-bottom: 0;
+}
+
+/* Pestaña de objetivos: lectura plana, sin placa que envuelva las secciones. */
+.league-participant .participant-objectives,
+.league-participant .participant-history {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+.league-participant .participant-note,
+.league-participant .participant-lead {
+  max-width: 65ch;
+  color: var(--muted);
+  font-size: var(--page-lead-size);
+  line-height: 1.75;
+}
+.league-participant .participant-note strong,
+.league-participant .participant-lead strong {
+  color: var(--foreground);
+  font-weight: 500;
+}
+/* Los titulares y cifras de los objetivos son Inter, como en el catálogo. */
+.league-participant .participant-objectives .font-display {
+  font-family: var(--font-home-inter), sans-serif;
+}
+.league-participant .participant-section {
+  scroll-margin-top: 96px;
+}
+/* El primer bloque va bajo el índice, que ya cierra con su filete; los demás se
+   separan del anterior con el filete de la casa y 24 px de aire. */
+.league-participant .participant-section + .participant-section {
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+.league-participant .participant-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.league-participant .participant-section-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 16px;
+}
+.league-participant .participant-section-title h2,
+.league-participant .participant-section-title h3 {
+  color: var(--foreground);
+  font: 650 19px/1.3 var(--font-home-inter), sans-serif;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.league-participant .participant-family-head h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.league-participant .participant-section-total {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.league-participant .participant-section-note {
+  max-width: 72ch;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.league-participant .participant-empty {
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: var(--page-lead-size);
+  line-height: 1.7;
+}
+.league-participant .participant-objectives .border-glow-inner h3 {
+  font-family: var(--font-home-inter), sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* Cifra de puntos de una tarjeta: tipografía en oro, sin placa ni filete. */
+.league-participant .participant-points {
+  flex-shrink: 0;
+  text-align: right;
+}
+.league-participant .participant-points-value {
+  display: block;
+  color: var(--foreground);
+  font: 600 22px/1 var(--font-home-inter), sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.league-participant .participant-points[data-achieved="true"] .participant-points-value {
+  color: var(--accent);
+}
+.league-participant .participant-points-label {
+  display: block;
+  max-width: 7rem;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+
+/* Resumen: banda de cifras cerrada por filetes, sin tarjeta. */
+.league-participant .participant-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-bottom: 1px solid var(--line);
+}
+.league-participant .participant-summary > div {
+  min-width: 0;
+  padding: 14px 0 14px 20px;
+  border-left: 1px solid var(--line);
+}
+.league-participant .participant-summary > div:first-child {
+  padding-left: 0;
+  border-left: 0;
+}
+
+/* Esqueletos: la misma forma, sin tarjetas. */
+.league-participant .participant-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  animation: home-pulse 1.6s ease-in-out infinite;
+}
+.league-participant .participant-skeleton-bar {
+  display: block;
+  border-radius: 4px;
+  background: #14243a;
+}
+.league-participant .participant-skeleton-crumbs {
+  width: 232px;
+  height: 12px;
+  border-radius: 3px;
+  background: #12213a;
+}
+.league-participant .participant-skeleton-identity {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--line);
+}
+.league-participant .participant-skeleton-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 6px;
+  background: #14243a;
+}
+.league-participant .participant-skeleton-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.league-participant .participant-skeleton-name {
+  width: 224px;
+  height: 28px;
+}
+.league-participant .participant-skeleton-meta {
+  width: 150px;
+  height: 10px;
+  border-radius: 3px;
+  background: #12213a;
+}
+.league-participant .participant-skeleton-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.league-participant .participant-skeleton-figures > span {
+  height: 78px;
+  border-left: 1px solid var(--line);
+}
+.league-participant .participant-skeleton-figures > span:first-child {
+  border-left: 0;
+}
+.league-participant .participant-skeleton-tabs {
+  width: 264px;
+  height: 44px;
+  margin-top: 8px;
+  border-radius: 9999px;
+  background: #14243a;
+}
+.league-participant .participant-skeleton-note {
+  height: 72px;
+}
+.league-participant .participant-skeleton-index {
+  height: 36px;
+  border-radius: 3px;
+  background: #12213a;
+}
+.league-participant .participant-skeleton-head {
+  width: 100%;
+  height: 44px;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+}
+.league-participant .participant-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.league-participant .participant-skeleton-card {
+  height: 232px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #122039;
+}
+.league-participant .participant-skeleton-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.league-participant .participant-skeleton-toolbar {
+  height: 92px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #14243a;
+}
+.league-participant .participant-skeleton-chip {
+  height: 64px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #122039;
+}
+.league-participant .participant-skeleton-feed {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #14243a;
+}
+.league-participant .participant-skeleton-row {
+  height: 88px;
+}
+.league-participant .participant-skeleton-row + .participant-skeleton-row {
+  border-top: 1px solid var(--line);
+}
+.league-participant .participant-skeleton-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.league-participant .participant-skeleton-footer > span {
+  width: 180px;
+  height: 44px;
+  border-radius: 4px;
+  background: #14243a;
+}
+
+@media (max-width: 640px) {
+  .league-participant .participant-name {
+    font-size: 1.5rem;
+  }
+  .league-participant .participant-figures > div {
+    padding: 12px 0 12px 12px;
+  }
+  .league-participant .participant-figures > div:first-child {
+    padding-left: 0;
+  }
+  .league-participant .participant-figures dt {
+    font-size: 10px;
+    line-height: 1.35;
+  }
+  .league-participant .participant-figures dd {
+    font-size: 19px;
+  }
+  .league-participant .participant-section,
+  .league-participant .participant-views {
+    margin-top: 0;
+  }
+  .league-participant .participant-section {
+    padding-top: 20px;
+  }
+  .league-participant .participant-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .league-participant .participant-summary > div {
+    padding: 12px 0 12px 14px;
+  }
+  .league-participant .participant-summary > div:nth-child(odd) {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .league-participant .participant-summary > div:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+  .league-participant .participant-skeleton-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .league-participant .participant-skeleton-name {
+    width: 150px;
+  }
+  .league-participant .participant-skeleton-tabs {
+    width: 220px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .league-participant .participant-skeleton {
+    animation: none;
+  }
+}

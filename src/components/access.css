@@ -1,0 +1,176 @@
+/*
+ * Superficies de acceso (`/login`, `/login/establecer-contrasena` y
+ * `/sin-acceso`) — issue 132.
+ *
+ * Viven fuera del armazón público, así que no heredan `.league-home`. Esta hoja
+ * les devuelve los mismos tokens —tinta, azul heráldico, metal, oro y marfil— y
+ * una tarjeta mínima centrada con la marca en Cinzel. El panel es el mismo que
+ * abre la ventana interceptada dentro de la web: allí los tokens ya vienen del
+ * armazón y esta hoja solo viste la tarjeta.
+ *
+ * Sin navegación ni pie: la tarea es entrar, y la salida está en los propios
+ * enlaces de la tarjeta.
+ */
+.access-shell {
+  --background: #090f1a;
+  --surface: #122039;
+  --surface-raised: #1b2d48;
+  --foreground: #edf1f8;
+  --muted: #b6c3d6;
+  --line: #2b405d;
+  --line-strong: #466183;
+  --accent: #d6b568;
+  --accent-strong: #eed394;
+  --accent-ink: #17130b;
+  --danger: #e57373;
+
+  display: flex;
+  min-height: 100dvh;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 16px;
+  background:
+    linear-gradient(180deg, #0d1829 0, var(--background) 420px),
+    var(--background);
+  color: var(--foreground);
+  font-family: var(--font-access-inter, var(--font-geist-sans)), sans-serif;
+}
+
+.access-panel {
+  width: 100%;
+  max-width: 384px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.access-panel .access-emblem {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 16px;
+}
+.access-panel h1 {
+  color: var(--foreground);
+  font: 600 22px/1.25 var(--font-cinzel), serif;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.access-panel p {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.access-panel .access-lead {
+  margin-top: 8px;
+}
+.access-panel .access-error {
+  margin-top: 8px;
+  color: var(--danger);
+  font-size: 13px;
+}
+.access-panel form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 24px;
+}
+.access-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.access-panel input {
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: #0b1729;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+}
+.access-panel input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+/* El autocompletado del navegador pinta el campo de amarillo o azul claro y
+   rompe la tarjeta. Se repinta con la tinta del campo y el texto de la casa. */
+.access-panel input:-webkit-autofill,
+.access-panel input:-webkit-autofill:hover {
+  -webkit-text-fill-color: var(--foreground);
+  caret-color: var(--accent-strong);
+  box-shadow: 0 0 0 1000px #0b1729 inset;
+}
+.access-panel input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--foreground);
+  caret-color: var(--accent-strong);
+  box-shadow:
+    0 0 0 1000px #0b1729 inset,
+    0 0 0 1px var(--accent);
+}
+.access-panel button[type="submit"] {
+  min-height: 44px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font:
+    600 14px/1 var(--font-home-inter, var(--font-access-inter, var(--font-geist-sans))),
+    sans-serif;
+  transition:
+    background 0.2s,
+    box-shadow 0.2s;
+}
+.access-panel button[type="submit"]:hover:not(:disabled) {
+  background: var(--accent-strong);
+}
+.access-panel button[type="submit"]:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.access-panel button[type="submit"]:disabled {
+  opacity: 0.6;
+}
+.access-panel .access-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 24px;
+}
+.access-panel .access-actions form {
+  margin-top: 0;
+}
+.access-panel .access-secondary {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 14px;
+  transition:
+    border-color 0.2s,
+    color 0.2s;
+}
+.access-panel .access-secondary:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+.access-panel :is(a, button, input):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@media (min-width: 640px) {
+  .access-panel .access-actions {
+    flex-direction: row;
+  }
+  .access-panel .access-actions > * {
+    flex: 1;
+  }
+  .access-panel .access-actions form > button {
+    width: 100%;
+  }
+}
