@@ -20,9 +20,9 @@ export default function Loading() {
 
       <div aria-hidden="true" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="h-10 w-full rounded-md bg-surface-raised sm:w-[260px]" />
-          <span className="h-10 w-40 rounded-md bg-surface-raised" />
-          <span className="h-10 w-40 rounded-md bg-surface-raised" />
+          <span className="h-11 w-full rounded-sm bg-surface-raised sm:w-[260px]" />
+          <span className="h-11 w-40 rounded-sm bg-surface-raised" />
+          <span className="h-11 w-40 rounded-sm bg-surface-raised" />
         </div>
 
         <TableSkeleton />
@@ -36,7 +36,7 @@ function TableSkeleton() {
   return (
     <div
       aria-hidden="true"
-      className="overflow-hidden rounded-lg border border-line"
+      className="overflow-hidden rounded-md border border-line"
     >
       <div className="h-11 border-b border-line bg-surface" />
       <div className="divide-y divide-line">

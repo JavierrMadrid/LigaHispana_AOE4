@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { Callout } from "@/components/admin/callout";
+import { TableScroller } from "@/components/admin/table";
 import { ActionFeedbackProvider } from "@/components/action-feedback";
 import { EmptyState } from "@/components/empty-state";
 import { requireAdmin } from "@/lib/auth";
@@ -99,6 +100,7 @@ export default async function AdminObjectsPage() {
       <ActionFeedbackProvider>
         {data === null ? (
           <EmptyState
+            variant="flat"
             title="No se han podido leer los objetos"
             body="La base de datos no ha respondido. Vuelve a intentarlo en unos minutos; las secciones no se muestran vacías a propósito, porque eso haría creer que no hay nada pendiente."
           />
@@ -198,7 +200,10 @@ function PendingSection({
     <section aria-labelledby="objetos-pendientes" className="flex flex-col gap-4">
       <div>
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 id="objetos-pendientes" className="text-lg font-semibold">
+          <h2
+            id="objetos-pendientes"
+            className="font-sans text-[1.1875rem] font-[650] leading-[1.3] text-foreground"
+          >
             Pendientes ahora
           </h2>
           <p className="text-sm text-muted tabular-nums">
@@ -216,6 +221,7 @@ function PendingSection({
 
       {pending.length === 0 ? (
         <EmptyState
+          variant="flat"
           title="Ningún objeto pendiente"
           body="Los objetos se crean solos cuando alguien gana la primera partida del día con una victoria sagrada, de conquista o de maravilla. Cuando lo haga, aparecerá aquí con su desventaja y las dos acciones."
         />
@@ -325,8 +331,8 @@ function PendingAwardCard({
   }));
 
   return (
-    <li className="rounded-lg border border-line bg-surface">
-      <div className="px-5 py-4">
+    <li className="rounded-md border border-line bg-surface">
+      <div className="px-4 py-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-base font-semibold text-foreground">{award.kindName}</h3>
           {award.lost ? (
@@ -388,7 +394,7 @@ function PendingAwardCard({
 
       {actionsEnabled ? (
         <div className="grid border-t border-line lg:grid-cols-2">
-          <div className="px-5 py-4 lg:border-r lg:border-line">
+          <div className="px-4 py-4 lg:border-r lg:border-line">
             <h4 className="text-sm font-semibold text-foreground">Lanzar el objeto</h4>
 
             {award.lost ? (
@@ -439,7 +445,7 @@ function PendingAwardCard({
             )}
           </div>
 
-          <div className="border-t border-line px-5 py-4 lg:border-t-0">
+          <div className="border-t border-line px-4 py-4 lg:border-t-0">
             <h4 className="text-sm font-semibold text-foreground">
               Dar por cumplida la desventaja
             </h4>
@@ -467,7 +473,7 @@ function PendingAwardCard({
           </div>
         </div>
       ) : (
-        <div className="border-t border-line px-5 py-4">
+        <div className="border-t border-line px-4 py-4">
           <p className="max-w-[70ch] text-sm leading-relaxed text-muted">
             El modo de objetos está apagado: esta tarjeta no ofrece lanzar ni dar por
             cumplida la desventaja. Vuelve a guardar la configuración de la edición
@@ -513,49 +519,51 @@ function HistorySection({ awards }: { awards: ObjectAwardAdminView[] }) {
   const resolved = awards.filter((award) => !award.pending);
 
   return (
-    <section aria-labelledby="objetos-historial" className="flex flex-col gap-4">
-      <div>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2 id="objetos-historial" className="text-lg font-semibold">
-            Historial
-          </h2>
-          <p className="text-sm text-muted tabular-nums">
-            {resolved.length === 1 ? "1 objeto cerrado" : `${resolved.length} objetos cerrados`}
-          </p>
-        </div>
-        <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted">
-          Los objetos que ya no están pendientes, del más reciente al más antiguo.
+    <section aria-labelledby="objetos-historial" className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2
+          id="objetos-historial"
+          className="font-sans text-[1.1875rem] font-[650] leading-[1.3] text-foreground"
+        >
+          Historial
+        </h2>
+        <p className="text-sm text-muted tabular-nums">
+          {resolved.length === 1 ? "1 objeto cerrado" : `${resolved.length} objetos cerrados`}
         </p>
       </div>
+      <p className="max-w-[70ch] text-sm leading-relaxed text-muted">
+        Los objetos que ya no están pendientes, del más reciente al más antiguo.
+      </p>
 
       {resolved.length === 0 ? (
         <EmptyState
+          variant="flat"
           title="Todavía no hay objetos cerrados"
           body="Aquí aparecerán los objetos que dejen de estar pendientes, con la partida que cumplió su desventaja. El historial cubre los últimos días, no la edición entera."
         />
       ) : (
-        <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-line">
-          <table className="w-full text-left text-sm">
+        <TableScroller>
+          <table className="admin-table">
             <caption className="sr-only">
               Objetos que ya no están pendientes: día UTC, objeto y desventaja,
               portador y resultado. Cuando la desventaja se cumplió, el resultado
               enlaza a la partida con la que se cerró.
             </caption>
-            <thead className="bg-surface text-muted">
+            <thead className="text-muted">
               <tr>
-                <th scope="col" className="whitespace-nowrap px-4 py-3 font-medium">
+                <th scope="col" className="hidden whitespace-nowrap px-3 py-2 font-medium md:table-cell">
                   Día (UTC)
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="px-3 py-2 font-medium">
                   Objeto
                 </th>
-                <th scope="col" className="hidden px-4 py-3 font-medium lg:table-cell">
+                <th scope="col" className="hidden px-3 py-2 font-medium lg:table-cell">
                   Desventaja
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="px-3 py-2 font-medium">
                   Portador
                 </th>
-                <th scope="col" className="px-4 py-3 font-medium">
+                <th scope="col" className="px-3 py-2 font-medium">
                   Resultado
                 </th>
               </tr>
@@ -566,7 +574,7 @@ function HistorySection({ awards }: { awards: ObjectAwardAdminView[] }) {
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroller>
       )}
     </section>
   );
@@ -592,35 +600,40 @@ function ResolvedAwardRow({ award }: { award: ObjectAwardAdminView }) {
 
   return (
     <tr>
-      <td className="whitespace-nowrap px-4 py-3 align-top text-muted">
+      <td className="hidden whitespace-nowrap px-3 py-2 align-top text-muted md:table-cell">
         <time dateTime={award.day.toISOString()} title={formatAbsoluteTime(award.day)}>
           {HISTORY_DAY.format(award.day)}
         </time>
       </td>
 
-      <td className="px-4 py-3 align-top">
+      <td className="px-3 py-2 align-top">
         <span className="block font-medium text-foreground">{award.kindName}</span>
         <span className="mt-0.5 block text-xs text-muted">
           Ganado por {playerName(award.winner)}
         </span>
-        <span className="mt-1 block max-w-[40ch] text-xs leading-relaxed text-muted lg:hidden">
+        <span className="mt-0.5 block text-xs text-muted md:hidden">
+          <time dateTime={award.day.toISOString()} title={formatAbsoluteTime(award.day)}>
+            {formatUtcDay(award.day)}
+          </time>
+        </span>
+        <span className="mt-0.5 block max-w-[40ch] text-xs leading-relaxed text-muted lg:hidden">
           {award.penalty.text ?? award.penalty.id}
         </span>
       </td>
 
-      <td className="hidden max-w-[26rem] px-4 py-3 align-top text-muted lg:table-cell">
+      <td className="hidden max-w-[26rem] px-3 py-2 align-top text-muted lg:table-cell">
         {award.penalty.text ?? award.penalty.id}
       </td>
 
-      <td className="px-4 py-3 align-top">
-        {award.holder === null ? (
+      <td className="px-3 py-2 align-top">
+        {holder === null ? (
           <span className="text-muted">Sin portador</span>
         ) : (
-          <PlayerLink player={award.holder} />
+          <PlayerLink player={holder} />
         )}
       </td>
 
-      <td className="px-4 py-3 align-top">
+      <td className="px-3 py-2 align-top">
         {satisfiedBy === null ? (
           <span className="inline-block whitespace-nowrap rounded-full border border-line-strong px-2 py-0.5 text-xs font-medium text-muted">
             Retirada
