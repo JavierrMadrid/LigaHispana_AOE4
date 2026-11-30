@@ -17,6 +17,7 @@ import {
   overlayNeighborhood,
   overlayObjectives,
   overlayObjetoEventos,
+  overlayObjetosActivos,
   overlayParticipants,
   overlayPreflight,
   overlayStanding,
@@ -364,6 +365,7 @@ function clasificacion(id: string, posicion: number): OverlayClasificacion {
     derrotas: 0,
     racha: null,
     eventos_objetivos: {},
+    objetos: [],
   };
 }
 
@@ -809,6 +811,58 @@ describe("overlayStanding", () => {
     };
 
     expect(overlayStanding(fila(), lookup, eventos).eventos_objetivos).toBe(eventos);
+  });
+
+  it("traduce los objetos activos a la forma pública de `objetos` con el texto de la desventaja", () => {
+    const objects = [
+      { kind: ObjectKind.MONEDA, role: "throwable" as const, penaltyId: "sin-2tc" },
+      { kind: ObjectKind.RELIQUIA, role: "disadvantage" as const, penaltyId: null },
+    ];
+
+    expect(overlayStanding(fila(), lookup, {}, objects).objetos).toEqual([
+      { objeto: "moneda", rol: "lanzable", desventaja: "No se puede hacer 2TC." },
+      { objeto: "reliquia", rol: "desventaja", desventaja: "" },
+    ]);
+  });
+
+  it("sin objetos activos publica una lista vacía", () => {
+    expect(overlayStanding(fila(), lookup, {}).objetos).toEqual([]);
+  });
+});
+
+describe("overlayObjetosActivos", () => {
+  it("conserva el orden del catálogo y publica el texto, no el id", () => {
+    const objetos = overlayObjetosActivos([
+      { kind: ObjectKind.RELIQUIA, role: "disadvantage", penaltyId: "sin-victoria-sagrada" },
+      { kind: ObjectKind.MONUMENTO, role: "throwable", penaltyId: "victoria-minuto-25" },
+    ]);
+
+    expect(objetos).toEqual([
+      {
+        objeto: "reliquia",
+        rol: "desventaja",
+        desventaja: "No se puede ganar por victoria sagrada.",
+      },
+      {
+        objeto: "monumento",
+        rol: "lanzable",
+        desventaja: "Debes ganar la partida a partir del minuto 25.",
+      },
+    ]);
+    // Ni el id de la desventaja ni ningún otro campo del premio salen al contrato.
+    expect(Object.keys(objetos[0] ?? {}).sort()).toEqual(["desventaja", "objeto", "rol"]);
+  });
+
+  it("un premio sin desventaja o con un id retirado publica cadena vacía", () => {
+    expect(
+      overlayObjetosActivos([
+        { kind: ObjectKind.MONEDA, role: "throwable", penaltyId: null },
+        { kind: ObjectKind.MONEDA, role: "disadvantage", penaltyId: "desventaja-retirada" },
+      ]),
+    ).toEqual([
+      { objeto: "moneda", rol: "lanzable", desventaja: "" },
+      { objeto: "moneda", rol: "desventaja", desventaja: "" },
+    ]);
   });
 });
 

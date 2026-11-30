@@ -23,6 +23,7 @@ import {
   type HistoryFeedWindow,
 } from "@/lib/history-feed";
 import { isRecord } from "@/lib/json";
+import { readObjectBadges, type ObjectBadge } from "@/lib/object-badges";
 import { resolveObjective } from "@/lib/objective-events";
 import { OBJECTIVE_LEAD_RANK } from "@/lib/objective-leads";
 import {
@@ -103,6 +104,13 @@ export type { EditionEvent, EditionEventEligibility, EditionEventsState } from "
  * funciones: `import { type PublicRead } from "@/lib/public"`.
  */
 export type { PublicRead };
+
+/**
+ * El icono de objeto activo (`ObjectBadge`) se reexporta desde aquí, igual que los
+ * tipos de objetivos, para que quien pinte la clasificación lo importe del mismo
+ * sitio que `StandingRow` y no tenga que conocer el módulo que consulta la base.
+ */
+export type { ObjectBadge, ObjectBadgeRole } from "@/lib/object-badges";
 
 /**
  * Capa de lectura de las páginas públicas.
@@ -308,6 +316,19 @@ export type StandingRow = {
    * se ha podido leer" porque en ambos casos no hay nada que pintar.
    */
   objectives: StandingObjective[];
+  /**
+   * Objetos **activos** del participante (issue 243): los que todavía no ha
+   * cumplido ni se han retirado, ya resueltos para pintar.
+   *
+   * Vacío si no tiene ninguno, y también si el modo de objetos está apagado (al
+   * apagarlo se cierran los premios pendientes). Cada badge dice el tipo, el papel
+   * —`throwable` si todavía puede lanzarlo, `disadvantage` si lo porta con la
+   * desventaja pendiente— y el id de la desventaja concreta.
+   *
+   * Un jugador puede tener varios, uno por tipo, en el orden del catálogo. La
+   * lectura es **una** consulta batched para toda la página, no una por fila.
+   */
+  objects: ObjectBadge[];
 };
 
 /**
@@ -635,6 +656,10 @@ export function resolveStandingsVersion(
  * consulta de filas— solo se lanza cuando la activa devuelve cero filas, así que
  * el caso normal sigue costando exactamente lo de antes.
  *
+ * Los **objetos activos** (issue 243) son una cuarta consulta, batched por los
+ * `Player.id` de las filas ya leídas y solo cuando hay alguna: con la tabla vacía
+ * no hay a quién atribuir un badge. No depende de la de filas para nada más.
+ *
  * Con la base de datos caída devuelve `{ status: "degraded", data: null }` en vez
  * de propagar el error: la portada del torneo tiene que seguir contestando.
  */
@@ -759,9 +784,18 @@ async function loadStandings(): Promise<Standings> {
       ? activeRows
       : await readStandingRows(version.ruleSetVersion);
 
+  // Los objetos activos son otra ida a la base, así que solo se pide cuando hay
+  // filas que pintar: con la tabla vacía no hay a quién atribuir un badge.
+  const objects = await readObjectBadges(rows.map((row) => row.player.id));
+
   return {
     ...version,
-    rows: presentStandings(rows, ruleset, new Set(liveRows.map((row) => row.playerId))),
+    rows: presentStandings(
+      rows,
+      ruleset,
+      new Set(liveRows.map((row) => row.playerId)),
+      objects,
+    ),
   };
 }
 
@@ -844,6 +878,7 @@ function presentStandings(
   rows: readonly StandingSource[],
   ruleset: ScoringRuleset,
   playing: ReadonlySet<string>,
+  objects: ReadonlyMap<string, ObjectBadge[]>,
 ): StandingRow[] {
   const lookup = objectiveLookup(ruleset);
 
@@ -877,6 +912,7 @@ function presentStandings(
       avatarUrl: row.player.avatarUrl,
       profileUrl: aoe4WorldProfileUrl(row.player.profileId),
       objectives: earnedObjectives(row.breakdown, lookup),
+      objects: objects.get(row.player.id) ?? [],
     };
   });
 }
