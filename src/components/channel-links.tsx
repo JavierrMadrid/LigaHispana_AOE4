@@ -17,10 +17,36 @@ export type ChannelValue = {
   isLive: boolean;
 };
 
+export type ChannelPlatform = "twitch" | "youtube" | "kick";
+
+type PlatformIcon = (props: { className?: string }) => ReactNode;
+
+/**
+ * Rótulo, glifo y color de cada plataforma, para los enlaces de `ChannelLinks` y
+ * para las reservas que solo necesitan mostrar de qué plataforma se emite.
+ */
+export const PLATFORM_LABELS: Record<ChannelPlatform, string> = {
+  twitch: "Twitch",
+  youtube: "YouTube",
+  kick: "Kick",
+};
+
+export const PLATFORM_ICONS: Record<ChannelPlatform, PlatformIcon> = {
+  twitch: TwitchIcon,
+  youtube: YoutubeIcon,
+  kick: KickIcon,
+};
+
+export const PLATFORM_COLORS: Record<ChannelPlatform, string> = {
+  twitch: "text-twitch",
+  youtube: "text-youtube",
+  kick: "text-kick",
+};
+
 type PlatformMeta = {
-  id: "twitch" | "youtube" | "kick";
+  id: ChannelPlatform;
   label: string;
-  Icon: (props: { className?: string }) => ReactNode;
+  Icon: PlatformIcon;
   url: (channel: string) => string;
   /** Color del icono cuando la plataforma está emitiendo. */
   live: string;
@@ -30,24 +56,24 @@ type PlatformMeta = {
 const PLATFORMS: readonly PlatformMeta[] = [
   {
     id: "twitch",
-    label: "Twitch",
-    Icon: TwitchIcon,
+    label: PLATFORM_LABELS.twitch,
+    Icon: PLATFORM_ICONS.twitch,
     url: twitchChannelUrl,
-    live: "text-twitch hover:opacity-80",
+    live: `${PLATFORM_COLORS.twitch} hover:opacity-80`,
   },
   {
     id: "youtube",
-    label: "YouTube",
-    Icon: YoutubeIcon,
+    label: PLATFORM_LABELS.youtube,
+    Icon: PLATFORM_ICONS.youtube,
     url: youtubeChannelUrl,
-    live: "text-youtube hover:opacity-80",
+    live: `${PLATFORM_COLORS.youtube} hover:opacity-80`,
   },
   {
     id: "kick",
-    label: "Kick",
-    Icon: KickIcon,
+    label: PLATFORM_LABELS.kick,
+    Icon: PLATFORM_ICONS.kick,
     url: kickChannelUrl,
-    live: "text-kick hover:opacity-80",
+    live: `${PLATFORM_COLORS.kick} hover:opacity-80`,
   },
 ];
 

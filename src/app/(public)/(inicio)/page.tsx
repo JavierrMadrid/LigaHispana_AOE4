@@ -4,16 +4,13 @@ import Image from "next/image";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { Users } from "@phosphor-icons/react/dist/ssr/Users";
 import { LiveDot } from "@/components/live-dot";
-import { HomeTwitchStreams } from "@/components/home-twitch-streams";
+import { HomeLiveStreams } from "@/components/home-live-streams";
 import {
   fallbackLeagueTwitchStreams,
   getLeagueTwitchStreams,
 } from "@/lib/streams/twitch";
-import {
-  HomeStandings,
-  HomeReload,
-  HomePlayerChannels,
-} from "@/components/home-standings";
+import { mergeLiveStreams, type LiveParticipant } from "@/lib/streams/live";
+import { HomeStandings, HomeReload } from "@/components/home-standings";
 import { LiveRefresh } from "@/components/live-refresh";
 import { TournamentCountdown } from "@/components/tournament-countdown";
 import Loading from "./loading";
@@ -98,19 +95,26 @@ export default async function StandingsPage({
     : (standings.data?.pendingRuleSetVersion ?? null);
   const liveGames =
     stress || preview === "live" ? 3 : (liveMatches.data?.length ?? 0);
-  const streaming = rows
-    .filter(
-      (row) =>
-        (row.youtubeChannel && row.youtubeIsLive) ||
-        (row.kickChannel && row.kickIsLive)
-    )
-    .slice(0, 3)
-    .map((row) => ({ ...row, twitchChannel: null, twitchIsLive: false }));
   const twitchRead = degraded
     ? { status: "unavailable" as const, streams: [] }
     : mocked
-    ? fallbackLeagueTwitchStreams(rows)
-    : await getLeagueTwitchStreams(rows);
+      ? fallbackLeagueTwitchStreams(rows)
+      : await getLeagueTwitchStreams(rows);
+  const liveParticipants: LiveParticipant[] = rows.map((row) => ({
+    profileId: row.profileId,
+    name: row.name,
+    profileUrl: row.profileUrl,
+    twitch: row.twitchChannel
+      ? { channel: row.twitchChannel, live: row.twitchIsLive }
+      : null,
+    youtube: row.youtubeChannel
+      ? { channel: row.youtubeChannel, live: row.youtubeIsLive }
+      : null,
+    kick: row.kickChannel
+      ? { channel: row.kickChannel, live: row.kickIsLive }
+      : null,
+  }));
+  const liveStreams = mergeLiveStreams(liveParticipants, twitchRead);
   const phase = !statusWindow
     ? null
     : nowMs < new Date(statusWindow.from).getTime()
@@ -189,30 +193,11 @@ export default async function StandingsPage({
             <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
         </section>
-        <HomeTwitchStreams read={twitchRead} preview={mocked} />
-        {!degraded && streaming.length ? (
-          <section
-            className="home-streams"
-            aria-labelledby="home-streams-heading"
-          >
-            <h2 id="home-streams-heading">Otros canales en directo</h2>
-            <ul>
-              {streaming.map((row) => (
-                <li key={row.profileId}>
-                  <a
-                    href={row.profileUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={row.name}
-                  >
-                    {row.name}
-                  </a>
-                  <HomePlayerChannels row={row} liveOnly />
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
+        <HomeLiveStreams
+          entries={liveStreams}
+          preview={mocked}
+          unavailable={degraded || twitchRead.status === "unavailable"}
+        />
       </aside>
       <div className="home-tournament-timing">
         {statusWindow ? (
