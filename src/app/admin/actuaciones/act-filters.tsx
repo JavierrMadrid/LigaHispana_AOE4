@@ -50,13 +50,13 @@ export function ActFilters({ players }: ActFiltersProps) {
     router.push(query === "" ? "/admin/actuaciones" : `/admin/actuaciones?${query}`);
   }
 
-  const selectClass = "h-10 rounded-md border border-line bg-background px-3 text-foreground";
+  const selectClass = "h-11 rounded-sm border border-line bg-background px-3 text-foreground";
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className="flex flex-col gap-3 border-b border-line pb-4 lg:flex-row lg:items-end lg:justify-between">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-        <div className="flex flex-col gap-1 text-sm sm:w-[240px]">
-          <label htmlFor="filtro-actuacion-jugador" className="text-muted">
+        <div className="flex flex-col gap-1 sm:w-[240px]">
+          <label htmlFor="filtro-actuacion-jugador" className="text-xs text-muted">
             Participante
           </label>
           <PlayerCombobox
@@ -68,8 +68,8 @@ export function ActFilters({ players }: ActFiltersProps) {
           />
         </div>
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="filtro-actuacion-tipo" className="text-muted">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="filtro-actuacion-tipo" className="text-xs text-muted">
             Tipo
           </label>
           <select
@@ -87,8 +87,8 @@ export function ActFilters({ players }: ActFiltersProps) {
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="filtro-actuacion-estado" className="text-muted">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="filtro-actuacion-estado" className="text-xs text-muted">
             Estado
           </label>
           <select
@@ -111,7 +111,7 @@ export function ActFilters({ players }: ActFiltersProps) {
         <button
           type="button"
           onClick={() => navigate({ playerId: "", kind: "", state: "" })}
-          className="inline-flex h-10 items-center self-start rounded-md border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground lg:self-auto"
+          className="inline-flex h-11 items-center self-start rounded-sm border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground lg:self-auto"
         >
           Quitar filtros
         </button>

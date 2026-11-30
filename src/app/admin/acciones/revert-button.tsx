@@ -46,7 +46,7 @@ export function RevertButton({
         )
       }
       triggerLabel="Deshacer"
-      triggerClassName="h-10 whitespace-nowrap rounded-md border border-loss/40 px-3 text-xs text-loss transition-colors hover:bg-loss/10"
+      triggerClassName="h-11 whitespace-nowrap rounded-sm border border-loss/40 px-3 text-xs text-loss transition-colors hover:bg-loss/10"
       confirmLabel="Deshacer"
       confirmPendingLabel="Deshaciendo…"
       confirmClassName="bg-loss text-accent-ink hover:brightness-110"

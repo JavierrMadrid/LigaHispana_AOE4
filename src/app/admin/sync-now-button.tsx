@@ -43,7 +43,7 @@ export function SyncNowButton() {
         <button
           type="submit"
           disabled={pending}
-          className="h-10 rounded-md border border-line-strong px-3 text-xs text-foreground transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+          className="h-11 rounded-sm border border-line-strong px-3 text-xs text-foreground transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
         >
           {pending ? "Sincronizando…" : "Sincronizar ahora"}
         </button>

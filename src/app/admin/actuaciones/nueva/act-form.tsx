@@ -483,9 +483,9 @@ function ActFormFields({
         ref={successRef}
         tabIndex={-1}
         role="status"
-        className="rounded-lg border border-win/40 bg-win/5 p-5 outline-none sm:p-6"
+        className="rounded-md border border-win/40 bg-win/5 p-5 outline-none sm:p-6"
       >
-        <h2 className="font-display text-lg font-semibold text-win">
+        <h2 className="font-sans text-[1.1875rem] font-[650] leading-[1.3] text-win">
           Actuación registrada
         </h2>
         <p className="mt-2 max-w-[70ch] text-sm leading-relaxed text-foreground">
@@ -496,7 +496,7 @@ function ActFormFields({
           {state.actId !== null ? (
             <Link
               href={`/admin/actuaciones/${state.actId}`}
-              className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong"
+              className="inline-flex h-11 items-center rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong"
             >
               Ver la actuación
             </Link>
@@ -504,13 +504,13 @@ function ActFormFields({
           <button
             type="button"
             onClick={onCreated}
-            className="inline-flex h-10 items-center rounded-md border border-line px-3 text-sm text-foreground transition-colors hover:border-line-strong"
+            className="inline-flex h-11 items-center rounded-sm border border-line px-3 text-sm text-foreground transition-colors hover:border-line-strong"
           >
             Crear otra actuación
           </button>
           <Link
             href="/admin/actuaciones"
-            className="inline-flex h-10 items-center rounded-md border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground"
+            className="inline-flex h-11 items-center rounded-sm border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground"
           >
             Volver al expediente
           </Link>
@@ -527,7 +527,7 @@ function ActFormFields({
       className="flex flex-col gap-5"
     >
       <fieldset disabled={pending} className="flex min-w-0 flex-col gap-5">
-        <section className="rounded-lg border border-line bg-surface p-4 sm:p-5">
+        <section className="rounded-md border border-line bg-surface p-4 sm:p-5">
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor={`${fieldId}-player`}
@@ -575,7 +575,7 @@ function ActFormFields({
           </div>
         </section>
 
-        <fieldset className="rounded-lg border border-line bg-surface p-4 sm:p-5">
+        <fieldset className="rounded-md border border-line bg-surface p-4 sm:p-5">
           <legend className="px-1 text-sm font-medium text-foreground">Acción</legend>
           <p className="text-xs leading-relaxed text-muted">
             Una actuación tiene una sola acción. Si necesitas expulsar y anular,
@@ -593,7 +593,7 @@ function ActFormFields({
               return (
                 <label
                   key={kind}
-                  className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-3 transition-colors ${
+                  className={`flex cursor-pointer items-start gap-3 rounded-sm border px-3 py-3 transition-colors ${
                     checked
                       ? "border-accent/60 bg-accent/5"
                       : "border-line hover:border-line-strong"
@@ -628,7 +628,7 @@ function ActFormFields({
         </fieldset>
 
         {selectedKind === "MATCH_ANNULMENT" ? (
-          <section className="rounded-lg border border-line bg-surface p-4 sm:p-5">
+          <section className="rounded-md border border-line bg-surface p-4 sm:p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-sm font-medium text-foreground">
                 Partidas a anular
@@ -646,32 +646,32 @@ function ActFormFields({
             </p>
 
             {playerId === "" ? (
-              <p className="mt-3 rounded-md border border-line bg-background px-3 py-3 text-sm text-muted">
+              <p className="mt-3 rounded-sm border border-line bg-background px-3 py-3 text-sm text-muted">
                 Elige un participante para ver sus victorias anulables.
               </p>
             ) : matchesStatus === "loading" || pendingMatches ? (
               <p
                 role="status"
                 aria-live="polite"
-                className="mt-3 rounded-md border border-line bg-background px-3 py-3 text-sm text-muted"
+                className="mt-3 rounded-sm border border-line bg-background px-3 py-3 text-sm text-muted"
               >
                 Cargando las victorias anulables…
               </p>
             ) : matchesStatus === "error" ? (
-              <div className="mt-3 flex flex-col gap-2 rounded-md border border-loss/40 bg-loss/5 px-3 py-3">
+              <div className="mt-3 flex flex-col gap-2 rounded-sm border border-loss/40 bg-loss/5 px-3 py-3">
                 <p role="alert" className="text-sm leading-relaxed text-loss">
                   {matchesError ?? "No se han podido leer las partidas del jugador."}
                 </p>
                 <button
                   type="button"
                   onClick={() => loadMatches(playerId)}
-                  className="inline-flex h-9 w-fit items-center rounded-md border border-loss/40 px-3 text-xs text-loss transition-colors hover:bg-loss/10"
+                  className="inline-flex h-9 w-fit items-center rounded-sm border border-loss/40 px-3 text-xs text-loss transition-colors hover:bg-loss/10"
                 >
                   Reintentar
                 </button>
               </div>
             ) : matchesStatus === "ready" && matches !== null && matches.length === 0 ? (
-              <div className="mt-3 rounded-md border border-line bg-background px-3 py-3">
+              <div className="mt-3 rounded-sm border border-line bg-background px-3 py-3">
                 <p className="text-sm font-medium text-foreground">
                   No tiene victorias anulables con las reglas actuales.
                 </p>
@@ -682,7 +682,7 @@ function ActFormFields({
               </div>
             ) : matchesStatus === "ready" && matches !== null ? (
               <div className="mt-3 flex flex-col gap-3">
-                <div className="flex flex-col gap-3 rounded-md border border-line bg-background p-3 sm:flex-row sm:flex-wrap sm:items-end">
+                <div className="flex flex-col gap-3 rounded-sm border border-line bg-background p-3 sm:flex-row sm:flex-wrap sm:items-end">
                   <div className="flex flex-col gap-1 text-sm">
                     <label htmlFor={`${fieldId}-from`} className="text-muted">
                       Desde
@@ -692,7 +692,7 @@ function ActFormFields({
                       type="date"
                       value={from}
                       onChange={(event) => setFrom(event.target.value)}
-                      className="h-10 rounded-md border border-line bg-surface px-3 text-foreground"
+                      className="h-11 rounded-sm border border-line bg-surface px-3 text-foreground"
                     />
                   </div>
 
@@ -705,7 +705,7 @@ function ActFormFields({
                       type="date"
                       value={to}
                       onChange={(event) => setTo(event.target.value)}
-                      className="h-10 rounded-md border border-line bg-surface px-3 text-foreground"
+                      className="h-11 rounded-sm border border-line bg-surface px-3 text-foreground"
                     />
                   </div>
 
@@ -717,7 +717,7 @@ function ActFormFields({
                       id={`${fieldId}-civ`}
                       value={civ}
                       onChange={(event) => setCiv(event.target.value)}
-                      className="h-10 rounded-md border border-line bg-surface px-3 text-foreground"
+                      className="h-11 rounded-sm border border-line bg-surface px-3 text-foreground"
                     >
                       <option value="">Todas</option>
                       {civOptions.map((option) => (
@@ -736,7 +736,7 @@ function ActFormFields({
                       id={`${fieldId}-mode`}
                       value={mode}
                       onChange={(event) => setMode(event.target.value)}
-                      className="h-10 rounded-md border border-line bg-surface px-3 text-foreground"
+                      className="h-11 rounded-sm border border-line bg-surface px-3 text-foreground"
                     >
                       <option value="">Todos</option>
                       {modeOptions.map((option) => (
@@ -751,7 +751,7 @@ function ActFormFields({
                     <button
                       type="button"
                       onClick={clearMatchFilters}
-                      className="inline-flex h-10 items-center rounded-md border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground"
+                      className="inline-flex h-11 items-center rounded-sm border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground"
                     >
                       Limpiar filtros
                     </button>
@@ -764,7 +764,7 @@ function ActFormFields({
                       type="button"
                       onClick={selectVisibleMatches}
                       disabled={filteredMatches.length === 0 || allVisibleSelected}
-                      className="inline-flex h-9 items-center rounded-md border border-line px-3 text-xs text-foreground transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex h-9 items-center rounded-sm border border-line px-3 text-xs text-foreground transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Seleccionar todas las visibles
                     </button>
@@ -772,7 +772,7 @@ function ActFormFields({
                       type="button"
                       onClick={clearMatchSelection}
                       disabled={selectedMatchIds.length === 0}
-                      className="inline-flex h-9 items-center rounded-md border border-line px-3 text-xs text-muted transition-colors hover:border-line-strong hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex h-9 items-center rounded-sm border border-line px-3 text-xs text-muted transition-colors hover:border-line-strong hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Quitar selección
                     </button>
@@ -787,7 +787,7 @@ function ActFormFields({
                 </div>
 
                 {filteredMatches.length === 0 ? (
-                  <div className="rounded-md border border-line bg-background px-3 py-4 text-center">
+                  <div className="rounded-sm border border-line bg-background px-3 py-4 text-center">
                     <p className="text-sm font-medium text-foreground">
                       Ninguna partida coincide con los filtros
                     </p>
@@ -797,20 +797,20 @@ function ActFormFields({
                     <button
                       type="button"
                       onClick={clearMatchFilters}
-                      className="mt-3 inline-flex h-9 items-center rounded-md border border-line px-3 text-xs text-foreground transition-colors hover:border-line-strong"
+                      className="mt-3 inline-flex h-9 items-center rounded-sm border border-line px-3 text-xs text-foreground transition-colors hover:border-line-strong"
                     >
                       Limpiar filtros
                     </button>
                   </div>
                 ) : (
-                  <div className="overflow-x-auto overscroll-x-contain rounded-md border border-line bg-background">
-                    <table className="w-full text-left text-sm">
+                  <div className="overflow-x-auto overscroll-x-contain border-y border-line">
+                    <table className="admin-table">
                       <caption className="sr-only">
                         Victorias anulables: casilla de selección, fecha, rival,
                         civilización, modo, mapa y puntos. La selección se conserva
                         al cambiar los filtros.
                       </caption>
-                      <thead className="bg-surface text-muted">
+                      <thead className="text-muted">
                         <tr>
                           <th scope="col" className="w-12 px-3 py-2 font-medium">
                             <span className="sr-only">Seleccionar</span>
@@ -888,7 +888,7 @@ function ActFormFields({
                 )}
               </div>
             ) : (
-              <div className="mt-3 rounded-md border border-line bg-background px-3 py-3">
+              <div className="mt-3 rounded-sm border border-line bg-background px-3 py-3">
                 <p className="text-sm text-muted">
                   {playerId === ""
                     ? "Elige un participante para cargar sus victorias anulables."
@@ -898,7 +898,7 @@ function ActFormFields({
                   <button
                     type="button"
                     onClick={() => loadMatches(playerId)}
-                    className="mt-2 inline-flex h-9 items-center rounded-md border border-line px-3 text-xs text-foreground transition-colors hover:border-line-strong"
+                    className="mt-2 inline-flex h-9 items-center rounded-sm border border-line px-3 text-xs text-foreground transition-colors hover:border-line-strong"
                   >
                     Cargar victorias
                   </button>
@@ -915,12 +915,12 @@ function ActFormFields({
         ) : null}
 
         {selectedKind === "REVERSAL" ? (
-          <fieldset className="rounded-lg border border-line bg-surface p-4 sm:p-5">
+          <fieldset className="rounded-md border border-line bg-surface p-4 sm:p-5">
             <legend className="px-1 text-sm font-medium text-foreground">
               Actuaciones a revertir
             </legend>
 
-            <div className="mt-2 rounded-md border border-accent/50 bg-accent/[0.07] px-3 py-2">
+            <div className="mt-2 rounded-sm border border-accent/50 bg-accent/[0.07] px-3 py-2">
               <p className="text-sm font-medium text-foreground">
                 Una reversión es final: no se puede revertir.
               </p>
@@ -931,7 +931,7 @@ function ActFormFields({
             </div>
 
             {reversalDegraded ? (
-              <div className="mt-3 rounded-md border border-loss/40 bg-loss/5 px-3 py-3">
+              <div className="mt-3 rounded-sm border border-loss/40 bg-loss/5 px-3 py-3">
                 <p role="alert" className="text-sm leading-relaxed text-loss">
                   No se han podido leer las actuaciones revertibles. La lista no se
                   muestra vacía a propósito: sin ella no se puede elegir qué
@@ -939,11 +939,11 @@ function ActFormFields({
                 </p>
               </div>
             ) : playerId === "" ? (
-              <p className="mt-3 rounded-md border border-line bg-background px-3 py-3 text-sm text-muted">
+              <p className="mt-3 rounded-sm border border-line bg-background px-3 py-3 text-sm text-muted">
                 Elige un participante para ver sus actuaciones vigentes.
               </p>
             ) : targetCandidates.length === 0 ? (
-              <div className="mt-3 rounded-md border border-line bg-background px-3 py-3">
+              <div className="mt-3 rounded-sm border border-line bg-background px-3 py-3">
                 <p className="text-sm font-medium text-foreground">
                   No tiene actuaciones vigentes que revertir.
                 </p>
@@ -961,7 +961,7 @@ function ActFormFields({
                     return (
                       <li key={target.id}>
                         <label
-                          className={`flex cursor-pointer items-start gap-3 rounded-md border px-3 py-2 transition-colors ${
+                          className={`flex cursor-pointer items-start gap-3 rounded-sm border px-3 py-2 transition-colors ${
                             checked
                               ? "border-accent/60 bg-accent/5"
                               : "border-line hover:border-line-strong"
@@ -1010,7 +1010,7 @@ function ActFormFields({
           </fieldset>
         ) : null}
 
-        <section className="rounded-lg border border-line bg-surface p-4 sm:p-5">
+        <section className="rounded-md border border-line bg-surface p-4 sm:p-5">
           <h2 className="text-sm font-medium text-foreground">
             Razón pública y notas internas
           </h2>
@@ -1034,7 +1034,7 @@ function ActFormFields({
               placeholder="Explica el motivo de la actuación. Es el texto que se publica."
               aria-describedby={publicDescribedBy}
               aria-invalid={publicErrorVisible || undefined}
-              className={`min-h-28 rounded-md border bg-background px-3 py-2 text-sm leading-relaxed text-foreground placeholder:text-muted ${
+              className={`min-h-28 rounded-sm border bg-background px-3 py-2 text-sm leading-relaxed text-foreground placeholder:text-muted ${
                 publicErrorVisible ? "border-loss" : "border-line"
               }`}
             />
@@ -1071,7 +1071,7 @@ function ActFormFields({
               placeholder="Notas para la organización: contexto, pruebas, seguimiento."
               aria-describedby={privateDescribedBy}
               aria-invalid={privateErrorVisible || undefined}
-              className={`min-h-24 rounded-md border bg-background px-3 py-2 text-sm leading-relaxed text-foreground placeholder:text-muted ${
+              className={`min-h-24 rounded-sm border bg-background px-3 py-2 text-sm leading-relaxed text-foreground placeholder:text-muted ${
                 privateErrorVisible ? "border-loss" : "border-line"
               }`}
             />
@@ -1104,7 +1104,7 @@ function ActFormFields({
       {formError !== null ? (
         <p
           role="alert"
-          className="rounded-md border border-loss/40 bg-loss/5 px-3 py-2 text-sm leading-relaxed text-loss"
+          className="rounded-sm border border-loss/40 bg-loss/5 px-3 py-2 text-sm leading-relaxed text-loss"
         >
           {formError}
         </p>
@@ -1113,7 +1113,7 @@ function ActFormFields({
       {clientError !== null ? (
         <p
           role="alert"
-          className="rounded-md border border-loss/40 bg-loss/5 px-3 py-2 text-sm leading-relaxed text-loss"
+          className="rounded-sm border border-loss/40 bg-loss/5 px-3 py-2 text-sm leading-relaxed text-loss"
         >
           {clientError}
         </p>
@@ -1126,7 +1126,7 @@ function ActFormFields({
           role="region"
           aria-labelledby={confirmTitleId}
           aria-live="polite"
-          className="rounded-lg border border-accent/50 bg-accent/[0.07] p-4 outline-none sm:p-5"
+          className="rounded-md border border-accent/50 bg-accent/[0.07] p-4 outline-none sm:p-5"
         >
           <h2 id={confirmTitleId} className="text-lg font-semibold text-foreground">
             Revisa la actuación
@@ -1168,7 +1168,7 @@ function ActFormFields({
 
           <div className="mt-4">
             <p className="text-xs text-muted">Razón pública</p>
-            <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-line rounded-md border border-line bg-surface px-3 py-2 text-sm leading-relaxed text-foreground">
+            <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-line rounded-sm border border-line bg-surface px-3 py-2 text-sm leading-relaxed text-foreground">
               {publicReason.trim()}
             </p>
           </div>
@@ -1187,7 +1187,7 @@ function ActFormFields({
           ) : null}
 
           {selectedKind === "REVERSAL" ? (
-            <div className="mt-4 rounded-md border border-accent/50 bg-surface px-3 py-2">
+            <div className="mt-4 rounded-sm border border-accent/50 bg-surface px-3 py-2">
               <p className="text-sm font-medium text-foreground">
                 Una reversión es final: no se puede revertir.
               </p>
@@ -1203,14 +1203,14 @@ function ActFormFields({
               type="button"
               onClick={() => setConfirming(false)}
               disabled={pending}
-              className="inline-flex h-10 items-center rounded-md border border-line px-3 text-sm text-foreground transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex h-11 items-center rounded-sm border border-line px-3 text-sm text-foreground transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-60"
             >
               Volver a editar
             </button>
             <button
               type="submit"
               disabled={pending}
-              className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+              className="inline-flex h-11 items-center rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
             >
               {pending ? "Guardando…" : "Confirmar y guardar"}
             </button>
@@ -1226,7 +1226,7 @@ function ActFormFields({
             type="button"
             onClick={review}
             disabled={pending || pendingMatches}
-            className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-11 items-center rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
           >
             Revisar actuación
           </button>

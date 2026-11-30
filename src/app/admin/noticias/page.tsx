@@ -63,11 +63,13 @@ export default async function AdminNewsPage({ searchParams }: AdminNewsPageProps
 
         {posts === null ? (
           <EmptyState
+            variant="flat"
             title="No se han podido leer las noticias"
             body="La base de datos no ha respondido. Vuelve a intentarlo en unos minutos."
           />
         ) : posts.length === 0 ? (
           <EmptyState
+            variant="flat"
             title="Todavía no hay noticias"
             body="Escribe la primera arriba: se guarda como borrador hasta que marques Publicada."
           />

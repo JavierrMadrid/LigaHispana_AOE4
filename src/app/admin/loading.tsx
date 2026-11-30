@@ -21,10 +21,10 @@ export default function Loading() {
       </div>
 
       <div aria-hidden="true" className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="thread-top relative overflow-hidden rounded-lg border border-line bg-surface px-5 py-4">
+        <div className="thread-top relative overflow-hidden rounded-md border border-line bg-surface px-5 py-4">
           <span className="h-4 w-3/4 rounded bg-surface-raised" />
         </div>
-        <div className="rounded-lg border border-line bg-surface px-5 py-4">
+        <div className="rounded-md border border-line bg-surface px-5 py-4">
           <span className="h-4 w-40 rounded bg-surface-raised" />
           <span className="mt-2 block h-4 w-full rounded bg-surface-raised" />
         </div>
@@ -32,15 +32,15 @@ export default function Loading() {
 
       <div aria-hidden="true" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <span className="h-10 w-full rounded-md bg-surface-raised sm:w-[300px]" />
+          <span className="h-11 w-full rounded-sm bg-surface-raised sm:w-[300px]" />
           <div className="flex flex-wrap items-center gap-1.5">
             {[0, 1, 2, 3].map((pill) => (
-              <span key={pill} className="h-10 w-24 rounded-full bg-surface-raised" />
+              <span key={pill} className="h-11 w-24 rounded-full bg-surface-raised" />
             ))}
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-lg border border-line">
+        <div className="overflow-hidden rounded-md border border-line">
           <div className="h-11 border-b border-line bg-surface" />
           <div className="divide-y divide-line">
             {[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (

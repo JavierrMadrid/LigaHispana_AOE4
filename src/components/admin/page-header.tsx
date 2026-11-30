@@ -13,10 +13,10 @@ type AdminPageHeaderProps = {
 /**
  * Cabecera de una pantalla del panel.
  *
- * El titular y su frase van siempre con la misma escala y la misma separación.
- * Antes cada pestaña los escribía a mano y el panel acabó con dos tamaños de
- * titular y cinco anchos de párrafo para lo mismo; la frase es una sola línea de
- * intención, y lo que hay que saber para operar vive en las tarjetas.
+ * Titular y frase van siempre con la misma escala y la misma separación: 30px
+ * Geist 650 para la página y 19px para una sección, con la frase a 15px y 68
+ * caracteres. Antes cada pestaña los escribía a mano y el panel acabó con dos
+ * tamaños de titular y cinco anchos de párrafo para lo mismo.
  */
 export function AdminPageHeader({
   title,
@@ -32,19 +32,29 @@ export function AdminPageHeader({
         <Heading
           className={
             level === 1
-              ? "text-2xl font-semibold text-foreground"
-              : "text-lg font-medium text-foreground"
+              ? "font-sans text-[1.875rem] font-[650] leading-[1.15] tracking-[-0.015em] text-balance text-foreground"
+              : "font-sans text-[1.1875rem] font-[650] leading-[1.3] text-foreground"
           }
         >
           {title}
         </Heading>
         {description !== undefined ? (
-          <p className="mt-1 max-w-[70ch] text-sm text-muted">{description}</p>
+          <p
+            className={
+              level === 1
+                ? "mt-2 max-w-[68ch] text-[15px] leading-[1.65] text-muted"
+                : "mt-1 max-w-[68ch] text-sm leading-relaxed text-muted"
+            }
+          >
+            {description}
+          </p>
         ) : null}
       </div>
 
       {actions !== undefined ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 self-start">
+          {actions}
+        </div>
       ) : null}
     </header>
   );

@@ -55,13 +55,13 @@ export function AlertFilters({ players, ruleOptions, kindOptions }: AlertFilters
     router.push(query === "" ? "/admin/alertas" : `/admin/alertas?${query}`);
   }
 
-  const selectClass = "h-10 rounded-md border border-line bg-background px-3 text-foreground";
+  const selectClass = "h-11 rounded-sm border border-line bg-background px-3 text-foreground";
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className="flex flex-col gap-3 border-b border-line pb-4 lg:flex-row lg:items-end lg:justify-between">
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-        <div className="flex flex-col gap-1 text-sm sm:w-[240px]">
-          <label htmlFor="filtro-alerta-jugador" className="text-muted">
+        <div className="flex flex-col gap-1 sm:w-[240px]">
+          <label htmlFor="filtro-alerta-jugador" className="text-xs text-muted">
             Jugador
           </label>
           <PlayerCombobox
@@ -73,8 +73,8 @@ export function AlertFilters({ players, ruleOptions, kindOptions }: AlertFilters
           />
         </div>
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="filtro-alerta-regla" className="text-muted">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="filtro-alerta-regla" className="text-xs text-muted">
             Regla
           </label>
           <select
@@ -92,8 +92,8 @@ export function AlertFilters({ players, ruleOptions, kindOptions }: AlertFilters
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="filtro-alerta-tipo" className="text-muted">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="filtro-alerta-tipo" className="text-xs text-muted">
             Tipo
           </label>
           <select
@@ -111,8 +111,8 @@ export function AlertFilters({ players, ruleOptions, kindOptions }: AlertFilters
           </select>
         </div>
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="filtro-alerta-desde" className="text-muted">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="filtro-alerta-desde" className="text-xs text-muted">
             Desde
           </label>
           <input
@@ -124,8 +124,8 @@ export function AlertFilters({ players, ruleOptions, kindOptions }: AlertFilters
           />
         </div>
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="filtro-alerta-hasta" className="text-muted">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="filtro-alerta-hasta" className="text-xs text-muted">
             Hasta
           </label>
           <input
@@ -142,7 +142,7 @@ export function AlertFilters({ players, ruleOptions, kindOptions }: AlertFilters
         <button
           type="button"
           onClick={() => navigate({ playerId: "", regla: "", tipo: "", from: "", to: "" })}
-          className="inline-flex h-10 items-center self-start rounded-md border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground lg:self-auto"
+          className="inline-flex h-11 items-center self-start rounded-sm border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground lg:self-auto"
         >
           Quitar filtros
         </button>
