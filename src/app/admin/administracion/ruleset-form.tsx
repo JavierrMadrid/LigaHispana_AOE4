@@ -192,7 +192,7 @@ function EditableRulesetForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-6">
-      <SectionCard title="Puntos y ladders">
+      <SectionCard level={2} title="Puntos y ladders">
         <div className="max-w-md">
           <TextField
             name="pointsPerWin"
@@ -217,7 +217,7 @@ function EditableRulesetForm({
             </p>
             <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
               {modeOptions.map((mode) => (
-                <label key={mode.value} className="flex items-center gap-2 text-sm">
+                <label key={mode.value} className="flex min-h-11 items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     name="modes"
@@ -244,21 +244,22 @@ function EditableRulesetForm({
       </SectionCard>
 
       <SectionCard
+        level={2}
         title="Objetivos"
         description="Apagar un objetivo deja de repartir sus puntos; una cifra vacía mantiene la que ya tenía. Los que pagan por unidad enseñan su reparto y no se editan aquí."
       >
         <fieldset>
           <legend className="sr-only">Objetivos y sus puntos</legend>
 
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col">
             {groups.map((group) => {
               const activos = group.objectives.filter(
                 (objective) => !disabled.includes(objective.id),
               ).length;
 
               return (
-                <details key={group.group} className="rounded-md border border-line bg-background">
-                  <summary className="cursor-pointer px-3 py-2.5 text-sm text-foreground">
+                <details key={group.group} className="border-t border-line">
+                  <summary className="cursor-pointer px-1 py-2.5 text-sm text-foreground">
                     <span className="font-medium">{group.label}</span>
                     <span className="ml-2 text-xs text-muted">
                       {activos} de {group.objectives.length} activos
@@ -272,7 +273,7 @@ function EditableRulesetForm({
                       return (
                         <li
                           key={objective.id}
-                          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2"
+                          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 py-2"
                         >
                           <label className="flex min-w-0 items-center gap-2 text-sm">
                             <input
@@ -307,7 +308,7 @@ function EditableRulesetForm({
                                 value={points[objective.id] ?? ""}
                                 onChange={(event) => setPoint(objective.id, event.target.value)}
                                 aria-label={`Puntos de ${objective.label}`}
-                                className="h-9 w-20 rounded-md border border-line bg-surface px-2 text-right text-sm tabular-nums text-foreground"
+                                className="h-11 w-24 rounded-sm border border-line bg-background px-2 text-right text-sm tabular-nums text-foreground"
                               />
                             </span>
                           )}
@@ -330,7 +331,7 @@ function EditableRulesetForm({
         <button
           type="submit"
           disabled={pending}
-          className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+          className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
         >
           {pending ? "Guardando…" : "Guardar las reglas"}
         </button>
@@ -414,7 +415,7 @@ function LockedRulesetForm({
         )}
       </Callout>
 
-      <SectionCard title="Reglas congeladas">
+      <SectionCard level={2} title="Reglas congeladas">
         <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-xs text-muted">Puntos por victoria</dt>

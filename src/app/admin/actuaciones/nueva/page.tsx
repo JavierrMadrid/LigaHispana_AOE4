@@ -76,9 +76,10 @@ export default async function NewAdminActPage({
 
   if (participantsRead.status === "degraded") {
     return (
-      <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+      <div className="flex w-full max-w-5xl flex-col gap-6">
         {cabecera}
         <EmptyState
+          variant="flat"
           title="No se han podido leer los participantes"
           body="La base de datos no ha respondido. Sin la lista de aprobados no se puede elegir a quién expulsar ni a quién anular partidas. Vuelve a intentarlo en unos minutos."
         />
@@ -113,7 +114,7 @@ export default async function NewAdminActPage({
     initialMatchesRead?.status === "ok" ? initialMatchesRead.data : null;
 
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
+    <div className="flex w-full max-w-5xl flex-col gap-6">
       {cabecera}
 
       <ActForm

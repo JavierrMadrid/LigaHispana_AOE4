@@ -23,9 +23,9 @@ export type ObjectHelpEntry = {
  * La explicación de qué es un objeto no cabe en la columna de contexto de 192 px
  * sin convertirla en un párrafo de pie, y abrirla sobre el feed le quitaba el
  * sitio a lo que se viene a leer: el historial. Vive en un modal que abre un
- * botón bajo el resumen, y la columna conserva lo que se consulta mientras se
- * lee el feed —el resumen, el selector local, la leyenda de tipos de evento y el
- * enlace a la puntuación—.
+ * enlace de apoyo bajo el resumen, y la columna conserva lo que se consulta
+ * mientras se lee el feed —el resumen, el selector local, la leyenda de tipos de
+ * evento y el enlace a la puntuación—.
  *
  * Es cliente porque abre y cierra un estado; el catálogo entra por prop ya
  * resuelto desde el servidor (`OBJECT_CATALOG`), así que el texto de las

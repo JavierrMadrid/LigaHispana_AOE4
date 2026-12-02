@@ -25,6 +25,8 @@ import { ChannelLinks } from "@/components/channel-links";
 import { DivisionIcon, divisionLabel } from "@/components/division-icon";
 import { LeagueIcon, rankLevelToLeague } from "@/components/league-icon";
 import { ObjectiveIcon } from "@/components/objective-icon";
+import { ObjectIcon } from "@/components/object-icon";
+import { OBJECT_CATALOG } from "@/lib/objects";
 import { countryFlagUrl } from "@/lib/flag";
 import { normalizeSearchText as normalize } from "@/lib/format";
 import { HomeDivisionFilter } from "@/components/home-division-filter";
@@ -81,6 +83,46 @@ export function HomePlayerChannels({
   );
 }
 
+/**
+ * Los objetos activos de un jugador, junto a su nombre.
+ *
+ * El glifo es decorativo: el sentido lo llevan el `title` y el `sr-only`, que
+ * nombran el objeto y separan los dos papeles con palabras, no solo con color. Un
+ * objeto lanzable va en el tono secundario; una desventaja activa, en rojo y con
+ * la desventaja que arrastra, para que se lea al pasar el puntero. Sin objetos no
+ * se pinta nada: ni hueco ni marcador.
+ */
+function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
+  if (!objects.length) return null;
+  return (
+    <span className="home-objects">
+      {objects.map((badge) => {
+        const object = OBJECT_CATALOG[badge.kind];
+        const penalty =
+          badge.role === "disadvantage" && badge.penaltyId
+            ? object.penalties.find((entry) => entry.id === badge.penaltyId)
+                ?.text
+            : null;
+        const text =
+          badge.role === "throwable"
+            ? `${object.name}: puede lanzarse`
+            : `${object.name}: desventaja activa.${penalty ? ` ${penalty}` : ""}`;
+        return (
+          <span
+            key={badge.kind}
+            className="home-object"
+            data-role={badge.role}
+            title={text}
+          >
+            <ObjectIcon kind={badge.kind} className="home-object-icon" />
+            <span className="sr-only">{text}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
 function Identity({ row }: { row: StandingRow }) {
   const flag = row.country ? countryFlagUrl(row.country) : null;
   return (
@@ -103,6 +145,7 @@ function Identity({ row }: { row: StandingRow }) {
           unoptimized
         />
       ) : null}
+      <ObjectBadges objects={row.objects} />
       {row.isPlaying ? (
         <HomeObjectiveHelp
           description="En partida"
@@ -573,7 +616,7 @@ export function HomeStandings({
                     onClick={() => sort(field)}
                     aria-label={
                       field === "record"
-                        ? "Victorias y derrotas: ordenar por diferencia"
+                        ? "V / D: victorias y derrotas. Ordenar por diferencia"
                         : undefined
                     }
                   >

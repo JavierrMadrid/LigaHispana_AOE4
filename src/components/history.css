@@ -1,0 +1,387 @@
+/*
+ * Historial de puntos (`/historial`) — issue 132.
+ *
+ * El feed hermano del de objetos, con la rejilla de las secciones de la casa:
+ * introducción arriba, carril de 192 px con el selector y el enlace de apoyo, y el
+ * feed a la derecha sobre filetes. No inventa paleta: hereda las variables de
+ * `.league-home` y comparte con `/objetos` el tratamiento de los filtros y del
+ * pie del listado.
+ *
+ * La pestaña de historial de una ficha monta el mismo feed, así que las piezas del
+ * listado —filtros, filas, paginación y estados— se declaran una vez para las dos
+ * rutas. Lo que cambia es solo el marco: aquí hay carril, allí el jugador es la
+ * ruta.
+ */
+.league-history {
+  --history-context-width: 192px;
+  --history-gap: 24px;
+}
+.league-history .history-layout {
+  display: grid;
+  grid-template-columns: var(--history-context-width) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--history-gap);
+}
+.league-history .history-context {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.league-history .history-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Selector «Puntos / Objetos»: dos opciones sobre un filete inferior, sin caja.
+   Es el mismo componente que monta `/objetos`, así que aquí solo se viste la
+   forma de la casa; el comportamiento y las rutas no cambian. */
+.league-history .objects-tabs {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.league-history .objects-tabs-label {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.league-history .objects-tabs nav ul {
+  display: flex;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.league-history .objects-tabs nav li {
+  min-width: 0;
+}
+.league-history .objects-tabs nav a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: -1px;
+  padding: 0 0 2px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.league-history .objects-tabs nav a:hover {
+  color: var(--foreground);
+}
+.league-history .objects-tabs nav a[aria-current] {
+  border-bottom-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+/* Enlaces de apoyo del carril: sin caja, con el icono en oro y alto de toque. */
+.league-history .history-guide {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.league-history .history-guide a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: #d9c28e;
+  font-size: 12px;
+}
+
+/* Barra de filtros: la caja de la casa y controles de 4 px. */
+:is(.league-history .history-filters, .league-participant .history-filters) > div {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #122039;
+}
+:is(.league-history .history-filters, .league-participant .history-filters) label {
+  color: var(--muted);
+  font-size: 12px;
+}
+:is(.league-history .history-filters, .league-participant .history-filters) input {
+  height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: #0b1729;
+  color: var(--foreground);
+  font-size: 13px;
+}
+:is(.league-history .history-filters, .league-participant .history-filters)
+  input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+:is(.league-history .history-filters, .league-participant .history-filters)
+  input::placeholder {
+  color: var(--muted);
+}
+:is(.league-history .history-filters, .league-participant .history-filters) [role="listbox"] {
+  border: 1px solid #59749a;
+  border-radius: 4px;
+  background: #12243c;
+  box-shadow: 0 12px 24px #0007;
+}
+:is(.league-history .history-filters, .league-participant .history-filters) [role="option"] {
+  padding: 9px 12px;
+  font-size: 13px;
+}
+:is(.league-history .history-filters, .league-participant .history-filters)
+  [role="option"][aria-selected="true"] {
+  color: var(--accent-strong);
+}
+:is(.league-history .history-filters, .league-participant .history-filters) button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+:is(.league-history .history-filters, .league-participant .history-filters) button:hover {
+  background: var(--surface-raised);
+  color: var(--foreground);
+}
+
+/* El feed: un solo tablero con el filete de cada ganancia. */
+.league-history .history-feed,
+.league-participant .history-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.league-history .history-feed ul,
+.league-participant .history-feed ul {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #101d30;
+}
+.league-history .history-feed li,
+.league-participant .history-feed li {
+  padding: 14px 18px;
+}
+/* La cifra de la ganancia es tipografía, no una placa: Inter tabular en oro. */
+.league-history .history-feed li .font-display,
+.league-participant .history-feed li .font-display {
+  font-family: var(--font-home-inter), sans-serif;
+  font-size: 16px;
+  font-weight: 600;
+}
+.league-history .history-feed li > div > p:first-child,
+.league-participant .history-feed li > div > p:first-child {
+  font-size: 12px;
+}
+.league-history .history-feed li a,
+.league-participant .history-feed li a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+.league-history .history-feed li a:hover,
+.league-participant .history-feed li a:hover {
+  color: var(--accent-strong);
+  text-decoration-color: currentColor;
+}
+
+/* Pie del feed: tamaño de página y paginación. */
+.league-history .history-footer,
+.league-participant .history-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.league-history .history-footer select,
+.league-participant .history-footer select {
+  height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  background: #0b1729;
+  color: var(--foreground);
+  font-size: 12px;
+}
+.league-history .history-footer nav > p,
+.league-participant .history-footer nav > p {
+  color: var(--muted);
+  font-size: 11px;
+}
+.league-history .history-footer nav a,
+.league-history .history-footer nav span[aria-disabled="true"],
+.league-participant .history-footer nav a,
+.league-participant .history-footer nav span[aria-disabled="true"] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  font-size: 12px;
+}
+.league-history .history-footer nav a:hover,
+.league-participant .history-footer nav a:hover {
+  background: var(--surface-raised);
+  color: var(--accent-strong);
+}
+.league-history .history-footer nav span[aria-disabled="true"],
+.league-participant .history-footer nav span[aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+/* Acciones del estado vacío: enlaces de texto en una fila, sin botón. */
+.league-history .history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+
+/* Esqueleto de carga de la página: la forma real, para que el feed no salte. */
+.league-history .history-skeleton {
+  animation: home-pulse 1.6s ease-in-out infinite;
+}
+.league-history .history-skeleton-intro {
+  display: grid;
+  gap: 10px;
+  max-width: 480px;
+  margin-bottom: 28px;
+}
+.league-history .history-skeleton-intro > span {
+  border-radius: 4px;
+  background: #14243a;
+}
+.league-history .history-skeleton-intro .history-skeleton-title {
+  width: 232px;
+  height: 36px;
+}
+.league-history .history-skeleton-intro .history-skeleton-lead {
+  height: 12px;
+  border-radius: 3px;
+  background: #12213a;
+}
+.league-history .history-skeleton-intro .history-skeleton-lead:nth-child(3) {
+  width: 82%;
+}
+.league-history .history-skeleton-layout {
+  display: grid;
+  grid-template-columns: var(--history-context-width) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--history-gap);
+}
+.league-history .history-skeleton-context {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.league-history .history-skeleton-tabs {
+  height: 44px;
+}
+.league-history .history-skeleton-guide {
+  height: 44px;
+  margin-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.league-history .history-skeleton-main {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
+}
+.league-history .history-skeleton-toolbar {
+  height: 72px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #14243a;
+}
+.league-history .history-skeleton-list {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #14243a;
+}
+.league-history .history-skeleton-row {
+  height: 88px;
+}
+.league-history .history-skeleton-row + .history-skeleton-row {
+  border-top: 1px solid var(--line);
+}
+.league-history .history-skeleton-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.league-history .history-skeleton-footer span {
+  width: 180px;
+  height: 44px;
+  border-radius: 4px;
+  background: #14243a;
+}
+
+@media (max-width: 1023px) {
+  .league-history {
+    --history-gap: 20px;
+  }
+  .league-history .history-layout,
+  .league-history .history-skeleton-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .league-history .history-guide {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 20px;
+    margin-top: 16px;
+    padding-top: 4px;
+  }
+  .league-history .history-skeleton-intro .history-skeleton-title {
+    height: 28px;
+  }
+  .league-history .history-skeleton-context {
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 20px;
+  }
+  .league-history .history-skeleton-tabs {
+    width: 160px;
+  }
+  .league-history .history-skeleton-guide {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .league-history .history-filters > div {
+    padding: 14px;
+  }
+  .league-history .history-feed li,
+  .league-participant .history-feed li {
+    padding: 12px 14px;
+  }
+  .league-history .history-footer,
+  .league-participant .history-footer {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .league-history .history-footer nav,
+  .league-participant .history-footer nav {
+    width: 100%;
+  }
+  .league-history .history-skeleton-toolbar {
+    height: 152px;
+  }
+  .league-history .history-skeleton-row {
+    height: 96px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .league-history .history-skeleton {
+    animation: none;
+  }
+}

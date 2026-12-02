@@ -5,7 +5,8 @@ import type { MatcherinoDonations } from "@/lib/public";
 import { setMatcherinoDonations, type AdminActionResult } from "@/app/admin/actions";
 import { SectionCard } from "@/components/admin/section";
 import { StatusPill } from "@/components/admin/status-pill";
-import { StatusLine } from "./fields";
+import { StatusLine, TextField } from "./fields";
+import { SwitchField } from "./switch-field";
 
 const initialState: AdminActionResult = { status: "idle", message: null };
 
@@ -20,11 +21,10 @@ const initialState: AdminActionResult = { status: "idle", message: null };
  *
  * ## El formulario es una foto completa
  *
- * Manda **siempre** los dos campos, también el apagado: `enabled` va en un campo
- * oculto con su valor textual, porque el contrato de `setMatcherinoDonations` lee
- * `"true"`/`"false"` y un campo ausente cuenta como apagado —el estado seguro—. El
- * interruptor visible es un `role="switch"` que solo mueve el estado del cliente;
- * cuando se envía el formulario, el valor real viaja en el oculto.
+ * Manda **siempre** los dos campos, también el apagado: `enabled` va en el campo
+ * oculto de `SwitchField`, porque el contrato de `setMatcherinoDonations` lee
+ * `"true"`/`"false"` y un campo ausente cuenta como apagado —el estado seguro—.
+ * El interruptor visible solo mueve el estado del cliente.
  *
  * ## Por qué el interruptor y la URL son controlados
  *
@@ -47,13 +47,15 @@ export function DonationsForm({ donations }: { donations: MatcherinoDonations })
   return (
     <form action={formAction}>
       <SectionCard
+        level={2}
         title="Banner de donaciones"
+        actions={<StatusPill active={enabled}>{enabled ? "Publicado" : "Oculto"}</StatusPill>}
         footer={
           <div className="flex flex-wrap items-center gap-4">
             <button
               type="submit"
               disabled={pending}
-              className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+              className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
             >
               {pending ? "Guardando…" : "Guardar"}
             </button>
@@ -61,57 +63,30 @@ export function DonationsForm({ donations }: { donations: MatcherinoDonations })
           </div>
         }
       >
-        {/* Fila de estado: píldora y explicación a la izquierda, interruptor a la
-            derecha, como el control del plazo. La píldora dice el estado ("Publicado"
-            / "Oculto") y el interruptor nombra la acción con su `aria-label`. */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <StatusPill active={enabled}>{enabled ? "Publicado" : "Oculto"}</StatusPill>
-            <p className="min-w-0 text-sm leading-relaxed text-muted">
-              {enabled
-                ? "Visible en la parte superior de todas las páginas públicas."
-                : "No se muestra en ninguna página pública."}
-            </p>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={enabled}
-            aria-label="Publicar el banner de donaciones en la web"
-            onClick={() => setEnabled((value) => !value)}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors ${
-              enabled ? "border-accent/60 bg-accent/25" : "border-line-strong bg-surface-raised"
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`inline-block size-4 rounded-full transition-transform motion-reduce:transition-none ${
-                enabled ? "translate-x-6 bg-accent" : "translate-x-1 bg-muted"
-              }`}
-            />
-          </button>
-
-          <input type="hidden" name="enabled" value={enabled ? "true" : "false"} />
-        </div>
-
-        <div className="mt-5 flex flex-col gap-1 border-t border-line pt-5 text-sm">
-          <label htmlFor="donations-url" className="text-muted">
-            Dirección de la campaña
-          </label>
-          <input
-            id="donations-url"
-            name="url"
-            type="url"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            placeholder="https://matcherino.com/..."
-            autoComplete="off"
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+        <div className="flex flex-col gap-4">
+          <SwitchField
+            name="enabled"
+            label="Publicar el banner en la web"
+            hint={
+              enabled
+                ? "Se muestra en la parte superior de todas las páginas públicas."
+                : "No se muestra en ninguna página pública."
+            }
+            checked={enabled}
+            onChange={setEnabled}
           />
-          <span className="text-xs leading-relaxed text-muted">
-            Empieza por http:// o https://; se guarda aunque el banner esté oculto.
-          </span>
+
+          <div className="border-t border-line pt-4">
+            <TextField
+              name="url"
+              label="Dirección de la campaña"
+              type="url"
+              value={url}
+              onChange={setUrl}
+              placeholder="https://matcherino.com/..."
+              hint="Empieza por http:// o https://; se guarda aunque el banner esté oculto."
+            />
+          </div>
         </div>
       </SectionCard>
     </form>

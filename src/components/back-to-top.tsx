@@ -15,10 +15,11 @@ const REVEAL_AT_PX = 400;
  * escucha de `scroll` por fotograma. El centinela se posiciona en absoluto, por
  * eso el `body` del layout raíz declara `relative`.
  *
- * En móvil se eleva por encima de `SiteTabBar` (`bottom-[4.5rem]`, y `7.5rem` por
- * debajo de 380 px, donde la barra ocupa dos filas): la barra de destinos ocupa el
- * pie fijo y el control quedaría debajo de ella. Desde `md`, sin barra, vuelve a
- * la esquina.
+ * En móvil se eleva por encima de la barra de destinos fija —`SiteTabBar` en el
+ * cromo heredado y la barra de `HomeShell` en la casa—: `bottom-[4.5rem]`, y
+ * `7.5rem` por debajo de 380 px, donde la barra ocupa dos filas de 109 px. Si no,
+ * el control quedaría debajo de ella. Desde `md`, sin barra, vuelve a la
+ * esquina.
  */
 export function BackToTop() {
   const sentinelRef = useRef<HTMLDivElement>(null);

@@ -11,6 +11,15 @@
   --accent-ink: #17130b;
   --font-display: var(--font-cinzel);
   --font-sans: var(--font-home-inter);
+  /* Introducción de página: una sola escala para las ocho rutas de la casa.
+     36 px de titular en escritorio (28 px en móvil), entradilla de 15 px y una
+     medida de 65 caracteres, que es lo que separa un párrafo legible de una
+     columna de tres palabras. Cada sección consume estos tokens en vez de
+     declarar su propio cuerpo. */
+  --page-title-size: clamp(1.75rem, 1.15rem + 1.35vw, 2.25rem);
+  --page-title-leading: 1.16;
+  --page-lead-size: 0.9375rem;
+  --page-lead-measure: 65ch;
   color: var(--foreground);
   font-family: var(--font-home-inter), sans-serif;
   font-size: 15px;
@@ -34,11 +43,19 @@
 .league-home :is(button, select) {
   cursor: pointer;
 }
-.league-home a {
-  text-decoration: none;
-}
-.league-home a:hover {
-  color: var(--accent-strong);
+/* El color y el subrayado de un enlace se declaran en la capa base: este archivo
+   se carga sin capa y, sin capa, cualquier regla gana a las utilidades de
+   Tailwind (que viven en @layer utilities) por muy baja que sea su
+   especificidad. Ese reset sin capa era el que borraba el subrayado de los
+   enlaces en prosa; en base, la utilidad vuelve a mandar y el enlace puede pedir
+   su propio tratamiento. */
+@layer base {
+  .league-home a {
+    text-decoration: none;
+  }
+  .league-home a:hover {
+    color: var(--accent-strong);
+  }
 }
 .home-skip {
   position: absolute;
@@ -197,41 +214,161 @@
     display: none;
   }
 }
+/* El pie comparte la rejilla y el eje del contenido (1360px y 32px de
+   relleno lateral, 1224px por debajo de 1440), para que la marca no empiece más
+   a la izquierda que la tabla. La marca y el resumen van a la izquierda, los
+   enlaces agrupados a la derecha y el patrocinador cierra como una línea
+   discreta separada por un filete. */
 .home-footer {
   border-top: 1px solid #2b4262;
   background: #0a1525;
 }
 .home-footer-inner {
-  max-width: 1440px;
+  max-width: 1360px;
   margin: auto;
-  padding: 32px 40px 64px;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 24px;
+  padding: 32px 32px 40px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "about links"
+    "sponsor sponsor";
+  align-items: start;
+  gap: 28px 40px;
+}
+.home-footer-about {
+  grid-area: about;
+  min-width: 0;
 }
 .home-footer-brand {
+  display: inline-block;
   font:
     550 16px var(--font-cinzel),
     serif;
 }
+.home-footer-summary {
+  margin-top: 10px;
+}
 .home-footer p {
+  max-width: 60ch;
   color: #b5c5dc;
   font-size: 12px;
-  margin-top: 9px;
   line-height: 1.6;
 }
-.home-footer nav {
-  display: flex;
-  gap: 24px;
+.home-footer p + p {
+  margin-top: 4px;
+}
+.home-footer-links {
+  grid-area: links;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  justify-content: end;
+  column-gap: 32px;
   font-size: 13px;
   color: #c3d1e6;
 }
-.home-footer nav a {
+.home-footer-links a {
   display: flex;
   align-items: center;
   gap: 6px;
   min-height: 44px;
+  padding-inline: 2px;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: transparent;
+  text-underline-offset: 0.25em;
+}
+.home-footer-links a:is(:hover, :focus-visible) {
+  color: var(--accent-strong);
+  text-decoration-color: currentColor;
+}
+.home-footer-sponsor {
+  grid-area: sponsor;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+/* El crédito llega como una insignia en columna; en el pie se lee como una
+   línea: banderín pequeño y la frase al lado. */
+.home-footer-sponsor .home-sponsor-credit {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  color: #b5c5dc;
+  font-size: 12px;
+}
+.home-footer-sponsor .home-sponsor-credit img {
+  width: 36px;
+  height: 36px;
+}
+/* Barra de destinos de móvil. Es la misma navegación de la cabecera resuelta
+   como pestañas: los siete destinos siempre a la vista y al alcance del pulgar.
+   Por debajo de 768px la cabecera pierde la nav —la fila única no cabe— y la
+   barra la sustituye; desde 768px vuelve la nav y esta barra se apaga. Cada
+   barra es la única de las dos que existe para el árbol accesible: la que no
+   toca se oculta con display, no con sr-only. */
+.home-tabbar {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 30;
+  display: none;
+  padding-bottom: env(safe-area-inset-bottom);
+  border-top: 1px solid #314464;
+  background: #0b1423;
+}
+.home-tabbar ul {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 4px;
+}
+.home-tabbar li {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.home-tabbar a {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 52px;
+  padding: 5px 2px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.15;
+  text-align: center;
+}
+.home-tabbar a > svg {
+  flex-shrink: 0;
+}
+.home-tabbar a > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* El destino activo no se distingue solo por el color: el filete superior es el
+   espejo del que la cabecera pinta en el borde inferior. */
+.home-tabbar a[aria-current="page"] {
+  color: var(--accent);
+  font-weight: 650;
+}
+.home-tabbar a[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 22%;
+  right: 22%;
+  height: 2px;
+  background: var(--accent);
+}
+/* El anillo de foco se mete hacia dentro para no quedar recortado por el canto
+   inferior de la ventana. */
+.home-tabbar a:focus-visible {
+  outline-offset: -3px;
 }
 .home-division-filter {
   position: relative;
@@ -351,6 +488,152 @@
   }
 }
 
+/* Introducción de página: titular, entradilla y aire, iguales en todas las
+   rutas. Vive fuera del carril lateral para que la prosa tenga la medida que
+   pide la lectura; el carril queda para el índice, los recuentos y los enlaces
+   de apoyo. */
+.league-page-intro {
+  max-width: var(--page-lead-measure);
+  margin: 0 0 28px;
+}
+.league-page-intro h1 {
+  font:
+    600 var(--page-title-size) / var(--page-title-leading) var(--font-cinzel),
+    serif;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.league-page-intro p {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: var(--page-lead-size);
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+.league-page-intro p + p {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+/* Enlace en prosa: se distingue por la raya, no solo por el color (WCAG 1.4.1),
+   y la raya sigue ahí al pasar el puntero y al recibir el foco. Solo dentro de
+   párrafos, listas y definiciones: los titulares enlazados, los botones, las
+   filas de tarjeta y la navegación no se subrayan. */
+@layer components {
+  .league-home
+    :is(
+      .league-page-intro,
+      .league-doc-reading,
+      .rules-reading,
+      .news-body,
+      .scoring-sections,
+      .objects-list,
+      .registration-surface,
+      .objects-legend,
+      .catalog-read-notice,
+      .home-scoring,
+      .home-rules-notice,
+      .catalog-empty,
+      .matches-empty,
+      .home-empty,
+      .news-state
+    )
+    :is(p, li, dd, blockquote)
+    a {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.22em;
+    text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+  }
+  .league-home
+    :is(
+      .league-page-intro,
+      .league-doc-reading,
+      .rules-reading,
+      .news-body,
+      .scoring-sections,
+      .objects-list,
+      .registration-surface,
+      .objects-legend,
+      .catalog-read-notice,
+      .home-scoring,
+      .home-rules-notice,
+      .catalog-empty,
+      .matches-empty,
+      .home-empty,
+      .news-state
+    )
+    :is(p, li, dd, blockquote)
+    a:is(:hover, :focus-visible) {
+    text-decoration-color: currentColor;
+  }
+}
+/* Documento informativo: el formato único de las cuatro páginas que se leen
+   (/reglas, /puntuacion, /noticias y sus noticias sueltas). Introducción común,
+   índice a la izquierda y una sola columna de lectura a la derecha, sobre tinta
+   plana y separada por filetes: la elevación se dice con filete, no con tarjeta. */
+.league-doc {
+  width: min(100%, 1040px);
+  margin-inline: auto;
+  /* Aire mínimo hasta el pie también cuando la página es corta. */
+  margin-block-end: 8px;
+}
+.league-doc-body {
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.league-doc-rail {
+  min-width: 0;
+}
+.league-doc-reading {
+  min-width: 0;
+  max-width: 72ch;
+  color: var(--muted);
+  font-size: var(--page-lead-size);
+  line-height: 1.8;
+}
+.league-doc-section {
+  scroll-margin-top: 96px;
+}
+/* El aire y el filete de una sección son los mismos en las tres páginas. */
+.league-doc-section + .league-doc-section {
+  margin-top: 32px;
+  padding-top: 32px;
+  border-top: 1px solid var(--line);
+}
+/* Titular de sección: Inter, como el resto de títulos funcionales. */
+.league-doc-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--foreground);
+  font:
+    650 19px/1.3 var(--font-home-inter),
+    sans-serif;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+/* El icono de una sección es una señal tipográfica, no una tarjeta: sin caja,
+   sin relleno ni filete propios. */
+.league-doc-heading > span {
+  display: grid;
+  flex: 0 0 22px;
+  height: 22px;
+  place-items: center;
+  color: var(--muted);
+}
+@media (max-width: 1023px) {
+  .league-doc-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .league-doc-section + .league-doc-section {
+    margin-top: 28px;
+    padding-top: 28px;
+  }
+}
 .league-home ::selection {
   background: #466183;
   color: #fff;
@@ -374,7 +657,16 @@
   height: 220px;
   transform: translateX(-50%);
   pointer-events: none;
+  /* Dos velos sobre el panorama. El vertical oscurece la franja hacia abajo y
+     funde a tinta sólida al final, como siempre. El horizontal baña de tinta el
+     tercio donde vive la introducción de página —titular y entradilla— para que
+     el texto no dependa de qué tramo de la ilustración le toque detrás, y deja
+     la imagen a la vista en el resto de la franja. La medida va en píxeles, no
+     en porcentaje: la introducción empieza siempre a la misma distancia del
+     borde izquierdo, así que 700 px cubren su línea más larga en cualquier
+     anchura de escritorio. */
   background-image:
+    linear-gradient(90deg, var(--background) 0 700px, #090f1a00 1020px),
     linear-gradient(
       180deg,
       #090f1a59 0%,
@@ -508,31 +800,6 @@
 .home-activity section + section {
   border-top: 1px solid var(--line);
   padding-top: 22px;
-}
-.home-streams h2 {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.home-streams ul {
-  display: grid;
-  gap: 6px;
-}
-.home-streams li {
-  min-height: 38px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-.home-streams li > a {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 13px;
-}
-.home-streams .home-channel-links {
-  flex-shrink: 0;
 }
 .home-game-count {
   display: flex;
@@ -923,6 +1190,29 @@
   width: 17px;
   height: auto;
   border-radius: 1px;
+}
+/* Objetos activos junto al nombre (issue 243). Ocupan su ancho y no crecen: si
+   aprieta, trunca el nombre, nunca la fila. */
+.home-objects {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+}
+.home-object {
+  display: inline-flex;
+  align-items: center;
+  color: var(--muted);
+}
+/* El tono del glifo lo fija ObjectIcon con una utilidad; el selector con atributo
+   gana por especificidad sin tocar el componente compartido. */
+.home-object[data-role="disadvantage"] .home-object-icon {
+  color: var(--loss);
+}
+.home-object-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
 }
 .home-channel-links {
   flex-shrink: 0;
@@ -1414,47 +1704,24 @@
   }
 }
 @media (max-width: 640px) {
-  .home-header-inner {
-    padding: 8px 16px 0;
-    gap: 4px 12px;
-  }
-  .home-brand {
-    font-size: 13px;
-  }
-  .home-brand img {
-    width: 34px;
-    height: 34px;
-  }
-  .home-header-actions .home-primary {
-    min-height: 40px;
-    padding: 8px 10px;
-    font-size: 12px;
-    gap: 4px;
-  }
-  .home-header-actions .home-primary svg {
-    width: 13px;
-  }
-  .home-nav {
-    flex-wrap: wrap;
-    justify-content: center;
-    padding-bottom: 4px;
-  }
-  .home-nav a {
-    min-height: 40px;
-    padding: 8px;
-    font-size: 11px;
-  }
   .home-content {
     padding: 36px 12px 32px;
   }
+  .league-page-intro {
+    margin-bottom: 20px;
+  }
   .home-content::before {
     height: 160px;
+    /* En móvil la introducción ocupa la franja entera, así que el velo horizontal
+       no tendría dónde dejar ver la ilustración: manda el vertical, un punto más
+       denso que en escritorio para que el titular no caiga sobre un claro de la
+       imagen. La franja sigue ahí, como fondo de tinta y paisaje. */
     background-image:
       linear-gradient(
         180deg,
-        #090f1a59 0%,
-        #090f1a99 36px,
-        #090f1acc 88px,
+        #090f1a99 0%,
+        #090f1acc 40px,
+        #090f1ae6 96px,
         var(--background) 100%
       ),
       url("/imagenes/portada/aoe4-hre-panorama.webp");
@@ -1566,6 +1833,13 @@
   .home-flag {
     width: 14px;
   }
+  .home-objects {
+    gap: 2px;
+  }
+  .home-object-icon {
+    width: 13px;
+    height: 13px;
+  }
   .home-player .home-channel-links {
     gap: 7px;
   }
@@ -1573,12 +1847,15 @@
     width: 12px;
     height: 12px;
   }
+  /* El punto sigue midiendo 6px, pero su disparador ocupa 24×44: el mínimo de
+     objetivo táctil de WCAG 2.2 y la misma caja de 24px que los enlaces de canal
+     de la propia fila. El alto sale del aire de la fila de 52px, no la agranda. */
   .home-playing-indicator.home-objective-help {
-    width: 18px;
+    width: 24px;
   }
   .home-playing-indicator .home-objective-help-trigger {
-    width: 18px;
-    min-height: 32px;
+    width: 24px;
+    min-height: 44px;
   }
   .home-playing-dot {
     width: 6px;
@@ -1723,26 +2000,19 @@
   }
 }
 
-.home-twitch-streams h2 {
+.home-live-streams h2 {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.home-twitch-streams h2 > svg {
-  color: #bd93f5;
-  flex-shrink: 0;
-}
-.home-twitch-list {
+.home-live-list {
   display: grid;
   gap: 12px;
 }
-.home-twitch-card {
-  display: block;
-  color: var(--foreground);
+.home-live-entry {
   min-width: 0;
-  border-radius: 4px;
 }
-.home-twitch-thumbnail {
+.home-live-media {
   display: block;
   position: relative;
   overflow: hidden;
@@ -1751,23 +2021,28 @@
   border: 1px solid #344b6b;
   border-radius: 4px;
   background: #14253f;
+  transition: border-color 0.18s;
 }
-.home-twitch-image-fallback {
+.home-live-fallback {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
-  color: #8f78ac;
   background: linear-gradient(145deg, #172a45, #19182c);
 }
-.home-twitch-thumbnail > img {
+.home-live-frame {
+  display: block;
+  position: absolute;
+  inset: 0;
+}
+.home-live-frame > img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.home-twitch-live {
+.home-live-badge {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1781,13 +2056,13 @@
   color: #fff0ed;
   background: #8b302cf0;
 }
-.home-twitch-live > span {
+.home-live-badge > span {
   width: 4px;
   height: 4px;
   border-radius: 50%;
   background: currentColor;
 }
-.home-twitch-open {
+.home-live-open {
   display: grid;
   place-items: center;
   position: absolute;
@@ -1799,12 +2074,13 @@
   background: #0c1526c9;
   color: #e5ebf4;
 }
-.home-twitch-card-copy {
-  display: block;
+.home-live-copy {
+  display: grid;
+  gap: 2px;
   padding-top: 7px;
 }
-.home-twitch-name {
-  display: block;
+.home-live-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1812,31 +2088,143 @@
   font-weight: 500;
   line-height: 1.5;
 }
-.home-twitch-audience {
-  display: flex;
+.home-live-audience {
+  display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-top: 2px;
+  min-height: 17px;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
 }
-.home-twitch-card:hover .home-twitch-thumbnail,
-.home-twitch-card:focus-visible .home-twitch-thumbnail {
+.home-live-channels {
+  gap: 4px;
+  margin: -12px 0 0 -15px;
+}
+/* El glifo mide 14px como en la tabla: el objetivo táctil crece a 44px sin
+   separar los iconos del nombre ni mover los enlaces de sitio. */
+.home-live-channels a {
+  margin: 0;
+  padding: 0;
+  min-width: 44px;
+  min-height: 44px;
+}
+.home-live-media:hover,
+.home-live-media:focus-visible {
   border-color: #8b71b0;
 }
-.home-twitch-card:hover .home-twitch-name {
-  color: #dec8ff;
-}
-.home-twitch-thumbnail {
-  transition: border-color 0.18s;
-}
-.home-twitch-streams .home-twitch-state {
-  font-size: 12px;
-  line-height: 1.65;
-}
 @media (prefers-reduced-motion: reduce) {
-  .home-twitch-thumbnail {
+  .home-live-media {
     transition: none;
+  }
+}
+/* Móvil: la nav sale de la cabecera y la barra fija ocupa su lugar. La cabecera
+   se queda en una sola fila —marca y «Inscríbete»— en lugar de las dos que
+   gastaba la nav. La barra reserva su franja en el relleno del contenido, en el
+   pie y en el desplazamiento de las anclas, y «Volver arriba» se eleva por
+   encima de ella (ver `back-to-top.tsx`). */
+@media (max-width: 767px) {
+  .home-nav {
+    display: none;
+  }
+  .home-tabbar {
+    display: block;
+  }
+  .home-header-inner {
+    flex-wrap: nowrap;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 16px;
+  }
+  .home-brand {
+    min-width: 0;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .home-brand img {
+    width: 34px;
+    height: 34px;
+  }
+  .home-brand span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .home-header-actions {
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+  .home-header-actions .home-primary {
+    min-height: 40px;
+    padding: 8px 10px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .home-header-actions .home-primary svg {
+    width: 13px;
+  }
+  .home-content {
+    padding-bottom: calc(53px + env(safe-area-inset-bottom) + 32px);
+  }
+  .home-footer-inner {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "about"
+      "links"
+      "sponsor";
+    gap: 0;
+    padding: 0 32px calc(53px + env(safe-area-inset-bottom) + 24px);
+  }
+  .home-footer-about {
+    padding-top: 24px;
+  }
+  .home-footer-summary {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+  .home-footer-links {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 18px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .home-footer-sponsor {
+    margin-top: 14px;
+  }
+  html:has(.league-home) {
+    scroll-padding-bottom: 5rem;
+  }
+}
+@media (max-width: 640px) {
+  .home-footer-inner {
+    padding-inline: 12px;
+  }
+}
+/* Por debajo de 380px, siete rótulos a 11px ya no caben en una fila: la barra
+   pasa a dos filas de cuatro y tres, sin recortar ninguno. Mide 109px, y quien
+   reserva su franja lo sabe. */
+@media (max-width: 379px) {
+  .home-tabbar ul {
+    flex-wrap: wrap;
+    gap: 0;
+    padding: 0 6px;
+  }
+  .home-tabbar li {
+    flex: 1 1 25%;
+  }
+  .home-tabbar a {
+    min-height: 54px;
+  }
+  .home-tabbar li:nth-child(n + 5) a {
+    border-top: 1px solid var(--line);
+  }
+  .home-content {
+    padding-bottom: calc(109px + env(safe-area-inset-bottom) + 32px);
+  }
+  .home-footer-inner {
+    padding-bottom: calc(109px + env(safe-area-inset-bottom) + 24px);
+  }
+  html:has(.league-home) {
+    scroll-padding-bottom: 8.5rem;
   }
 }

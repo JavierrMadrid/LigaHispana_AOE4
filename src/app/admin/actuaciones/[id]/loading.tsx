@@ -19,7 +19,7 @@ export default function Loading() {
         <span className="h-8 w-2/3 rounded bg-surface-raised" />
       </div>
 
-      <div aria-hidden="true" className="grid gap-4 rounded-lg border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div aria-hidden="true" className="grid gap-4 rounded-md border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-3">
         {[0, 1, 2].map((block) => (
           <div key={block} className="flex flex-col gap-2">
             <span className="h-3 w-24 rounded bg-surface-raised" />
@@ -29,7 +29,7 @@ export default function Loading() {
       </div>
 
       {[0, 1, 2].map((block) => (
-        <div key={block} aria-hidden="true" className="rounded-lg border border-line bg-surface p-5">
+        <div key={block} aria-hidden="true" className="rounded-md border border-line bg-surface p-5">
           <span className="block h-4 w-40 rounded bg-surface-raised" />
           <span className="mt-3 block h-4 w-full rounded bg-surface-raised" />
           <span className="mt-2 block h-4 w-2/3 rounded bg-surface-raised" />

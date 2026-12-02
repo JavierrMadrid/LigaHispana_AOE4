@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import { PageHead } from "@/components/page-head";
 import { PageSizeSelect } from "@/components/page-size-select";
@@ -105,12 +106,12 @@ export default async function ParticipantPointHistoryTab({
   const subject = name ?? "Este participante";
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="participant-history">
       <PageHead
         title={name === null ? "Historial de puntos" : `Historial de puntos de ${name}`}
       />
 
-      <p className="max-w-[68ch] text-[15px] leading-relaxed text-muted">
+      <p className="participant-lead">
         Las ganancias de puntos de {name ?? "este participante"}, de lo más reciente a
         lo más antiguo: cada victoria clasificatoria, cada logro cumplido y cada cambio
         de poseedor de las competiciones. El bono de los eventos puntuales se suma al
@@ -128,31 +129,30 @@ export default async function ParticipantPointHistoryTab({
 
       {historyRead.status === "degraded" ? (
         <EmptyState
+          variant="flat"
+          icon={<WarningCircle size={18} aria-hidden="true" />}
           title="No se han podido cargar las ganancias"
           body={`La base de datos no ha respondido, así que no se sabe qué ha sumado ${name ?? "este participante"}. No es lo mismo que no haber sumado nada. Vuelve a cargar la página en unos minutos.`}
           action={
-            <nav className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
-              <Link
-                href={`/detalle-jugador/${id}`}
-                className="text-accent underline underline-offset-4 hover:text-accent-strong"
-              >
+            <nav className="participant-actions">
+              <Link href={`/detalle-jugador/${id}`} className="text-accent">
                 Volver a sus objetivos
               </Link>
-              <Link
-                href="/"
-                className="text-muted transition-colors hover:text-accent"
-              >
+              <Link href="/" className="text-muted hover:text-accent-strong">
                 Volver a la clasificación
               </Link>
             </nav>
           }
         />
       ) : (
-        <div className="flex flex-col gap-4">
-          <HistoryFilters basePath={basePath} />
+        <div className="history-feed">
+          <div className="history-filters">
+            <HistoryFilters basePath={basePath} />
+          </div>
 
           {historyRead.data.rows.length === 0 ? (
             <EmptyState
+              variant="flat"
               title={
                 hasFilters
                   ? "Ninguna ganancia coincide con las fechas"
@@ -166,9 +166,11 @@ export default async function ParticipantPointHistoryTab({
             />
           ) : (
             <>
-              <PointHistoryList rows={historyRead.data.rows} />
+              <div className="history-list">
+                <PointHistoryList rows={historyRead.data.rows} />
+              </div>
 
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="history-footer">
                 <PageSizeSelect label="Ganancias por página" />
                 <Pagination
                   page={historyRead.data.page}

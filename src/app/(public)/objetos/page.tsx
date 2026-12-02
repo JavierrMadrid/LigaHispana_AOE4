@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
+import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import { HistoryTabs } from "@/components/history-tabs";
 import { ObjectHistoryList } from "@/components/object-history-row";
@@ -36,14 +37,14 @@ export const dynamic = "force-dynamic";
  *
  * La rejilla es la de las otras secciones de la casa (`/partidas`, `/objetivos`):
  * una columna de 192 px a la izquierda con el título, un resumen de una línea, el
- * botón que abre la explicación en un modal, el selector local «Puntos / Objetos»
- * —que aquí se pinta con el control de la casa y no con el de las páginas
- * heredadas—, la leyenda de tipos de evento y el enlace a la puntuación. La
- * leyenda ahorra deducir qué es cada fila; el rótulo de la propia fila ya lo dice.
+ * enlace que abre la explicación en un modal, el selector local «Puntos / Objetos»
+ * —que aquí se pinta como dos opciones sobre un filete y no con el control de las
+ * páginas heredadas—, la leyenda de tipos de evento y el enlace a la puntuación.
+ * La leyenda ahorra deducir qué es cada fila; el rótulo de la propia fila ya lo dice.
  *
  * La explicación de la mecánica —qué es un objeto, cómo se gana y se lanza,
  * cómo se cumple y qué reparte cada uno— no cabe en 192 px sin convertir el
- * lateral en una columna de texto, así que vive en un modal que abre un botón de
+ * lateral en una columna de texto, así que vive en un modal que abre un enlace de
  * información bajo el resumen. El lateral se queda con lo que se consulta
  * mientras se lee el feed y el feed no pierde su sitio.
  *
@@ -89,76 +90,82 @@ export default async function ObjectsPage({
   const objects = OBJECT_KINDS.map((kind) => OBJECT_CATALOG[kind]);
 
   return (
-    <div className="objects-layout">
-      <aside className="objects-context" aria-labelledby="objects-heading">
-        <h1 id="objects-heading">Objetos</h1>
+    <>
+      <header className="league-page-intro">
+        <h1>Objetos</h1>
         <p>
           Premios, lanzamientos, devoluciones y desventajas cumplidas de la
           edición activa.
         </p>
+      </header>
+      <div className="objects-layout">
+        <aside className="objects-context" aria-label="Guía de los objetos">
+          <ObjectsHelp objects={objects} />
 
-        <ObjectsHelp objects={objects} />
+          <HistoryTabs variant="home" />
 
-        <HistoryTabs variant="home" />
+          <section className="objects-legend" aria-labelledby="objects-legend-heading">
+            <h2 id="objects-legend-heading">Cómo se lee</h2>
+            <dl>
+              <div>
+                <dt>Premio</dt>
+                <dd>El objeto se gana con la victoria del día.</dd>
+              </div>
+              <div>
+                <dt>Lanzamiento</dt>
+                <dd>
+                  Su portador lo manda a otro participante, que carga con la
+                  desventaja.
+                </dd>
+              </div>
+              <div>
+                <dt>Devolución</dt>
+                <dd>Se lanzó y se le devolvió: el objeto se pierde.</dd>
+              </div>
+              <div>
+                <dt>Cumplimiento</dt>
+                <dd>
+                  El portador supera la desventaja y sus partidas vuelven a puntuar.
+                </dd>
+              </div>
+            </dl>
+          </section>
 
-        <section className="objects-legend" aria-labelledby="objects-legend-heading">
-          <h2 id="objects-legend-heading">Cómo se lee</h2>
-          <dl>
-            <div>
-              <dt>Premio</dt>
-              <dd>El objeto se gana con la victoria del día.</dd>
-            </div>
-            <div>
-              <dt>Lanzamiento</dt>
-              <dd>
-                Su portador lo manda a otro participante, que carga con la
-                desventaja.
-              </dd>
-            </div>
-            <div>
-              <dt>Devolución</dt>
-              <dd>Se lanzó y se le devolvió: el objeto se pierde.</dd>
-            </div>
-            <div>
-              <dt>Cumplimiento</dt>
-              <dd>
-                El portador supera la desventaja y sus partidas vuelven a puntuar.
-              </dd>
-            </div>
-          </dl>
-        </section>
+          <div className="objects-guide">
+            <Link href="/puntuacion">
+              Cómo se puntúa
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+        </aside>
 
-        <div className="objects-guide">
-          <Link href="/puntuacion">
-            Cómo se puntúa
-            <ArrowUpRight size={14} aria-hidden="true" />
-          </Link>
-        </div>
-      </aside>
-
-      <div className="objects-main">
-        {historyRead.status === "degraded" ? (
-          <div className="objects-empty">
+        <div className="objects-main">
+          {historyRead.status === "degraded" ? (
             <EmptyState
+              variant="flat"
+              icon={<WarningCircle size={18} aria-hidden="true" />}
               title="No se han podido cargar los objetos"
               body="La base de datos no ha respondido, así que no se sabe qué ha pasado con los objetos. No es lo mismo que no haber ganado, lanzado ni cumplido ninguno. Vuelve a cargar la página en unos minutos."
               action={
                 <nav className="objects-actions">
-                  <Link href="/historial">Ver el historial de puntos</Link>
-                  <Link href="/">Volver a la clasificación</Link>
+                  <Link href="/historial" className="text-accent">
+                    Ver el historial de puntos
+                  </Link>
+                  <Link href="/" className="text-muted hover:text-accent-strong">
+                    Volver a la clasificación
+                  </Link>
                 </nav>
               }
             />
-          </div>
-        ) : (
-          <div className="objects-feed">
-            <div className="objects-filters">
-              <HistoryFilters basePath="/objetos" players={players} />
-            </div>
+          ) : (
+            <div className="objects-feed">
+              <div className="objects-filters">
+                <HistoryFilters basePath="/objetos" players={players} />
+              </div>
 
-            {historyRead.data.rows.length === 0 ? (
-              <div className="objects-empty">
+              {historyRead.data.rows.length === 0 ? (
                 <EmptyState
+                  variant="flat"
                   title={
                     hasFilters
                       ? "Ningún movimiento coincide con los filtros"
@@ -170,29 +177,29 @@ export default async function ObjectsPage({
                       : "Aquí aparecerán los premios, los lanzamientos, las devoluciones y las desventajas cumplidas de la edición activa, de lo más reciente a lo más antiguo. Si la edición no ha tenido el modo de objetos activo, no habrá ninguno."
                   }
                 />
-              </div>
-            ) : (
-              <>
-                <div className="objects-list">
-                  <ObjectHistoryList rows={historyRead.data.rows} />
-                </div>
+              ) : (
+                <>
+                  <div className="objects-list">
+                    <ObjectHistoryList rows={historyRead.data.rows} />
+                  </div>
 
-                <div className="objects-footer">
-                  <PageSizeSelect label="Eventos por página" />
-                  <Pagination
-                    page={historyRead.data.page}
-                    pageCount={historyRead.data.pageCount}
-                    shown={historyRead.data.rows.length}
-                    total={historyRead.data.total}
-                    basePath="/objetos"
-                    query={query}
-                  />
-                </div>
-              </>
-            )}
-          </div>
-        )}
+                  <div className="objects-footer">
+                    <PageSizeSelect label="Eventos por página" />
+                    <Pagination
+                      page={historyRead.data.page}
+                      pageCount={historyRead.data.pageCount}
+                      shown={historyRead.data.rows.length}
+                      total={historyRead.data.total}
+                      basePath="/objetos"
+                      query={query}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

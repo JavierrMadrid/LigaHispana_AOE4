@@ -8,10 +8,10 @@ import { Scales } from "@phosphor-icons/react/dist/ssr/Scales";
 import { Sword } from "@phosphor-icons/react/dist/ssr/Sword";
 import { Target } from "@phosphor-icons/react/dist/ssr/Target";
 import { Trophy } from "@phosphor-icons/react/dist/ssr/Trophy";
-import type { ReactNode } from "react";
 import { RankedModesTable } from "@/components/ranked-modes-table";
 import {
   MobileSectionIndex,
+  SectionHeading,
   SectionIndexAside,
   type DocSection,
 } from "@/components/section-index";
@@ -47,15 +47,6 @@ export const dynamic = "force-dynamic";
  */
 const countFormat = new Intl.NumberFormat("es-ES");
 
-function ScoringHeading({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return (
-    <h2 className="scoring-heading">
-      <span aria-hidden="true">{icon}</span>
-      {children}
-    </h2>
-  );
-}
-
 export default async function ScoringPage() {
   const [windowRead, objectivesRead, editionRead] = await Promise.all([
     getTournamentWindow(),
@@ -88,8 +79,8 @@ export default async function ScoringPage() {
   const prize = edition !== null && edition.prize.amount !== null ? edition.prize : null;
 
   return (
-    <div className="scoring-page">
-      <header className="scoring-intro">
+    <div className="league-doc">
+      <header className="scoring-intro league-page-intro">
         <h1>Puntuación</h1>
         <p>
           Cómo se reparten los puntos del torneo. Las normas están en{" "}
@@ -97,40 +88,50 @@ export default async function ScoringPage() {
         </p>
       </header>
 
-      {pointsPerWin !== null && objectiveCount !== null && objectivePoints !== null ? (
-        <section aria-label="Resumen de la puntuación" className="scoring-summary">
-          <dl>
-            <div className="scoring-summary-win">
-              <dt>{pointsPerWin === 1 ? "Punto" : "Puntos"} por victoria</dt>
-              <dd>{pointsPerWin}</dd>
-              <dd className="scoring-summary-note">Sin tope</dd>
-            </div>
-            <div>
-              <dt>Puntos por derrota</dt>
-              <dd>0</dd>
-            </div>
-            <div>
-              <dt>Objetivos</dt>
-              <dd>{objectiveCount}</dd>
-              <dd className="scoring-summary-note">
-                {countFormat.format(objectivePoints)} puntos de premio fijo
-              </dd>
-            </div>
-          </dl>
-        </section>
-      ) : null}
-
-      <div className="scoring-guide">
-        <div className="scoring-index">
-          <MobileSectionIndex sections={SECTIONS} ariaLabel="Secciones de la puntuación" />
-          <SectionIndexAside sections={SECTIONS} ariaLabel="Secciones de la puntuación" />
+      <div className="league-doc-body">
+        <div className="league-doc-rail">
+          <MobileSectionIndex
+            sections={SECTIONS}
+            ariaLabel="Secciones de la puntuación"
+          />
+          <SectionIndexAside
+            sections={SECTIONS}
+            ariaLabel="Secciones de la puntuación"
+          />
         </div>
 
-        <div className="scoring-sections">
-          <section id="periodo">
-            <ScoringHeading icon={<CalendarBlank size={19} />}>
-              Periodo del torneo
-            </ScoringHeading>
+        <div className="scoring-sections league-doc-reading">
+          {pointsPerWin !== null && objectiveCount !== null && objectivePoints !== null ? (
+            <section
+              aria-label="Resumen de la puntuación"
+              className="scoring-summary"
+            >
+              <dl>
+                <div className="scoring-summary-win">
+                  <dt>{pointsPerWin === 1 ? "Punto" : "Puntos"} por victoria</dt>
+                  <dd>{pointsPerWin}</dd>
+                  <dd className="scoring-summary-note">Sin tope</dd>
+                </div>
+                <div>
+                  <dt>Puntos por derrota</dt>
+                  <dd>0</dd>
+                </div>
+                <div>
+                  <dt>Objetivos</dt>
+                  <dd>{objectiveCount}</dd>
+                  <dd className="scoring-summary-note">
+                    {countFormat.format(objectivePoints)} puntos de premio fijo
+                  </dd>
+                </div>
+              </dl>
+            </section>
+          ) : null}
+
+          <section id="periodo" className="league-doc-section">
+            <SectionHeading
+              title="Periodo del torneo"
+              icon={<CalendarBlank size={19} />}
+            />
             <p>
               {tournamentWindow !== null ? (
                 <>
@@ -143,10 +144,11 @@ export default async function ScoringPage() {
             </p>
           </section>
 
-          <section id="como-se-puntua">
-            <ScoringHeading icon={<Sword size={19} />}>
-              Cómo se puntúa
-            </ScoringHeading>
+          <section id="como-se-puntua" className="league-doc-section">
+            <SectionHeading
+              title="Cómo se puntúa"
+              icon={<Sword size={19} />}
+            />
             <ul className="scoring-outcomes" role="list">
               <li>
                 <span aria-hidden="true" className="scoring-outcome-value">
@@ -211,10 +213,11 @@ export default async function ScoringPage() {
             </div>
           </section>
 
-          <section id="clasificatorias">
-            <ScoringHeading icon={<ListChecks size={19} />}>
-              Qué cuenta como partida clasificatoria
-            </ScoringHeading>
+          <section id="clasificatorias" className="league-doc-section">
+            <SectionHeading
+              title="Qué cuenta como partida clasificatoria"
+              icon={<ListChecks size={19} />}
+            />
             <p>Para puntuar, una partida debe cumplir todas estas condiciones.</p>
             <ul className="scoring-conditions" role="list">
               <li>
@@ -265,10 +268,11 @@ export default async function ScoringPage() {
             </div>
           </section>
 
-          <section id="objetivos">
-            <ScoringHeading icon={<Target size={19} />}>
-              Objetivos especiales
-            </ScoringHeading>
+          <section id="objetivos" className="league-doc-section">
+            <SectionHeading
+              title="Objetivos especiales"
+              icon={<Target size={19} />}
+            />
             <div>
               <p>
                 El torneo reparte puntos extra entre{" "}
@@ -310,10 +314,11 @@ export default async function ScoringPage() {
             </div>
           </section>
 
-          <section id="desempates">
-            <ScoringHeading icon={<Scales size={19} />}>
-              Desempates
-            </ScoringHeading>
+          <section id="desempates" className="league-doc-section">
+            <SectionHeading
+              title="Desempates"
+              icon={<Scales size={19} />}
+            />
             <p>
               Si dos jugadores empatan a puntos, se aplican estos criterios en orden.
             </p>

@@ -24,7 +24,7 @@ export default async function AdministrationLayout({
       <AdminPageHeader
         level={1}
         title="Administración"
-        description="Los ajustes del torneo que solo puede tocar el superadministrador."
+        description="La configuración del torneo y las cuentas del panel, reservadas al superadministrador."
       />
 
       <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:items-start lg:gap-10">

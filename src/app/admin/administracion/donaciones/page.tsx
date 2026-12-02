@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { DonationsForm } from "@/app/admin/administracion/donations-form";
-import { AdminPageHeader } from "@/components/admin/page-header";
 import { DEFAULT_MATCHERINO_DONATIONS } from "@/lib/donations";
 import { readMatcherinoDonations } from "@/lib/settings";
 
@@ -22,12 +21,6 @@ export default async function AdminDonationsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <AdminPageHeader
-        level={2}
-        title="Donaciones"
-        description="La campaña de Matcherino que se publica en la web."
-      />
-
       <DonationsForm donations={donations} />
     </div>
   );

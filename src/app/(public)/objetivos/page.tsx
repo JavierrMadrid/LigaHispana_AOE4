@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
+import { EmptyState } from "@/components/empty-state";
 import {
   ObjectivesBrowser,
   ObjectivesReload,
@@ -54,32 +55,32 @@ export default async function ObjectivesPage({
 
   if (objectives === null)
     return (
-      <div className="catalog-layout">
-        <aside className="catalog-context">
+      <>
+        <header className="league-page-intro">
           <h1>Objetivos</h1>
           <p>Logros para completar y competiciones para liderar.</p>
-          <div className="catalog-guide">
-            <Link href="/puntuacion" target="_blank" rel="noopener noreferrer">
-              Cómo se puntúa
-              <ArrowUpRight size={14} aria-hidden="true" />
-            </Link>
-          </div>
-        </aside>
-        <section
-          className="catalog-empty"
-          aria-labelledby="catalog-error-heading"
-        >
-          <WarningCircle size={32} aria-hidden="true" />
-          <h2 id="catalog-error-heading">
-            No se han podido cargar los objetivos
-          </h2>
-          <p>
-            No podemos consultar los objetivos ni quién los cobra ahora mismo.
-            Vuelve a intentarlo en unos minutos.
-          </p>
-          <ObjectivesReload />
-        </section>
-      </div>
+        </header>
+        <div className="catalog-layout">
+          <aside className="catalog-context" aria-label="Enlaces de apoyo">
+            <div className="catalog-guide">
+              <Link href="/puntuacion" target="_blank" rel="noopener noreferrer">
+                Cómo se puntúa
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
+            </div>
+          </aside>
+          <section aria-labelledby="catalog-error-heading">
+            <EmptyState
+              variant="flat"
+              headingId="catalog-error-heading"
+              icon={<WarningCircle size={18} aria-hidden="true" />}
+              title="No se han podido cargar los objetivos"
+              body="No podemos consultar los objetivos ni quién los cobra ahora mismo. Vuelve a intentarlo en unos minutos."
+              action={<ObjectivesReload />}
+            />
+          </section>
+        </div>
+      </>
     );
   return (
     <ObjectivesBrowser

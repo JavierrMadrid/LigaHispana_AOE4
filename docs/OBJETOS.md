@@ -295,6 +295,45 @@ de recibirlo, lanzarlo o que se lo devuelvan. Los textos, los glifos y los tiemp
 - En el configurador, «Probar objeto recibido», «Probar objeto lanzado» y «Probar objeto devuelto»
   reproducen los tres casos en la vista previa, sin tocar el torneo.
 
+## El icono en la clasificación y en el overlay
+
+La tabla de la web y la tarjeta del overlay enseñan un **icono de objeto** junto al nombre de quien
+tiene uno activo (issue 243). Es estado, no historial: dice qué objeto porta **ahora**, para quien
+lo mira sepa que puede recibir un lanzamiento o que su rival está con la desventaja puesta. El
+historial de esos mismos objetos sigue en `/objetos` y en el feed de `GET /api/v0/objetos`.
+
+Los tres datos son los mismos en las dos superficies; cambian los nombres —la API pública habla en
+español como el resto de sus campos— y la forma de la desventaja:
+
+| Qué es | Web (`StandingRow.objects`) | API (`GET /api/v0/clasificacion`) |
+|---|---|---|
+| Tipo de objeto | `kind`: `RELIQUIA`, `MONEDA`, `MONUMENTO` | `objeto`: `reliquia`, `moneda`, `monumento` |
+| Papel | `role` | `rol` |
+| Desventaja | `penaltyId`: el **id** del catálogo | `desventaja`: el **texto**, como en `/objetos` |
+
+| Papel | Cuándo | Qué enseña |
+|---|---|---|
+| `throwable` / `lanzable` | El portador es el **ganador original** y no lo ha lanzado nunca | Puede lanzarlo: el icono es un objeto en su mano |
+| `disadvantage` / `desventaja` | Se lo lanzaron, o lo lanzó y **se le devolvió** | Le toca cumplir la desventaja: sus partidas no puntúan hasta que la cumpla |
+
+- **Activo** es `exitedAt` a `null`. Un premio cerrado (cumplido o retirado) no se pinta.
+- Solo se publica el del **portador** (`holderId`): a quien ya lo lanzó no le queda nada.
+- La **devolución** es el caso fino. El lanzamiento devuelto deja al ganador como portador, así que
+  comparar `holderId` y `winnerId` no basta: se mira si el objeto tiene algún
+  `ObjectThrow`, porque un objeto que salió y volvió ya no se puede lanzar (`objectLost()`).
+- Un jugador puede tener varios, **uno por tipo** (`sameKindBlocked()`), en el orden del catálogo.
+- **Cómo se pinta**: en la tabla, el icono de 14 px (13 px en móvil) va entre la bandera y el punto de partida o los canales; en la tarjeta del overlay, de 13 px, entre el alias y los puntos. Sin objetos no se pinta nada, ni hueco ni marcador, y la fila no crece de alto: si aprieta el ancho, trunca el nombre antes que desbordar.
+- **Color y palabra**: la desventaja va en el rojo deportivo (`--loss`) y el lanzable en el tono secundario (`--muted`). El glifo es decorativo (`aria-hidden`); el sentido viaja en un `sr-only` y en el `title` —«Moneda del Rey falsificada: desventaja activa. No se puede hacer 2TC.» o «Reliquia pagana: puede lanzarse»—, así que no depende solo del color.
+- La web publica el **id** de la desventaja (`penaltyId`) y quien pinta la resuelve con `OBJECT_CATALOG`. La API publica ya el **texto**, con `""` si el id guardado ya no está en el catálogo o si el premio aún no tiene desventaja asignada.
+
+La parte pura vive en [`src/lib/object-badges.ts`](../src/lib/object-badges.ts)
+(`objectBadges()`, probada en `tests/unit/lib/object-badges.test.ts`) y la lectura en el
+mismo módulo: `readObjectBadges()` resuelve toda la página con **una** consulta
+(`holderId IN (...)` y `exitedAt IS NULL`) y con una lista vacía no consulta nada.
+La usan las dos clasificaciones: `getStandings()` (campo `objects` de `StandingRow`) y
+la del overlay (`overlayStanding()` traduce al campo `objetos` de `GET /api/v0/clasificacion`, ver
+[`API-OVERLAY.md`](./API-OVERLAY.md#objetos)).
+
 ## Historial público
 
 La página **`/objetos`** publica los objetos de la edición activa como un **feed de
@@ -302,11 +341,12 @@ eventos**, no como tarjetas por objeto: premios, lanzamientos, devoluciones y de
 cumplidas, mezclados de lo más reciente a lo más antiguo. Es el mismo lenguaje que el historial
 de puntos (`/historial`): filtro por participante, rango de fechas con el día final completo y
 paginación en servidor. Se lee con el armazón de la portada (`league-home`), con su cabecera, su
-pie y su paleta, y la rejilla de las otras secciones: una columna de contexto de 192 px a la
-izquierda —título, resumen, botón de información, selector local, leyenda de cada tipo de evento y
-enlace a la puntuación— y el feed a la derecha. La explicación de la mecánica —qué es un objeto,
+pie y su paleta, y la rejilla de las otras secciones: la introducción de página —título y resumen—
+arriba con la escala común de la casa, y debajo una columna de contexto de 192 px a la izquierda
+—enlace de información, selector local, leyenda de cada tipo de evento y enlace a la puntuación— y
+el feed a la derecha. La explicación de la mecánica —qué es un objeto,
 cómo se gana, qué implica portarlo, cómo se lanza y cómo se cumple, con el catálogo de los tres
-objetos— vive en un **modal** que abre ese botón; el feed es lo primero que se ve y no comparte
+objetos— vive en un **modal** que abre ese enlace; el feed es lo primero que se ve y no comparte
 espacio con el texto. La lectura vive en
 [`src/lib/object-history.ts`](../src/lib/object-history.ts) (`getObjectHistory()`).
 
@@ -335,7 +375,7 @@ espacio con el texto. La lectura vive en
   delante de «Noticias»; en la barra de móvil la clasificación se abrevia a «Puestos» y, por
   debajo de 380 px, los siete destinos se reparten en dos filas —cuatro y tres— en lugar de
   recortarse. `/historial` y `/objetos` comparten además un selector local «Puntos / Objetos», que
-  en `/objetos` viste el control de la portada. La ruta vieja `/historial-objetos` redirige de
+  en las dos se pinta como dos opciones sobre un filete inferior, sin caja contenedora. La ruta vieja `/historial-objetos` redirige de
   forma permanente a `/objetos` conservando la búsqueda (`jugador`, `from`, `to`, `pageSize` y
   `page`).
 

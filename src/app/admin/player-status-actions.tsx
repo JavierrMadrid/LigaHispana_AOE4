@@ -128,7 +128,7 @@ export function PlayerStatusActions({
                   </>
                 }
                 triggerLabel="Aprobar sin verificación"
-                triggerClassName="h-10 whitespace-nowrap rounded-md border border-line-strong px-3 text-xs text-muted transition-colors hover:bg-surface-raised hover:text-foreground"
+                triggerClassName="h-11 whitespace-nowrap rounded-sm border border-line-strong px-3 text-xs text-muted transition-colors hover:bg-surface-raised hover:text-foreground"
                 confirmLabel="Aprobar sin verificación"
                 confirmPendingLabel="Aprobando…"
                 confirmClassName="bg-accent text-accent-ink hover:bg-accent-strong"
@@ -252,7 +252,7 @@ function StatusActionButton({
         type="submit"
         disabled={pending}
         title={title}
-        className={`h-10 whitespace-nowrap rounded-md border px-3 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${TONES[tone]}`}
+        className={`h-11 whitespace-nowrap rounded-sm border px-3 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${TONES[tone]}`}
       >
         {pending ? "…" : label}
       </button>

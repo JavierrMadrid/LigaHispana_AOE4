@@ -1,16 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 /**
- * Mobiliario compartido de las páginas de reglamento (`/reglas` y
- * `/puntuacion`): el índice de secciones y el titular que abre cada bloque.
+ * Mobiliario compartido del documento informativo —`/reglas`, `/puntuacion`,
+ * `/noticias` y la noticia suelta—: el índice de la izquierda y el titular que
+ * abre cada bloque.
  *
- * Las dos pantallas se leen como un mismo documento partido en dos, así que
- * reparten la misma estructura y no deben divergir. El índice tiene dos formas
- * del mismo dato: a partir de `lg` vive en una columna fija a la derecha; por
- * debajo, donde esa columna no cabe, baja a un desplegable sobre el contenido, y
- * en una sola columna horizontal (`SectionIndexBar`) en la ficha del jugador.
+ * Las cuatro pantallas se leen como un mismo documento partido en páginas, así
+ * que reparten la misma estructura y no deben divergir. El índice tiene dos
+ * formas del mismo dato: a partir de `lg` vive en la columna fija de la
+ * izquierda; por debajo, donde esa columna no cabe, baja a un desplegable sobre
+ * el contenido, y en una sola fila horizontal (`SectionIndexBar`) en la ficha
+ * del jugador. `DocIndexAside` y `DocIndexDisclosure` son esa forma sin estado,
+ * para índices que no se recorren al leer —el archivo de una noticia—; los
+ * componentes de sección les añaden la sección activa.
  *
  * El módulo es cliente para poder marcar la sección que se está leyendo: el
  * índice queda lejos del texto y, sin eso, no habría forma de saber dónde se
@@ -105,35 +109,110 @@ function useActiveSection(sections: readonly DocSection[]): string | null {
 }
 
 /**
- * Titular de una sección normativa: el nombre en Cinzel sobre el filete que
- * abre el bloque.
+ * Titular de una sección de documento: el mismo en las cuatro páginas que se
+ * leen —reglas, puntuación y las noticias—. Inter, no Cinzel: es navegación del
+ * documento y comparte escala con el resto de títulos funcionales. El filete que
+ * separa los bloques lo pone la sección, no el titular, para que separador y
+ * aire sean idénticos en todas.
  */
-export function SectionHeading({ title }: { title: string }) {
+export function SectionHeading({
+  title,
+  icon,
+}: {
+  title: string;
+  icon?: ReactNode;
+}) {
   return (
-    <h2 className="border-b border-line pb-3 font-display text-xl font-semibold text-foreground">
+    <h2 className="league-doc-heading">
+      {icon !== undefined ? <span aria-hidden="true">{icon}</span> : null}
       {title}
     </h2>
   );
 }
 
 /**
- * Índice plegable para pantallas estrechas. Se pinta por encima del contenido y
- * desaparece a partir de `lg`, donde ya está la columna lateral.
+ * Una entrada del índice de documento. `meta` es la línea pequeña que va sobre
+ * el rótulo —la fecha, en el archivo de noticias—; `current` marca lo que se está
+ * leyendo.
  */
-export function MobileSectionIndex({
-  sections,
-  ariaLabel,
-}: {
-  sections: readonly DocSection[];
-  ariaLabel: string;
-}) {
-  const active = useActiveSection(sections);
+export type DocIndexItem = {
+  href: string;
+  label: string;
+  meta?: string;
+  current?: boolean;
+};
 
+/**
+ * Índice lateral de documento, sin estado propio: la forma que comparten el
+ * índice de secciones de reglas y puntuación y el archivo de noticias.
+ *
+ * Solo existe a partir de `lg`; por debajo navega `DocIndexDisclosure`. La
+ * entrada activa hereda el filete de acento del hover y lo deja fijo, para que
+ * la columna diga dónde se está.
+ */
+export function DocIndexAside({
+  label,
+  ariaLabel,
+  items,
+  currentValue = "location",
+}: {
+  label: string;
+  ariaLabel: string;
+  items: readonly DocIndexItem[];
+  currentValue?: "location" | "date" | "page" | "true";
+}) {
+  return (
+    <nav aria-label={ariaLabel} className="hidden lg:block">
+      <div className="sticky top-24">
+        <p className="text-xs text-muted">{label}</p>
+        <ul className="mt-3 flex flex-col gap-2 border-l border-line">
+          {items.map((item) => (
+            <li key={item.href}>
+              <a
+                href={item.href}
+                aria-current={item.current ? currentValue : undefined}
+                className={`-ml-px block border-l pl-3 text-sm transition-colors ${
+                  item.current
+                    ? "border-accent text-foreground"
+                    : "border-transparent text-muted hover:border-accent hover:text-foreground"
+                }`}
+              >
+                {item.meta !== undefined ? (
+                  <span className="block text-[11px] leading-5 text-muted">
+                    {item.meta}
+                  </span>
+                ) : null}
+                {item.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </nav>
+  );
+}
+
+/**
+ * La misma lista, plegada en un desplegable nativo para pantallas estrechas. Se
+ * pinta por encima del contenido y desaparece a partir de `lg`, donde ya está la
+ * columna lateral.
+ */
+export function DocIndexDisclosure({
+  label,
+  ariaLabel,
+  items,
+  currentValue = "location",
+}: {
+  label: string;
+  ariaLabel: string;
+  items: readonly DocIndexItem[];
+  currentValue?: "location" | "date" | "page" | "true";
+}) {
   return (
     <nav aria-label={ariaLabel} className="lg:hidden">
       <details className="group rounded-lg border border-line bg-surface">
         <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3 py-3 text-sm font-medium text-foreground sm:px-4 [&::-webkit-details-marker]:hidden">
-          En esta página
+          {label}
           <svg
             viewBox="0 0 12 12"
             aria-hidden="true"
@@ -150,36 +229,56 @@ export function MobileSectionIndex({
           </svg>
         </summary>
         <ul className="flex flex-col border-t border-line py-1">
-          {sections.map((section) => {
-            const isActive = section.id === active;
-
-            return (
-              <li key={section.id}>
-                <a
-                  href={`#${section.id}`}
-                  aria-current={isActive ? "location" : undefined}
-                  className={`block px-4 py-2.5 text-sm transition-colors ${
-                    isActive
-                      ? "font-medium text-foreground"
-                      : "text-muted hover:text-foreground"
-                  }`}
-                >
-                  {section.label}
-                </a>
-              </li>
-            );
-          })}
+          {items.map((item) => (
+            <li key={item.href}>
+              <a
+                href={item.href}
+                aria-current={item.current ? currentValue : undefined}
+                className={`block px-4 py-3 text-sm transition-colors ${
+                  item.current
+                    ? "font-medium text-foreground"
+                    : "text-muted hover:text-foreground"
+                }`}
+              >
+                {item.meta !== undefined ? (
+                  <span className="block text-[11px] leading-5 text-muted">
+                    {item.meta}
+                  </span>
+                ) : null}
+                {item.label}
+              </a>
+            </li>
+          ))}
         </ul>
       </details>
     </nav>
   );
 }
 
-/**
- * Índice lateral fijo. Solo existe a partir de `lg`; por debajo navega
- * `MobileSectionIndex`. La sección activa hereda el filete de acento del hover y
- * lo deja fijo, para que la columna diga dónde se está.
- */
+/** Índice plegable de las secciones de un documento. */
+export function MobileSectionIndex({
+  sections,
+  ariaLabel,
+}: {
+  sections: readonly DocSection[];
+  ariaLabel: string;
+}) {
+  const active = useActiveSection(sections);
+
+  return (
+    <DocIndexDisclosure
+      label="En esta página"
+      ariaLabel={ariaLabel}
+      items={sections.map((section) => ({
+        href: `#${section.id}`,
+        label: section.label,
+        current: section.id === active,
+      }))}
+    />
+  );
+}
+
+/** Índice lateral fijo de las secciones de un documento. */
 export function SectionIndexAside({
   sections,
   ariaLabel,
@@ -190,32 +289,15 @@ export function SectionIndexAside({
   const active = useActiveSection(sections);
 
   return (
-    <nav aria-label={ariaLabel} className="hidden lg:block">
-      <div className="sticky top-24">
-        <p className="text-xs text-muted">En esta página</p>
-        <ul className="mt-3 flex flex-col gap-2 border-l border-line">
-          {sections.map((section) => {
-            const isActive = section.id === active;
-
-            return (
-              <li key={section.id}>
-                <a
-                  href={`#${section.id}`}
-                  aria-current={isActive ? "location" : undefined}
-                  className={`-ml-px block border-l pl-3 text-sm transition-colors ${
-                    isActive
-                      ? "border-accent text-foreground"
-                      : "border-transparent text-muted hover:border-accent hover:text-foreground"
-                  }`}
-                >
-                  {section.label}
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    </nav>
+    <DocIndexAside
+      label="En esta página"
+      ariaLabel={ariaLabel}
+      items={sections.map((section) => ({
+        href: `#${section.id}`,
+        label: section.label,
+        current: section.id === active,
+      }))}
+    />
   );
 }
 
@@ -253,7 +335,7 @@ export function SectionIndexBar({
             key={section.id}
             href={`#${section.id}`}
             aria-current={isActive ? "location" : undefined}
-            className={`shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 transition-colors ${
+            className={`inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-md px-3 transition-colors ${
               isActive
                 ? "bg-surface-raised font-medium text-foreground"
                 : "text-muted hover:bg-surface-raised hover:text-foreground"

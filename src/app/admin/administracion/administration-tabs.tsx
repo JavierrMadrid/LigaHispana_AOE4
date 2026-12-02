@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -26,7 +25,7 @@ type AdministrationGroup = {
  */
 const GROUPS: readonly AdministrationGroup[] = [
   {
-    label: "Edición",
+    label: "Torneo",
     tabs: [
       { href: "/admin/administracion/edicion", label: "Edición" },
       { href: "/admin/administracion/fechas", label: "Fechas" },
@@ -57,6 +56,31 @@ function isActive(tab: AdministrationTab, pathname: string): boolean {
   return tab.exact === true ? pathname === tab.href : pathname.startsWith(tab.href);
 }
 
+/** Una opción del submenú, con el filete de oro cuando es la pantalla actual. */
+function TabLink({
+  tab,
+  pathname,
+}: {
+  tab: AdministrationTab;
+  pathname: string;
+}) {
+  const active = isActive(tab, pathname);
+
+  return (
+    <Link
+      href={tab.href}
+      aria-current={active ? "page" : undefined}
+      className={`flex min-h-11 items-center border-l-2 pl-2.5 text-sm transition-colors ${
+        active
+          ? "border-accent font-medium text-accent"
+          : "border-transparent text-muted hover:border-line-strong hover:text-foreground"
+      }`}
+    >
+      {tab.label}
+    </Link>
+  );
+}
+
 /**
  * Navegación de las subpestañas de Administración.
  *
@@ -65,15 +89,15 @@ function isActive(tab: AdministrationTab, pathname: string): boolean {
  * rotulado encima de sus opciones. La activa se marca con el oro de la casa, el
  * mismo con el que la barra dice en qué pestaña estás.
  *
- * A partir de `lg` es una columna fija. En móvil no cabe —ocho opciones a 320 px
- * partirían el layout o pedirían desplazamiento horizontal—, así que se pliega en
- * un desplegable que enseña el grupo y la pantalla actual: saber dónde estás no
- * debería depender de abrir el menú. Se cierra al elegir, con el clic del enlace,
- * sin efectos que observen la ruta.
+ * A partir de `lg` es una columna fija que acompaña a la página. En móvil no
+ * cabe —ocho opciones a 320 px partirían el layout o pedirían desplazamiento
+ * horizontal—, así que se pliega en el desplegable nativo de `details` que ya
+ * usa la navegación de secciones: el resumen nombra el grupo y la pantalla
+ * actual, así que saber dónde estás no depende de abrirlo, y se abre con
+ * teclado y con toque sin JavaScript propio.
  */
 export function AdministrationTabs() {
   const pathname = usePathname();
-  const [open, setOpen] = useState(false);
 
   const active = TABS.find((tab) => isActive(tab, pathname));
   const activeGroup = GROUPS.find((group) => group.tabs.some((tab) => tab === active));
@@ -83,72 +107,66 @@ export function AdministrationTabs() {
       aria-label="Subsecciones de administración"
       className="lg:sticky lg:top-6 lg:self-start"
     >
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls="subsecciones-administracion"
-        onClick={() => setOpen((value) => !value)}
-        className="flex w-full items-center justify-between gap-3 rounded-md border border-line bg-surface px-3 py-2 text-left transition-colors hover:border-line-strong lg:hidden"
-      >
-        <span className="flex min-w-0 flex-col">
-          <span className="text-xs text-muted">{activeGroup?.label ?? "Secciones"}</span>
-          <span className="truncate text-sm font-medium text-foreground">
-            {active?.label ?? "Administración"}
+      <details className="group lg:hidden">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 border-y border-line py-2.5 [&::-webkit-details-marker]:hidden">
+          <span className="flex min-w-0 items-baseline gap-2">
+            <span className="shrink-0 text-xs text-muted">
+              {activeGroup?.label ?? "Sección"}
+            </span>{" "}
+            <span className="min-w-0 font-medium text-foreground">
+              {active?.label ?? "Administración"}
+            </span>
           </span>
-        </span>
-        <svg
-          viewBox="0 0 12 12"
-          aria-hidden="true"
-          className={`size-3 shrink-0 text-muted transition-transform motion-reduce:transition-none ${
-            open ? "rotate-180" : ""
-          }`}
-        >
-          <path
-            d="M2.5 4.5 6 8l3.5-3.5"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      </button>
+          <svg
+            viewBox="0 0 12 12"
+            aria-hidden="true"
+            className="size-3 shrink-0 text-muted transition-transform motion-reduce:transition-none group-open:rotate-180"
+          >
+            <path
+              d="M2.5 4.5 6 8l3.5-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </summary>
 
-      <div
-        id="subsecciones-administracion"
-        className={open ? "mt-2 lg:mt-0" : "hidden lg:block"}
-      >
-        <ul className="flex flex-col gap-5 rounded-lg border border-line bg-surface p-2 lg:gap-6 lg:border-0 lg:bg-transparent lg:p-0">
-          {GROUPS.map((group) => (
-            <li key={group.label}>
-              <p className="px-2 text-xs text-muted">{group.label}</p>
+        <div className="border-b border-line py-3">
+          <ul className="flex flex-col gap-4">
+            {GROUPS.map((group) => (
+              <li key={group.label}>
+                <p className="px-2 text-xs text-muted">{group.label}</p>
 
-              <ul className="mt-1.5 flex flex-col gap-0.5">
-                {group.tabs.map((tab) => {
-                  const current = isActive(tab, pathname);
-
-                  return (
+                <ul className="mt-1 flex flex-col gap-0.5">
+                  {group.tabs.map((tab) => (
                     <li key={tab.href}>
-                      <Link
-                        href={tab.href}
-                        aria-current={current ? "page" : undefined}
-                        onClick={() => setOpen(false)}
-                        className={`block rounded-md px-2 py-1.5 text-sm transition-colors ${
-                          current
-                            ? "bg-accent/10 font-medium text-accent"
-                            : "text-muted hover:bg-surface-raised hover:text-foreground"
-                        }`}
-                      >
-                        {tab.label}
-                      </Link>
+                      <TabLink tab={tab} pathname={pathname} />
                     </li>
-                  );
-                })}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      </div>
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
+
+      <ul className="hidden flex-col gap-6 lg:flex">
+        {GROUPS.map((group) => (
+          <li key={group.label}>
+            <p className="px-2 text-xs text-muted">{group.label}</p>
+
+            <ul className="mt-1.5 flex flex-col gap-0.5">
+              {group.tabs.map((tab) => (
+                <li key={tab.href}>
+                  <TabLink tab={tab} pathname={pathname} />
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
     </nav>
   );
 }

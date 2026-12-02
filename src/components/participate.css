@@ -1,26 +1,11 @@
+/* Una sola columna centrada: la introducción deja de ser un carril estrecho y
+   pasa a encabezar el formulario con la medida común de la casa. */
 .league-participate .participate-layout {
   display: grid;
-  grid-template-columns: 264px minmax(0, 688px);
+  grid-template-columns: minmax(0, 688px);
   justify-content: center;
   align-items: start;
-  gap: 40px;
-}
-.league-participate .participate-intro {
-  position: sticky;
-  top: 104px;
-}
-.league-participate .participate-intro h1 {
-  margin: 0 0 16px;
-  font: 600 30px/1.25 var(--font-cinzel), serif;
-}
-.league-participate .participate-intro p {
-  font-size: 14px;
-  line-height: 1.8;
-}
-.league-participate .participate-intro p + p {
-  margin-top: 24px;
-  padding-top: 20px;
-  font-size: 13px;
+  gap: 28px;
 }
 .league-participate .participate-main {
   min-width: 0;
@@ -134,24 +119,10 @@
 }
 @media (max-width: 1023px) {
   .league-participate .participate-layout {
-    grid-template-columns: minmax(0, 688px);
     gap: 24px;
-  }
-  .league-participate .participate-intro {
-    position: static;
-  }
-  .league-participate .participate-intro h1 {
-    margin-bottom: 12px;
-  }
-  .league-participate .participate-intro p + p {
-    margin-top: 16px;
-    padding-top: 14px;
   }
 }
 @media (max-width: 600px) {
-  .league-participate .participate-intro h1 {
-    font-size: 26px;
-  }
   .league-participate .registration-surface {
     padding: 22px 18px;
   }

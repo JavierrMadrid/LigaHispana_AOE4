@@ -1,0 +1,95 @@
+import type { TwitchStreamCard, TwitchStreamsRead } from "@/lib/streams/twitch";
+
+/**
+ * Una entrada de la portada agrupada por participante.
+ *
+ * Cada plataforma se reduce a su canal y su señal de directo porque es todo lo que
+ * hace falta para decidir si el participante entra y con qué enlaces: el estado de
+ * YouTube y Kick lo escribe el worker en la base y el de Twitch viene de la ladder.
+ */
+export type LiveParticipant = {
+  profileId: number;
+  name: string;
+  profileUrl: string;
+  twitch: { channel: string; live: boolean } | null;
+  youtube: { channel: string; live: boolean } | null;
+  kick: { channel: string; live: boolean } | null;
+};
+
+export type LiveStreamEntry = {
+  profileId: number;
+  name: string;
+  profileUrl: string;
+  /** Tarjeta de Twitch si está vivo en Twitch; `null` si no emite ahí o si la API no trajo datos. */
+  twitch: TwitchStreamCard | null;
+  /** Plataformas vivas, en orden fijo twitch, youtube, kick. */
+  platforms: Array<"twitch" | "youtube" | "kick">;
+  /** Canal canónico de cada plataforma viva; `null` si esa plataforma no está viva. */
+  channels: { twitch: string | null; youtube: string | null; kick: string | null };
+  /** Espectadores de Twitch; `null` cuando no hay dato. */
+  viewerCount: number | null;
+};
+
+const PLATFORM_ORDER = ["twitch", "youtube", "kick"] as const;
+const DEFAULT_LIMIT = 5;
+
+function compareEntries(left: LiveStreamEntry, right: LiveStreamEntry): number {
+  if (left.viewerCount !== right.viewerCount) {
+    if (left.viewerCount === null) return 1;
+    if (right.viewerCount === null) return -1;
+    return right.viewerCount - left.viewerCount;
+  }
+  // Misma audiencia (o ambas desconocidas): el perfil cierra el desempate para que el
+  // resultado no dependa del orden en que llegaron los participantes.
+  return left.name.localeCompare(right.name, "es") || left.profileId - right.profileId;
+}
+
+/**
+ * Une a los participantes en directo en una sola entrada por jugador.
+ *
+ * Un participante que hace multi-streaming salía dos veces en la portada: en las
+ * tarjetas de Twitch y en los enlaces de YouTube/Kick. La vista necesita una lista
+ * única, de ahí esta función pura: no lee nada, no filtra la audiencia y no toca las
+ * entradas de origen, solo agrupa, ordena y recorta.
+ */
+export function mergeLiveStreams(
+  participants: readonly LiveParticipant[],
+  twitch: TwitchStreamsRead,
+  limit: number = DEFAULT_LIMIT,
+): LiveStreamEntry[] {
+  // Las tarjetas de Twitch ya llegan ordenadas por audiencia: con dos logins del mismo
+  // jugador se conserva la primera, que es la más vista.
+  const cards = new Map<number, TwitchStreamCard>();
+  for (const card of twitch.streams) {
+    if (!cards.has(card.profileId)) cards.set(card.profileId, card);
+  }
+
+  const seen = new Set<number>();
+  const entries: LiveStreamEntry[] = [];
+  for (const participant of participants) {
+    if (seen.has(participant.profileId)) continue;
+    seen.add(participant.profileId);
+    const platforms = PLATFORM_ORDER.filter((platform) => participant[platform]?.live === true);
+    if (platforms.length === 0) continue;
+    const card = participant.twitch?.live ? (cards.get(participant.profileId) ?? null) : null;
+    // El canal se copia solo de las plataformas vivas: así la vista enlaza sin volver
+    // a cruzar la fila de clasificación y un canal apagado no se cuela por descuido.
+    const channels = {
+      twitch: participant.twitch?.live ? participant.twitch.channel : null,
+      youtube: participant.youtube?.live ? participant.youtube.channel : null,
+      kick: participant.kick?.live ? participant.kick.channel : null,
+    };
+    entries.push({
+      profileId: participant.profileId,
+      name: participant.name,
+      profileUrl: participant.profileUrl,
+      twitch: card,
+      platforms: [...platforms],
+      channels,
+      viewerCount: card?.viewerCount ?? null,
+    });
+  }
+
+  entries.sort(compareEntries);
+  return entries.slice(0, Math.max(0, limit));
+}

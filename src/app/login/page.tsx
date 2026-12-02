@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AccessShell } from "@/components/access-shell";
 import { redirectIfAuthenticated } from "@/lib/auth";
 import { LoginPanel } from "./login-panel";
 
@@ -29,8 +30,8 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       : undefined;
 
   return (
-    <main className="flex flex-1 items-center justify-center px-4 py-16">
+    <AccessShell>
       <LoginPanel message={message} />
-    </main>
+    </AccessShell>
   );
 }

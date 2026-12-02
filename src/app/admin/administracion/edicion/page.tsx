@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { EditionForm } from "@/app/admin/administracion/edition-form";
-import { AdminPageHeader } from "@/components/admin/page-header";
 import {
   DEFAULT_EDITION_CONFIG,
   EDITION_NAME_MAX_LENGTH,
@@ -33,12 +32,6 @@ export default async function AdminEditionPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <AdminPageHeader
-        level={2}
-        title="Edición"
-        description="La edición que se publica en la web: nombre, marca, premio y reglas."
-      />
-
       <EditionForm
         edition={edition}
         nameMaxLength={EDITION_NAME_MAX_LENGTH}

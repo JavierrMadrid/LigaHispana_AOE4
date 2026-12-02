@@ -35,7 +35,7 @@ export function AlertRulesDialog({ thresholds, fallback }: AlertRulesDialogProps
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex h-10 items-center rounded-md border border-line-strong px-4 text-sm text-foreground transition-colors hover:border-accent/50 hover:text-accent"
+        className="inline-flex h-11 items-center rounded-sm border border-line-strong px-4 text-sm text-foreground transition-colors hover:border-accent/50 hover:text-accent"
       >
         Reglas
       </button>
@@ -45,7 +45,7 @@ export function AlertRulesDialog({ thresholds, fallback }: AlertRulesDialogProps
         onClose={() => setOpen(false)}
         labelledBy={titleId}
         closeLabel="Cerrar las reglas"
-        className="m-auto w-[calc(100%-2rem)] max-w-2xl rounded-lg border border-line bg-surface p-0 text-foreground"
+        className="m-auto w-[calc(100%-2rem)] max-w-2xl rounded-md border border-line bg-surface p-0 text-foreground"
       >
         <div className="flex max-h-[85vh] flex-col">
           <header className="border-b border-line px-5 py-4 pr-14">
@@ -68,7 +68,7 @@ export function AlertRulesDialog({ thresholds, fallback }: AlertRulesDialogProps
 
           <div className="overflow-y-auto px-5 py-4">
             {fallback ? (
-              <p className="mb-5 rounded-md border border-line-strong bg-surface-raised px-3 py-2 text-xs text-muted">
+              <p className="mb-5 rounded-sm border border-line-strong bg-surface-raised px-3 py-2 text-xs text-muted">
                 No se han podido leer los umbrales vigentes. Se muestran los valores
                 por defecto.
               </p>
@@ -219,7 +219,7 @@ function Rule({
     <li className="flex gap-3">
       <span
         aria-hidden="true"
-        className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md border border-line-strong text-xs font-semibold tabular-nums text-accent"
+        className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border border-line-strong text-xs font-semibold tabular-nums text-accent"
       >
         {index}
       </span>

@@ -34,7 +34,7 @@ Esta guía es la del agente `orchestrator` (`.opencode/agent/orchestrator.md`), 
 
 | Si el cambio toca… | Delega a | Archivo | Skills disponibles (a elección del subagente) |
 |---|---|---|---|
-| UI, páginas, componentes, Tailwind, estilos, copy | `@design-ux` | `.opencode/agent/design-ux.md` | `design-taste-frontend`, `frontend-design`, `impeccable` |
+| UI, páginas, componentes, Tailwind, estilos, copy | `@design-ux` | `.opencode/agent/design-ux.md` | `design-taste-frontend`, `frontend-design`, `impeccable`, `modern-web-guidance` |
 | Lógica, Prisma, Supabase Auth, API de AoE4World, Server Actions, workers | `@logic-data` | `.opencode/agent/logic-data.md` | `supabase`, `supabase-postgres-best-practices`, `vercel-react-best-practices` |
 
 Las skills **no** se cargan en bloque por subagente: cada uno las elige con una tabla según lo que toca el encargo. Un cambio de despliegue, de `package.json` o de configuración no carga ninguna.

@@ -8,9 +8,9 @@
  * evento y la vista activa del selector local—, nunca a decorar la caja.
  *
  * La rejilla es la de `/partidas` y `/objetivos`: 192 px de contexto a la
- * izquierda —título, resumen, botón de información, selector, leyenda y enlace— y
+ * izquierda —título, resumen, enlace de información, selector, leyenda y enlace— y
  * el feed a la derecha. La explicación de la mecánica vive en el modal que abre
- * ese botón: no cabe en la columna sin convertirla en un párrafo de pie y, sobre
+ * ese enlace: no cabe en la columna sin convertirla en un párrafo de pie y, sobre
  * el feed, le quitaba el sitio al historial.
  */
 .league-objects {
@@ -25,19 +25,12 @@
   align-items: start;
   gap: var(--objects-layout-gap);
 }
+/* El carril empieza por la ayuda y el selector: la introducción vive arriba,
+   con la medida común de la casa. */
 .league-objects .objects-context {
   display: flex;
   min-width: 0;
   flex-direction: column;
-}
-.league-objects .objects-context h1 {
-  margin: 0 0 12px;
-  font: 600 27px/1.2 var(--font-cinzel), serif;
-}
-.league-objects .objects-context > p {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.7;
 }
 .league-objects .objects-main {
   display: flex;
@@ -46,26 +39,26 @@
   gap: 16px;
 }
 
-/* Botón de información: abre la mecánica de los objetos en un modal. Va bajo el
-   resumen y antes del selector, con el cromo de control de la página (filete,
-   4 px, 44 px de alto). */
+/* Ayuda: enlace de apoyo con icono que abre la mecánica en un modal. Va bajo el
+   resumen y antes del selector, con el mismo trato que «Cómo se puntúa»: sin
+   caja, 40 px de alto para el toque y el icono en oro. */
 .league-objects .objects-help {
-  margin-top: 18px;
+  margin-top: 0;
 }
 .league-objects .objects-help-trigger {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
-  background: #122039;
-  color: var(--foreground);
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #d9c28e;
+  font: inherit;
   font-size: 12px;
-  font-weight: 600;
-  line-height: 1.35;
+  font-weight: 500;
+  line-height: 1.4;
   text-align: left;
 }
 .league-objects .objects-help-trigger svg {
@@ -73,8 +66,6 @@
   color: var(--accent);
 }
 .league-objects .objects-help-trigger:hover {
-  border-color: #59749a;
-  background: var(--surface-raised);
   color: var(--accent-strong);
 }
 
@@ -241,8 +232,8 @@
   font-size: 12px;
 }
 
-/* Selector local «Puntos / Objetos», en el dialecto de la casa. Abre el bloque
-   de consulta del lateral con el mismo filete que el índice de `/objetivos`. */
+/* Selector local «Puntos / Objetos»: dos opciones sobre un filete inferior, sin
+   caja contenedora. La activa se marca con el filete de oro. */
 .league-objects .objects-tabs {
   margin-top: 20px;
   padding-top: 16px;
@@ -250,41 +241,36 @@
 }
 .league-objects .objects-tabs-label {
   display: block;
-  margin-bottom: 10px;
+  margin-bottom: 2px;
   color: #c4cfdf;
   font-size: 12px;
   font-weight: 600;
 }
 .league-objects .objects-tabs nav ul {
   display: flex;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line-strong);
-  border-radius: 4px;
-  background: #0b1729;
+  gap: 20px;
+  border-bottom: 1px solid var(--line);
 }
 .league-objects .objects-tabs nav li {
-  flex: 1;
   min-width: 0;
 }
 .league-objects .objects-tabs nav a {
-  display: block;
+  display: flex;
+  align-items: center;
   min-height: 40px;
-  padding: 10px 6px;
-  border-radius: 3px;
+  margin-bottom: -1px;
+  padding: 0 0 2px;
+  border-bottom: 2px solid transparent;
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
-  text-align: center;
 }
 .league-objects .objects-tabs nav a:hover {
-  background: var(--surface-raised);
   color: var(--foreground);
 }
 .league-objects .objects-tabs nav a[aria-current] {
-  background: #26374d;
+  border-bottom-color: var(--accent);
   color: var(--accent-strong);
-  box-shadow: inset 0 -1px #d6b56855;
 }
 
 /* Leyenda de tipos y enlace de apoyo. */
@@ -471,57 +457,47 @@
   opacity: 0.45;
 }
 
-/* Estados vacío y degradado. */
-.league-objects .objects-empty > div {
-  padding: 32px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #101d30;
-}
-.league-objects .objects-empty h2 {
-  font-family: var(--font-home-inter), sans-serif;
-  font-size: 17px;
-  font-weight: 600;
-}
-.league-objects .objects-empty > div > div {
-  font-size: 13px;
-  line-height: 1.7;
-}
-.league-objects .objects-empty .objects-actions {
+/* Acciones del estado vacío: enlaces de texto en una fila, sin botón. */
+.league-objects .objects-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 20px;
 }
-.league-objects .objects-empty nav a {
-  color: var(--accent-strong);
-}
-.league-objects .objects-empty nav a:last-child {
-  color: var(--muted);
-}
 
 /* Esqueleto de carga: la forma real, para que el feed no salte. */
 .league-objects .objects-skeleton {
+  animation: home-pulse 1.6s ease-in-out infinite;
+}
+.league-objects .objects-skeleton-intro {
+  display: grid;
+  gap: 10px;
+  max-width: 480px;
+  margin-bottom: 24px;
+}
+.league-objects .objects-skeleton-intro > span {
+  border-radius: 4px;
+  background: #14243a;
+}
+.league-objects .objects-skeleton-intro .objects-skeleton-title {
+  width: 196px;
+  height: 34px;
+}
+.league-objects .objects-skeleton-intro .objects-skeleton-lead {
+  height: 12px;
+  border-radius: 3px;
+  background: #12213a;
+}
+.league-objects .objects-skeleton-layout {
   display: grid;
   grid-template-columns: var(--objects-context-width) minmax(0, 1fr);
   align-items: start;
   gap: var(--objects-layout-gap);
-  animation: home-pulse 1.6s ease-in-out infinite;
 }
 .league-objects .objects-skeleton-context {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 8px;
-}
-.league-objects .objects-skeleton-context > span {
-  height: 10px;
-  border-radius: 3px;
-  background: #14243a;
-}
-.league-objects .objects-skeleton-context .objects-skeleton-title {
-  width: 132px;
-  height: 30px;
-  margin-bottom: 4px;
 }
 .league-objects .objects-skeleton-context .objects-skeleton-tabs {
   height: 44px;
@@ -579,18 +555,8 @@
     --objects-layout-gap: 20px;
   }
   .league-objects .objects-layout,
-  .league-objects .objects-skeleton {
+  .league-objects .objects-skeleton-layout {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .league-objects .objects-context h1 {
-    font-size: 28px;
-    margin-bottom: 7px;
-  }
-  .league-objects .objects-context > p {
-    max-width: 520px;
-  }
-  .league-objects .objects-help {
-    max-width: 520px;
   }
   .league-objects .objects-tabs {
     margin-top: 16px;
@@ -612,14 +578,11 @@
   .league-objects .objects-skeleton-context .objects-skeleton-legend {
     height: 96px;
   }
+  .league-objects .objects-skeleton-title {
+    height: 26px;
+  }
 }
 @media (max-width: 640px) {
-  .league-objects .objects-context h1 {
-    font-size: 25px;
-  }
-  .league-objects .objects-context > p {
-    font-size: 12px;
-  }
   .league-objects .objects-help-dialog {
     width: 100%;
     max-width: none;
@@ -670,9 +633,6 @@
   }
   .league-objects .objects-list li > p:last-child {
     padding-left: 24px;
-  }
-  .league-objects .objects-empty > div {
-    padding: 22px 18px;
   }
   .league-objects .objects-footer {
     flex-direction: column;

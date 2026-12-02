@@ -1,8 +1,12 @@
 /**
- * Dato de una ficha: la cifra en la tipografía de display y su rótulo debajo.
+ * Dato de una ficha: la cifra tabular y su rótulo debajo.
  *
  * Lo montan la cabecera del participante y el resumen de objetivos de su ficha
  * —dos bloques de la misma pantalla—, así que vive una sola vez.
+ *
+ * La cifra va en Inter, como el resto de números de la casa, y sin placa: la
+ * separación y el filete del bloque la declaran, no una caja. El oro se reserva
+ * a la cifra que titula el bloque.
  *
  * El marcado va en el orden que pide una lista de descripción (`dt` y después
  * `dd`) y la cifra sube con `flex-col-reverse`: el vuelco es visual, no del
@@ -21,9 +25,9 @@ export function StatFigure({
 }) {
   return (
     <div className="flex min-w-0 flex-col-reverse">
-      <dt className="text-xs text-muted">{label}</dt>
+      <dt className="text-xs leading-snug text-muted">{label}</dt>
       <dd
-        className={`font-display text-lg font-semibold tabular-nums ${
+        className={`text-[22px] font-semibold leading-none tracking-[-0.01em] tabular-nums ${
           accent ? "text-accent" : "text-foreground"
         }`}
       >

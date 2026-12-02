@@ -56,56 +56,50 @@ export function ParticipantHeader({
     (player.division === null ? null : leagueFilterRank(player.division));
 
   return (
-    <header className="thread-top relative overflow-hidden rounded-lg border border-line bg-surface px-5 py-5">
-      <div className="flex flex-wrap items-start gap-x-6 gap-y-4">
-        <a
-          href={player.profileUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="group flex min-w-0 items-center gap-4 rounded-sm"
-        >
-          <PlayerAvatar
-            name={player.name}
-            avatarUrl={player.avatarUrl}
-            className="size-16 text-lg"
-          />
-          <span className="min-w-0">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="truncate font-display text-2xl font-semibold text-foreground underline-offset-4 transition-colors group-hover:text-accent group-hover:underline">
-                {player.name}
+    <header className="participant-identity">
+      <a
+        href={player.profileUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="participant-person"
+      >
+        <PlayerAvatar
+          name={player.name}
+          avatarUrl={player.avatarUrl}
+          className="size-16 text-lg"
+        />
+        <span className="participant-person-copy">
+          <span className="participant-name-row">
+            <span className="participant-name">{player.name}</span>
+            {league !== null ? (
+              <span
+                className="inline-flex shrink-0"
+                style={{ color: divisionColor(league.division) }}
+              >
+                <LeagueIcon rank={league} label={league.label} className="h-7 w-5" />
               </span>
-              {league !== null ? (
-                <span
-                  className="inline-flex shrink-0"
-                  style={{ color: divisionColor(league.division) }}
-                >
-                  <LeagueIcon rank={league} label={league.label} className="h-7 w-5" />
-                </span>
-              ) : null}
-            </span>
-            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted">
-              {league === null ? (
-                <span>Sin clasificar</span>
-              ) : (
-                <span style={{ color: divisionColor(league.division) }}>{league.label}</span>
-              )}
-              <span className="underline-offset-4 transition-colors group-hover:text-accent">
-                Perfil en AoE4World
-              </span>
-            </span>
+            ) : null}
           </span>
-          <span className="sr-only">(se abre en una pestaña nueva)</span>
-        </a>
+          <span className="participant-meta">
+            {league === null ? (
+              <span>Sin clasificar</span>
+            ) : (
+              <span style={{ color: divisionColor(league.division) }}>{league.label}</span>
+            )}
+            <span className="participant-profile-link">Perfil en AoE4World</span>
+          </span>
+        </span>
+        <span className="sr-only">(se abre en una pestaña nueva)</span>
+      </a>
 
-        <dl className="ml-auto flex flex-wrap items-start gap-x-8 gap-y-3">
-          <StatFigure
-            label="Objetivos en posesión"
-            value={`${figures.owned} de ${figures.total}`}
-          />
-          <StatFigure label="Puntos de objetivos" value={String(figures.points)} accent />
-          <StatFigure label="Al alcance" value={String(figures.contending)} />
-        </dl>
-      </div>
+      <dl className="participant-figures">
+        <StatFigure
+          label="Objetivos en posesión"
+          value={`${figures.owned} de ${figures.total}`}
+        />
+        <StatFigure label="Puntos de objetivos" value={String(figures.points)} accent />
+        <StatFigure label="Al alcance" value={String(figures.contending)} />
+      </dl>
     </header>
   );
 }

@@ -8,7 +8,12 @@ import { Columns } from "@phosphor-icons/react/dist/csr/Columns";
 import { Diamond } from "@phosphor-icons/react/dist/csr/Diamond";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 
-import type { OverlayEventoObjetivo, OverlayObjetoEvento } from "@/lib/overlay-api";
+import type {
+  OverlayEventoObjetivo,
+  OverlayObjetoActivo,
+  OverlayObjetoEvento,
+} from "@/lib/overlay-api";
+import { OBJECT_CATALOG, OBJECT_KINDS } from "@/lib/objects";
 import { countryFlagUrl } from "@/lib/flag";
 import {
   overlayEventCompleted,
@@ -48,6 +53,16 @@ const OBJETO_GLYPH: Readonly<Record<string, typeof Diamond>> = {
   moneda: Coin,
   monumento: Columns,
 };
+
+/**
+ * El nombre de catálogo de cada objeto, para el texto accesible del ranking.
+ *
+ * El id público es el del enum en minúsculas y el nombre sale del catálogo, así
+ * que una redacción nueva no obliga a tocar el overlay.
+ */
+const OBJETO_NOMBRE: Readonly<Record<string, string>> = Object.fromEntries(
+  OBJECT_KINDS.map((kind) => [kind.toLowerCase(), OBJECT_CATALOG[kind].name]),
+);
 
 /** Emblema de la casa, para cuando la edición no publica uno. */
 const HOUSE_EMBLEM = "/imagenes/marca/emblema-256.png";
@@ -186,6 +201,18 @@ export function OverlayApp({
     [classification, participants, profileId],
   );
 
+  // Los objetos activos viajan en cada fila de la clasificación, pero el ranking
+  // solo conserva lo que pinta: se indexan aquí para no tocar la vista pura.
+  const objetosById = useMemo(() => {
+    const map = new Map<string, readonly OverlayObjetoActivo[]>();
+    for (const row of classification ?? []) {
+      if (row.objetos.length > 0) {
+        map.set(row.id, row.objetos);
+      }
+    }
+    return map;
+  }, [classification]);
+
   const subtitle =
     status === "loading"
       ? "Conectando"
@@ -272,6 +299,7 @@ export function OverlayApp({
                 >
                   <CardBody
                     rows={rows}
+                    objetosById={objetosById}
                     recentEvents={recentEvents}
                     showRanking={showRanking}
                     showObjectives={showObjectives}
@@ -336,11 +364,13 @@ function ErrorBody({
 /** El cuerpo de la tarjeta: el ranking, los últimos objetivos o las dos cosas. */
 function CardBody({
   rows,
+  objetosById,
   recentEvents,
   showRanking,
   showObjectives,
 }: {
   rows: OverlayRankingRow[];
+  objetosById: ReadonlyMap<string, readonly OverlayObjetoActivo[]>;
   recentEvents: OverlayEventView[];
   showRanking: boolean;
   showObjectives: boolean;
@@ -353,7 +383,11 @@ function CardBody({
         rows.length > 0 ? (
           <ol className="divide-y divide-line/60">
             {rows.map((row) => (
-              <RankingRow key={row.id} row={row} />
+              <RankingRow
+                key={row.id}
+                row={row}
+                objetos={objetosById.get(row.id) ?? []}
+              />
             ))}
           </ol>
         ) : (
@@ -394,7 +428,13 @@ const PODIUM_TONE: Readonly<Record<number, string>> = {
   3: "text-podium-bronze",
 };
 
-function RankingRow({ row }: { row: OverlayRankingRow }) {
+function RankingRow({
+  row,
+  objetos,
+}: {
+  row: OverlayRankingRow;
+  objetos: readonly OverlayObjetoActivo[];
+}) {
   const flag = countryFlagUrl(row.pais);
   const medal = PODIUM_TONE[row.posicion];
 
@@ -440,11 +480,55 @@ function RankingRow({ row }: { row: OverlayRankingRow }) {
         {row.alias}
       </span>
 
+      <RankingObjectBadges objetos={objetos} />
+
       <span className="shrink-0 text-[13px] font-semibold tabular-nums text-foreground">
         {row.puntos.toLocaleString("es-ES")}
         <span className="ml-0.5 text-[9px] font-normal text-muted">pts</span>
       </span>
     </li>
+  );
+}
+
+/**
+ * Los objetos activos de una fila del ranking, entre el alias y los puntos.
+ *
+ * El glifo es decorativo y el sentido va en el texto accesible: el nombre del
+ * objeto, el papel y, en una desventaja, lo que impide. La desventaja se pinta en
+ * el rojo deportivo y el lanzable en el tono secundario; la frase lo dice con
+ * palabras, así que el color solo refuerza. Sin objetos no se pinta nada.
+ */
+function RankingObjectBadges({
+  objetos,
+}: {
+  objetos: readonly OverlayObjetoActivo[];
+}) {
+  if (objetos.length === 0) {
+    return null;
+  }
+
+  return (
+    <span className="flex shrink-0 items-center gap-0.5">
+      {objetos.map((item) => {
+        const Glifo = OBJETO_GLYPH[item.objeto] ?? Diamond;
+        const nombre = OBJETO_NOMBRE[item.objeto] ?? item.objeto;
+        const desventaja = item.rol === "desventaja";
+        const texto = desventaja
+          ? `${nombre}: desventaja activa.${item.desventaja ? ` ${item.desventaja}` : ""}`
+          : `${nombre}: puede lanzarse`;
+
+        return (
+          <span
+            key={item.objeto}
+            className={`flex items-center ${desventaja ? "text-loss" : "text-muted"}`}
+            title={texto}
+          >
+            <Glifo size={13} aria-hidden="true" />
+            <span className="sr-only">{texto}</span>
+          </span>
+        );
+      })}
+    </span>
   );
 }
 

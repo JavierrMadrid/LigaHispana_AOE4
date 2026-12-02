@@ -110,10 +110,11 @@ El grupo **Divisiones desaparece**: los antiguos `sensei-*` ya no existen.
 `polifacético` es la cabeza de los 25 `lider-<civ>`, `jugón` lo es de los 25 `acolito-<civ>` y
 `maestro` de los 25 `maestro-<civ>`: son los logros globales de cada familia de civilización. Se
 modelan con un campo `parent` en la definición (la cabeza tiene `parent: null`; cada hijo apunta a su
-cabeza) y la interfaz los agrupa en un bloque. En `/objetivos` el bloque es la tarjeta de la cabeza
-más un riel de subobjetivos, y la tarjeta explica el reparto del conjunto —lo que da cada
-subobjetivo y lo que suma completarlos todos con el global— a partir de sus `points` y del número de
-hijos. En los hijos con `pointsPerUnit` el `points` es el **premio máximo**, así que la tarjeta no lo
+cabeza) y la interfaz los agrupa en un bloque. En `/objetivos` el bloque es **una sola tarjeta**: la
+cabeza arriba, un filete con la línea de contexto (`Cada civilización · 25 subobjetivos`) y debajo
+sus subobjetivos sin caja propia, como fichas separadas por filete dentro del riel. La tarjeta
+explica el reparto del conjunto —lo que da cada subobjetivo y lo que suma completarlos todos con el
+global— a partir de sus `points` y del número de hijos. En los hijos con `pointsPerUnit` el `points` es el **premio máximo**, así que la tarjeta no lo
 anuncia como premio cerrado: la placa de cada subobjetivo enseña el pago por unidad (`+1 · puntos por
 victoria`) y la nota de la cabeza dice cuánto paga cada victoria y hasta cuánto, además del extra por
 completar la familia («Cada civilización: 1 punto por victoria, hasta 5 (Maestro). Completar las 25:
@@ -132,9 +133,9 @@ La cabeza de una familia de hazañas cobra, por tanto, un extra por totalidad: p
 jugador y solo con todos los hijos cumplidos, igual que el bonus de `maestro` con las 25
 civilizaciones. Su métrica es `subobjetivos` (cuántos hijos lleva completados, de 0 al número de
 hijos) y no es una competición: cada jugador que cierra la familia cobra el extra. En `/objetivos` el
-bloque es la tarjeta de la cabeza y, debajo, la rejilla de sus subobjetivos —sin riel ni filtro de
-banderas, que no hay civilización que filtrar—, con la nota de la cabeza diciendo lo que suma
-completarlos. En la ficha de un participante, la cabeza y sus hijos se leen como objetivos
+bloque es la misma tarjeta única: la cabeza, un filete con `Subobjetivos · N` y, debajo, sus hijos en
+filas cerradas por filete —sin riel ni filtro de banderas, que no hay civilización que filtrar—, con
+la nota de la cabeza diciendo lo que suma completarlos. En la ficha de un participante, la cabeza y sus hijos se leen como objetivos
 individuales, en las secciones de siempre: tampoco allí hay carrusel.
 
 La tarjeta de la cabeza de una familia de **civilización** añade además el detalle por civilización:
@@ -148,8 +149,9 @@ el jugador no haya ganado ninguna, el precio de la próxima victoria (1 · punto
 máximo nunca se lee como si estuviera en su haber.
 
 Los 25 `masterizando-<civ>` no forman familia —no tienen cabeza que los agrupe—, pero en `/objetivos`
-se leen igual: bajo el titular «Masterizando», un riel con el mismo filtro de banderas y la misma
-navegación, con cada tarjeta abriendo la clasificación de esa civilización.
+se leen igual: la misma superficie con el titular «Masterizando» y su frase como encabezado, la línea
+`Cada civilización · 25 competiciones` y un riel con el mismo filtro de banderas y la misma
+navegación, con cada ficha abriendo la clasificación de esa civilización.
 
 ## Desactivar un objetivo
 

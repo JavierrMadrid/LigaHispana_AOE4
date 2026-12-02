@@ -5,6 +5,7 @@ import { ObjectKind, ObjectiveProgressKind, PlayerStatus } from "@/generated/pri
 import { CIVILIZATION_DIRECTORY, civilizationFile, objectiveCivilization } from "@/lib/civs";
 import { db } from "@/lib/db";
 import { divisionFromRankLevel, subdivisionNumber } from "@/lib/divisions";
+import { readObjectBadges, type ObjectBadge, type ObjectBadgeRole } from "@/lib/object-badges";
 import { objectiveMaxProgress } from "@/lib/objective-progress";
 import {
   IMPARABLE_ID,
@@ -243,6 +244,55 @@ export type OverlayObjetoEvento = {
 export type OverlayObjetoEventoTipo = "recibido" | "lanzado" | "devuelto";
 
 /**
+ * Un objeto **activo** de una fila de la clasificación, en la forma pública.
+ *
+ * Es la traducción del tipo interno `ObjectBadge` (que se queda como está, porque
+ * lo comparte `StandingRow` en la web) a los nombres y a la forma del resto de esta
+ * API: `objeto` con el id en minúsculas de `/objetos`, `rol` en español y la
+ * desventaja con su **texto**, igual que `GET /api/v0/objetos`. El id del catálogo
+ * no sale: es lo que se guarda, no lo que se publica.
+ */
+export type OverlayObjetoActivo = {
+  /** Id del objeto: `reliquia`, `moneda` o `monumento`, como en `/objetos`. */
+  objeto: OverlayObjetoId;
+  /** `lanzable` si todavía puede tirarlo; `desventaja` si lo porta pendiente. */
+  rol: "lanzable" | "desventaja";
+  /**
+   * Texto de la desventaja del catálogo, como en `/objetos`.
+   *
+   * `""` si el id guardado ya no está en el catálogo y también si el premio todavía
+   * no tiene ninguna asignada: `null` y una redacción retirada se publican igual,
+   * porque en los dos casos no hay texto que enseñar.
+   */
+  desventaja: string;
+};
+
+/** Los dos papeles, del tipo interno al nombre del contrato. */
+const OVERLAY_OBJETO_ROL: Record<ObjectBadgeRole, OverlayObjetoActivo["rol"]> = {
+  throwable: "lanzable",
+  disadvantage: "desventaja",
+};
+
+/**
+ * Los objetos activos de una fila → la forma pública de `objetos`.
+ *
+ * Puro y aparte de `overlayStanding` para poder probarlo sin base de datos. El
+ * orden lo trae ya el mapeo interno (el del catálogo), así que aquí no se reordena
+ * ni se deduplica nada. El texto sale de `objectPenaltyText()`, la misma resolución
+ * que usa el feed de eventos: una redacción nueva no reescribe el histórico y un id
+ * que el catálogo ya no tiene no se inventa.
+ */
+export function overlayObjetosActivos(
+  objects: readonly ObjectBadge[],
+): OverlayObjetoActivo[] {
+  return objects.map((badge) => ({
+    objeto: OVERLAY_OBJETO_ID[badge.kind],
+    rol: OVERLAY_OBJETO_ROL[badge.role],
+    desventaja: objectPenaltyText(badge.kind, badge.penaltyId),
+  }));
+}
+
+/**
  * Una fila de la clasificación del overlay.
  *
  * `eventos_objetivos` solo viaja en el participante solicitado: los vecinos son
@@ -263,6 +313,15 @@ export type OverlayClasificacion = {
   racha: number | null;
   /** Último evento por objetivo; vacío en los vecinos. */
   eventos_objetivos: Record<string, OverlayEventoObjetivo>;
+  /**
+   * Objetos **activos** del jugador (issue 243): el objeto, el papel y la
+   * desventaja con su id.
+   *
+   * A diferencia de `eventos_objetivos`, viaja en **todas** las filas: el vecino
+   * también enseña su icono, porque la tarjeta pinta su posición en la tabla. Vacío
+   * si no tiene ninguno.
+   */
+  objetos: OverlayObjetoActivo[];
 };
 
 /** Una fila de `PlayerScore` con lo que publica la clasificación del overlay. */
@@ -767,8 +826,11 @@ type OverlayObjetoEventoBase = {
   otherId: string | null;
 };
 
+/** El id de objeto del contrato público, en minúsculas, como en `/objetos`. */
+export type OverlayObjetoId = "reliquia" | "moneda" | "monumento";
+
 /** El id del objeto en el contrato: el enum del schema, en minúsculas. */
-const OVERLAY_OBJETO_ID: Record<ObjectKind, string> = {
+const OVERLAY_OBJETO_ID: Record<ObjectKind, OverlayObjetoId> = {
   RELIQUIA: "reliquia",
   MONEDA: "moneda",
   MONUMENTO: "monumento",
@@ -879,13 +941,19 @@ function compareObjectEvents(a: OverlayObjetoEventoBase, b: OverlayObjetoEventoB
 }
 
 /**
- * Texto de la desventaja del catálogo, o cadena vacía si el id ya no está.
+ * Texto de la desventaja del catálogo, o cadena vacía si no hay o el id ya no está.
  *
  * La desventaja se guarda como id (`ObjectAward.penaltyId`) y se resuelve al
  * leer, como los objetivos: retocar una redacción no reescribe el histórico. Un id
- * que el catálogo ya no tiene no se inventa.
+ * que el catálogo ya no tiene no se inventa, y un premio **sin** desventaja tampoco
+ * tiene texto: `null` y un id retirado publican la misma cadena vacía, que es lo que
+ * el contrato promete en los dos casos.
  */
-function objectPenaltyText(kind: ObjectKind, penaltyId: string): string {
+function objectPenaltyText(kind: ObjectKind, penaltyId: string | null): string {
+  if (penaltyId === null) {
+    return "";
+  }
+
   return OBJECT_CATALOG[kind].penalties.find((penalty) => penalty.id === penaltyId)?.text ?? "";
 }
 
@@ -915,11 +983,18 @@ function objectOpponent(
  * de puntos (`splitStandingPoints`, la misma función que la web), las derrotas por
  * resta, el identificador como cadena y la ladder ya resuelta. La racha se copia
  * tal cual: ya viene firmada del motor y `null` es "sin partidas", no un cero.
+ *
+ * `objects` llega ya resuelto por `readObjectBadges()` (la consulta batched del
+ * lector) y aquí se traduce a la forma pública con `overlayObjetosActivos()`: el
+ * origen es el mismo que el de la web, así que el overlay y la clasificación no
+ * pueden discrepar de qué objeto tiene alguien. Lo que cambia es el nombre de los
+ * campos, que en esta API van en español.
  */
 export function overlayStanding(
   row: OverlayStandingSource,
   lookup: ReadonlyMap<string, StandingObjective>,
   eventos: Record<string, OverlayEventoObjetivo>,
+  objects: readonly ObjectBadge[] = [],
 ): OverlayClasificacion {
   const points = splitStandingPoints(row.total, row.breakdown, lookup);
 
@@ -933,6 +1008,7 @@ export function overlayStanding(
     derrotas: row.matches - row.wins,
     racha: row.streak,
     eventos_objetivos: eventos,
+    objetos: overlayObjetosActivos(objects),
   };
 }
 
@@ -1106,6 +1182,11 @@ async function previousRuleSetVersion(): Promise<number | null> {
  * Los eventos se recortan al catálogo activo antes de mapear, y el ruleset se lee
  * una sola vez para todo: el mismo documento da los puntos del reparto, los
  * objetivos apagados y la ventana de la edición.
+ *
+ * Después de tener las filas se resuelven sus **objetos activos** (issue 243) con
+ * `readObjectBadges()`: una sola consulta para la pedida y sus cuatro vecinos,
+ * porque los `Player.id` de los vecinos no se conocen hasta leerlos. Las cinco
+ * filas publican sus `objetos`, no solo la solicitada.
  */
 export async function loadOverlayClassification(
   profileId: number,
@@ -1181,10 +1262,14 @@ export async function loadOverlayClassification(
   const lookup = objectiveLookup(ruleset);
   const activeIds = activeObjectiveIds(ruleset);
 
+  // Los objetos activos van en una sola consulta para las cinco filas posibles: la
+  // pedida y sus cuatro vecinos. Va después porque necesita sus `Player.id`.
+  const objects = await readObjectBadges([row, ...above, ...below].map((fila) => fila.player.id));
+
   const eventos = overlayEventosObjetivos(events, activeIds);
-  const requested = overlayStanding(row, lookup, eventos);
-  const arriba = above.map((fila) => overlayStanding(fila, lookup, {}));
-  const abajo = below.map((fila) => overlayStanding(fila, lookup, {}));
+  const requested = overlayStanding(row, lookup, eventos, objects.get(row.player.id));
+  const arriba = above.map((fila) => overlayStanding(fila, lookup, {}, objects.get(fila.player.id)));
+  const abajo = below.map((fila) => overlayStanding(fila, lookup, {}, objects.get(fila.player.id)));
 
   return overlayNeighborhood(requested, arriba, abajo);
 }

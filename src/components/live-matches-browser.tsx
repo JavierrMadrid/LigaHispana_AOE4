@@ -4,10 +4,10 @@ import { useMemo, useState } from "react";
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { X } from "@phosphor-icons/react/dist/csr/X";
-import { Broadcast } from "@phosphor-icons/react/dist/csr/Broadcast";
 import { Funnel } from "@phosphor-icons/react/dist/csr/Funnel";
 import type { DivisionId, LiveMatch } from "@/lib/public";
 import { paginateRows } from "@/lib/pagination";
+import { EmptyState } from "@/components/empty-state";
 import { LiveMatchCard } from "@/components/live-match-card";
 import { LiveMatchesFilters } from "@/components/live-matches-filters";
 import { participantIsLive } from "@/components/live-channels";
@@ -194,22 +194,28 @@ export function LiveMatchesBrowser({
         </div>
       </div>
       {filtered.length === 0 ? (
-        <div className="matches-empty matches-filtered-empty">
-          <Broadcast size={30} aria-hidden="true" />
-          <h3>
-            {onlyLive
+        <EmptyState
+          variant="flat"
+          title={
+            onlyLive
               ? "Ninguna partida tiene a alguien en directo"
-              : "Ninguna partida coincide con los filtros"}
-          </h3>
-          <p>
-            {onlyLive
+              : "Ninguna partida coincide con los filtros"
+          }
+          body={
+            onlyLive
               ? "Solo se muestran emisiones comprobadas. Quita el filtro para volver a ver todas las partidas en juego."
-              : "Prueba otro jugador o mapa, o quita alguno de los filtros."}
-          </p>
-          <button type="button" onClick={clearFilters} className="home-primary">
-            Quitar filtros
-          </button>
-        </div>
+              : "Prueba otro jugador o mapa, o quita alguno de los filtros."
+          }
+          action={
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-accent underline underline-offset-4 hover:text-accent-strong"
+            >
+              Quitar filtros
+            </button>
+          }
+        />
       ) : (
         <ul className="matches-grid">
           {pagination.rows.map((match) => (

@@ -65,7 +65,7 @@ export function RegistrationDeadlineForm({
 
   if (reason === null) {
     return (
-      <SectionCard title="Plazo de inscripción">
+      <SectionCard level={2} title="Plazo de inscripción">
         <Callout tone="warning" title="No se ha podido leer el plazo">
           La base de datos no ha respondido y sin la fecha guardada no se ofrece el
           campo: guardarlo vacío borraría un cierre vigente.
@@ -79,6 +79,7 @@ export function RegistrationDeadlineForm({
   return (
     <form action={formAction}>
       <SectionCard
+        level={2}
         title="Plazo de inscripción"
         actions={<StatusPill active={open}>{open ? "Abiertas" : "Cerradas"}</StatusPill>}
         footer={
@@ -86,7 +87,7 @@ export function RegistrationDeadlineForm({
             <button
               type="submit"
               disabled={pending}
-              className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+              className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
             >
               {pending ? "Guardando…" : "Guardar la fecha"}
             </button>

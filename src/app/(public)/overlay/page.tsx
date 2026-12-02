@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import { OverlayConfigurator } from "@/components/overlay/overlay-configurator";
-import { PageHead } from "@/components/page-head";
 import { ObjectKind } from "@/generated/prisma/enums";
 import { OBJECT_CATALOG } from "@/lib/objects";
 import type { OverlayObjetoEvento, OverlayObjetoEventoTipo } from "@/lib/overlay-api";
@@ -88,40 +88,40 @@ export default async function OverlayConfiguratorPage() {
   const objetosDemo = overlayObjetoDemos(participants);
 
   return (
-    <div className="flex flex-col gap-8">
-      <PageHead title="Overlay" />
+    <>
+      <header className="league-page-intro">
+        <h1>Overlay</h1>
+        <p>
+          Elige un participante y ajusta la tarjeta: posición, tamaño, secciones
+          y animaciones. La URL que copias lleva esa configuración.
+        </p>
+      </header>
 
       {standings === null ? (
         <EmptyState
+          variant="flat"
+          icon={<WarningCircle size={18} aria-hidden="true" />}
           title="No se han podido cargar los participantes"
           body="El configurador del overlay lee la clasificación publicada, y ahora mismo la base de datos no ha respondido. Vuelve a cargar la página en unos minutos."
         />
       ) : participants.length === 0 ? (
         <EmptyState
+          variant="flat"
           title="Todavía no hay participantes"
           body="El overlay se genera por participante. Cuando haya jugadores aprobados en la clasificación, aparecerán aquí para elegir su URL."
           action={
-            <Link
-              href="/participar"
-              className="inline-flex min-h-10 items-center rounded-md border border-accent/60 bg-accent/10 px-4 text-sm font-semibold text-accent transition-colors hover:bg-accent/20"
-            >
+            <Link href="/participar" className="text-accent hover:text-accent-strong">
               Inscríbete
             </Link>
           }
         />
       ) : (
-        <>
-          <p className="max-w-2xl text-sm leading-relaxed text-muted">
-            Elige un participante y ajusta la tarjeta: posición, tamaño, secciones
-            y animaciones. La URL que copias lleva esa configuración.
-          </p>
-          <OverlayConfigurator
-            participants={participants}
-            siteOrigin={siteOrigin}
-            objetosDemo={objetosDemo}
-          />
-        </>
+        <OverlayConfigurator
+          participants={participants}
+          siteOrigin={siteOrigin}
+          objetosDemo={objetosDemo}
+        />
       )}
-    </div>
+    </>
   );
 }
