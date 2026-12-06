@@ -1579,6 +1579,9 @@ con `Match`, mide la semántica de `updated_at`, comprueba el envelope masivo de
 rastro del sincronizador. **Solo lee**; `--recalc` es la excepción: ejecuta `recomputeScores()`
 (idempotente) y avisa antes de escribir.
 
+La suite completa —estático, unitarias, API, datos, E2E, carga, seguridad y ensayo general—
+se organiza y se sigue en [`PRUEBAS.md`](./PRUEBAS.md).
+
 ## Cuando la base de datos no responde
 
 Un corte puntual no puede ser un 500: la web tiene que seguir contestando. Las lecturas del DAL

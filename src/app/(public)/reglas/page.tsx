@@ -6,6 +6,7 @@ import {
   SectionIndexAside,
   type DocSection,
 } from "@/components/section-index";
+import { CreditsBlock } from "@/components/credits-block";
 import { formatEventWindow } from "@/lib/format";
 import {
   getEditionConfig,
@@ -21,6 +22,7 @@ export const metadata: Metadata = {
 
 const SECTIONS: readonly DocSection[] = [
   { id: "formato", label: "Formato" },
+  { id: "premio", label: "Premio" },
   { id: "participacion", label: "Participación" },
   { id: "eventos", label: "Eventos" },
   { id: "objetos", label: "Objetos" },
@@ -64,17 +66,6 @@ export default async function RulesPage() {
     <div className="league-doc">
       <header className="league-page-intro">
         <h1>Reglas</h1>
-        <p>
-          Las normas del torneo. Cuánto vale cada victoria, qué cuenta como partida
-          clasificatoria y cómo funcionan los objetivos está en{" "}
-          <Link
-            href="/puntuacion"
-            className="text-accent underline underline-offset-4 hover:text-accent-strong"
-          >
-            Puntuación
-          </Link>
-          .
-        </p>
       </header>
 
       <div className="league-doc-body">
@@ -126,6 +117,34 @@ export default async function RulesPage() {
                 El escalón es la división (bronce, plata, oro, platino, diamante
                 o conquistador), sin subrango.
               </p>
+            </div>
+          </section>
+
+          <section id="premio" className="league-doc-section">
+            <SectionHeading title="Premio" />
+            <div className="mt-4 flex flex-col gap-3">
+              {prize !== null ? (
+                <p>
+                  El premio base de esta edición es de{" "}
+                  <strong className="rules-prize-amount">
+                    {prize.amount} €
+                  </strong>
+                  {prize.note !== null ? `, ${prize.note}` : ""}.
+                </p>
+              ) : edition !== null ? (
+                <p>Esta edición no anuncia premio base.</p>
+              ) : (
+                <p>
+                  No se ha podido leer el premio de esta edición. Vuelve a
+                  intentarlo en unos minutos.
+                </p>
+              )}
+              {donationsPublished ? (
+                <p>
+                  Las donaciones de la campaña de la comunidad se suman al
+                  premio.
+                </p>
+              ) : null}
             </div>
           </section>
 
@@ -413,21 +432,10 @@ export default async function RulesPage() {
                 una partida: deja de contar sin borrarla.
               </li>
               <li>Cada acción de la organización queda registrada.</li>
-              {/* El premio y las donaciones son datos de la edición: solo se
-                  pintan cuando la configuración los publica. */}
-              {prize !== null ? (
-                <li>
-                  El premio base de esta edición es de{" "}
-                  <strong className="font-semibold text-foreground">
-                    {prize.amount} €
-                  </strong>
-                  {prize.note !== null ? `, ${prize.note}` : ""}.
-                </li>
-              ) : null}
-              {donationsPublished ? (
-                <li>Las donaciones de la campaña de la comunidad se suman al premio.</li>
-              ) : null}
             </ul>
+            <div className="mt-8 border-t border-line pt-6">
+              <CreditsBlock />
+            </div>
           </section>
         </article>
       </div>

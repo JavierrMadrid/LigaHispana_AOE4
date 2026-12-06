@@ -91,10 +91,6 @@ export default async function OverlayConfiguratorPage() {
     <>
       <header className="league-page-intro">
         <h1>Overlay</h1>
-        <p>
-          Elige un participante y ajusta la tarjeta: posición, tamaño, secciones
-          y animaciones. La URL que copias lleva esa configuración.
-        </p>
       </header>
 
       {standings === null ? (

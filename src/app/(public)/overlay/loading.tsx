@@ -17,8 +17,6 @@ export default function Loading() {
       <div aria-hidden="true">
         <div className="mb-7 grid max-w-[520px] gap-3">
           <span className="h-9 w-40 rounded bg-surface-raised" />
-          <span className="h-3.5 w-full rounded bg-surface-raised" />
-          <span className="h-3.5 w-3/4 rounded bg-surface-raised" />
         </div>
 
         <div className="grid items-start gap-6 min-[1100px]:grid-cols-[272px_minmax(0,1fr)] min-[1100px]:gap-7">

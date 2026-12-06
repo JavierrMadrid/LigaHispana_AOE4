@@ -232,47 +232,6 @@
   font-size: 12px;
 }
 
-/* Selector local «Puntos / Objetos»: dos opciones sobre un filete inferior, sin
-   caja contenedora. La activa se marca con el filete de oro. */
-.league-objects .objects-tabs {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
-.league-objects .objects-tabs-label {
-  display: block;
-  margin-bottom: 2px;
-  color: #c4cfdf;
-  font-size: 12px;
-  font-weight: 600;
-}
-.league-objects .objects-tabs nav ul {
-  display: flex;
-  gap: 20px;
-  border-bottom: 1px solid var(--line);
-}
-.league-objects .objects-tabs nav li {
-  min-width: 0;
-}
-.league-objects .objects-tabs nav a {
-  display: flex;
-  align-items: center;
-  min-height: 40px;
-  margin-bottom: -1px;
-  padding: 0 0 2px;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-.league-objects .objects-tabs nav a:hover {
-  color: var(--foreground);
-}
-.league-objects .objects-tabs nav a[aria-current] {
-  border-bottom-color: var(--accent);
-  color: var(--accent-strong);
-}
-
 /* Leyenda de tipos y enlace de apoyo. */
 .league-objects .objects-legend {
   margin-top: 20px;
@@ -482,11 +441,6 @@
   width: 196px;
   height: 34px;
 }
-.league-objects .objects-skeleton-intro .objects-skeleton-lead {
-  height: 12px;
-  border-radius: 3px;
-  background: #12213a;
-}
 .league-objects .objects-skeleton-layout {
   display: grid;
   grid-template-columns: var(--objects-context-width) minmax(0, 1fr);
@@ -498,10 +452,6 @@
   min-width: 0;
   flex-direction: column;
   gap: 8px;
-}
-.league-objects .objects-skeleton-context .objects-skeleton-tabs {
-  height: 44px;
-  margin-top: 14px;
 }
 .league-objects .objects-skeleton-context .objects-skeleton-help {
   height: 44px;
@@ -558,13 +508,6 @@
   .league-objects .objects-skeleton-layout {
     grid-template-columns: minmax(0, 1fr);
   }
-  .league-objects .objects-tabs {
-    margin-top: 16px;
-    padding-top: 14px;
-  }
-  .league-objects .objects-tabs nav ul {
-    max-width: 320px;
-  }
   .league-objects .objects-legend dl {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px 24px;
@@ -602,9 +545,6 @@
   }
   .league-objects .objects-help-footer {
     padding: 10px 20px;
-  }
-  .league-objects .objects-tabs nav ul {
-    max-width: none;
   }
   .league-objects .objects-legend dl {
     grid-template-columns: minmax(0, 1fr);

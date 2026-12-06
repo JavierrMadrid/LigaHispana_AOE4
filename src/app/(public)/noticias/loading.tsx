@@ -14,8 +14,6 @@ export default function Loading() {
 
       <div aria-hidden="true" className="news-skeleton-head league-page-intro">
         <span className="news-skeleton-title" />
-        <span className="news-skeleton-line" />
-        <span className="news-skeleton-line news-skeleton-line-short" />
       </div>
 
       <div className="league-doc-body">

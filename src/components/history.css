@@ -262,14 +262,6 @@
   width: 232px;
   height: 36px;
 }
-.league-history .history-skeleton-intro .history-skeleton-lead {
-  height: 12px;
-  border-radius: 3px;
-  background: #12213a;
-}
-.league-history .history-skeleton-intro .history-skeleton-lead:nth-child(3) {
-  width: 82%;
-}
 .league-history .history-skeleton-layout {
   display: grid;
   grid-template-columns: var(--history-context-width) minmax(0, 1fr);

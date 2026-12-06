@@ -5,13 +5,11 @@ export default function Loading() {
 
       <div aria-hidden="true" className="objects-skeleton-intro">
         <span className="objects-skeleton-title" />
-        <span className="objects-skeleton-lead" />
       </div>
 
       <div aria-hidden="true" className="objects-skeleton-layout">
         <div className="objects-skeleton-context">
           <span className="objects-skeleton-help" />
-          <span className="objects-skeleton-tabs" />
           <span className="objects-skeleton-legend" />
         </div>
 

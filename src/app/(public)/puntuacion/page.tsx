@@ -82,10 +82,6 @@ export default async function ScoringPage() {
     <div className="league-doc">
       <header className="scoring-intro league-page-intro">
         <h1>Puntuación</h1>
-        <p>
-          Cómo se reparten los puntos del torneo. Las normas están en{" "}
-          <Link href="/reglas">Reglas</Link>.
-        </p>
       </header>
 
       <div className="league-doc-body">

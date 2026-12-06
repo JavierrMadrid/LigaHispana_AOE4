@@ -242,8 +242,9 @@ export default async function PublicLayout({
       sponsorBanner={<SponsorBanner />}
       sponsorCredit={
         <div className="home-sponsor-credit">
-          <SponsorLogo size={72} />
-          <span>Con el apoyo de {SPONSOR_NAME}</span>
+          <span className="home-sponsor-label">Patrocinadores:</span>
+          <SponsorLogo size={96} />
+          <span className="home-sponsor-name">{SPONSOR_NAME}</span>
         </div>
       }
       banner={
