@@ -12,6 +12,7 @@ import { Newspaper } from "@phosphor-icons/react/dist/csr/Newspaper";
 import { Sword } from "@phosphor-icons/react/dist/csr/Sword";
 import { Target } from "@phosphor-icons/react/dist/csr/Target";
 import { Trophy } from "@phosphor-icons/react/dist/csr/Trophy";
+import { CreditsBlock } from "@/components/credits-block";
 import { PUBLIC_NAVIGATION } from "@/lib/public-navigation";
 import { HomeObjectiveHelpProvider } from "@/components/home-objective-help";
 import "./home.css";
@@ -143,7 +144,6 @@ export function HomeShell({
   sponsorCredit: ReactNode;
 }) {
   const pathname = usePathname();
-  const isScoring = pathname === "/puntuacion";
   const shellClass = homeShellClass(pathname);
 
   if (shellClass === undefined) return legacy;
@@ -159,12 +159,7 @@ export function HomeShell({
       {banner}
       <header className="home-header">
         <div className="home-header-inner">
-          <Link
-            target="_blank"
-            rel="noopener noreferrer"
-            href="/"
-            className="home-brand"
-          >
+          <Link href="/" className="home-brand">
             <Image
               src={editionEmblem ?? "/imagenes/marca/emblema-256.png"}
               width={48}
@@ -225,42 +220,34 @@ export function HomeShell({
       <footer className="home-footer">
         <div className="home-footer-inner">
           <div className="home-footer-about">
-            <Link
-              target="_blank"
-              rel="noopener noreferrer"
-              href="/"
-              className="home-footer-brand"
-            >
+            {/* La marca del pie es una etiqueta, no un destino: el nombre de la
+                edición ya está en la cabecera y aquí solo identifica el pie. */}
+            <p className="home-footer-brand">
               {editionName ?? "Liga Hispana AoE IV"}
-            </Link>
-            <div className="home-footer-summary">
-              <p>Una competición de la comunidad hispanohablante.</p>
-              <p>Competición no oficial. Perfiles y resultados de AoE4World.</p>
+            </p>
+            <div className="home-footer-credits">
+              <CreditsBlock />
             </div>
           </div>
+          <div className="home-footer-sponsor">{sponsorCredit}</div>
           <nav aria-label="Enlaces del pie" className="home-footer-links">
-            <Link target="_blank" rel="noopener noreferrer" href="/reglas">
-              Reglas del torneo
+            <Link target="_blank" rel="noopener noreferrer" href="/participar">
+              Inscríbete
             </Link>
-            <Link target="_blank" rel="noopener noreferrer" href="/puntuacion">
-              Cómo se puntúa
+            <Link target="_blank" rel="noopener noreferrer" href="/noticias">
+              Noticias
             </Link>
-            {isScoring ? (
-              <>
-                <Link target="_blank" rel="noopener noreferrer" href="/noticias">
-                  Noticias
-                </Link>
-                <Link target="_blank" rel="noopener noreferrer" href="/overlay">
-                  Overlay para streamers
-                </Link>
-              </>
-            ) : null}
+            <Link target="_blank" rel="noopener noreferrer" href="/overlay">
+              Overlay para streamers
+            </Link>
             <Link target="_blank" rel="noopener noreferrer" href="/login">
               Acceso de la organización
               <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </nav>
-          <div className="home-footer-sponsor">{sponsorCredit}</div>
+          <div className="home-footer-legal">
+            <p>Competición no oficial. Perfiles y resultados de AoE4World.</p>
+          </div>
         </div>
       </footer>
       {modal}
