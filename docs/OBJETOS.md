@@ -374,8 +374,8 @@ espacio con el texto. La lectura vive en
 - **Navegación**: `/objetos` es la sexta entrada de la navegación principal («Objetos»), por
   delante de «Noticias»; en la barra de móvil la clasificación se abrevia a «Puestos» y, por
   debajo de 380 px, los siete destinos se reparten en dos filas —cuatro y tres— en lugar de
-  recortarse. `/historial` y `/objetos` comparten además un selector local «Puntos / Objetos», que
-  en las dos se pinta como dos opciones sobre un filete inferior, sin caja contenedora. La ruta vieja `/historial-objetos` redirige de
+  recortarse. `/historial` conserva además un selector local «Puntos / Objetos», que se pinta
+  como dos opciones sobre un filete inferior, sin caja contenedora. La ruta vieja `/historial-objetos` redirige de
   forma permanente a `/objetos` conservando la búsqueda (`jugador`, `from`, `to`, `pageSize` y
   `page`).
 
