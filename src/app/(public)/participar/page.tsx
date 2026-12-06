@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { DEFAULT_COUNTRIES, readCountries } from "@/lib/countries";
 import { readDiscordStep } from "@/lib/discord/session";
 import {
@@ -60,26 +59,7 @@ export default async function ParticipatePage({ searchParams }: PageProps<"/part
         <p className="text-[15px] leading-relaxed text-muted">
           Inscríbete con tu cuenta de AoE4World. Cada solicitud la revisa la
           organización antes de aprobarse, así que no aparecerás en la clasificación
-          hasta entonces. No hay equipos: cada persona compite por su cuenta.
-        </p>
-
-        <p className="text-sm leading-relaxed text-muted">
-          Las{" "}
-          <Link
-            href="/reglas"
-            className="text-accent underline underline-offset-4 hover:text-accent-strong"
-          >
-            reglas
-          </Link>{" "}
-          explican cómo participar y las normas del torneo. En{" "}
-          <Link
-            href="/puntuacion"
-            className="text-accent underline underline-offset-4 hover:text-accent-strong"
-          >
-            Puntuación
-          </Link>{" "}
-          se detalla qué cuenta como partida clasificatoria y cómo se reparten los
-          puntos.
+          hasta entonces.
         </p>
       </header>
       <div className="participate-main">
