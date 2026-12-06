@@ -627,10 +627,11 @@ materializa en `Match.excludedByAwardId` (`applyObjectBlocks()`) y `fulfillObjec
 desbloquea las de `startedAt >= exitedAt`. Una partida que llega a la base después
 de cerrar la ventana ya no se marca: es la limitación conocida del POC.
 
-**Pendiente de aplicar.** Estas dos tablas y `Match.excludedByAwardId` no están
-todavía en ninguna base. Al aplicarlas hay que añadir las tablas a la lista explícita
-de [`scripts/db-security.ts`](../scripts/db-security.ts), porque una tabla nueva nace
-con los permisos por defecto de Supabase (ver [RLS y privilegios](#rls-y-privilegios)).
+**Aplicadas.** Estas dos tablas y `Match.excludedByAwardId` ya están en el esquema y en
+la base de desarrollo (a fecha de la comprobación, 2 premios y 4 lanzamientos), y
+cualquier base que se actualice con `db:push` las recibe. Están en la lista explícita de
+[`scripts/db-security.ts`](../scripts/db-security.ts), porque una tabla nueva nace con
+los permisos por defecto de Supabase (ver [RLS y privilegios](#rls-y-privilegios)).
 
 ## `ObjectThrow`
 
@@ -731,7 +732,7 @@ marca de revertida y la condición de equipo de las partidas por equipos) y lo r
 
 ## RLS y privilegios
 
-Postura **cerrada**, aplicada a las catorce tablas de `public`:
+Postura **cerrada**, aplicada a las diecisiete tablas de `public`:
 
 | Paso | Qué |
 |---|---|
@@ -740,7 +741,7 @@ Postura **cerrada**, aplicada a las catorce tablas de `public`:
 | 3 | **Ningún `grant`** a `anon` ni a `authenticated`. |
 | 4 | Comprobar con `npm run db:security -- --check`. |
 
-Estado real: RLS activa y 0 políticas en las catorce tablas, y sin permisos para `anon` ni
+Estado real: RLS activa y 0 políticas en las diecisiete tablas, y sin permisos para `anon` ni
 `authenticated`. `service_role` conserva sus permisos y su `BYPASSRLS`: es un rol de infraestructura
 de Supabase, no un cliente del torneo. Consecuencia en la Data API: **`401 permission denied`** (el
 permiso de tabla se comprueba antes que RLS). No se "arregla" concediendo `SELECT`; si algún día
@@ -751,7 +752,7 @@ hace falta servir una tabla, sería con una vista `security_invoker = true` y un
 - Antes de activar RLS, el script comprueba que el rol de `DATABASE_URL` tenga `BYPASSRLS`; si no,
   se niega a aplicar nada (la web dejaría de ver datos en silencio).
 - La lista de tablas del script es **explícita**: al añadir una tabla hay que añadirla ahí, porque
-  una tabla nueva nace con los permisos por defecto de Supabase. Las catorce están en esa lista;
+  una tabla nueva nace con los permisos por defecto de Supabase. Las diecisiete están en esa lista;
   `ObjectiveProgressEvent` y `ObjectiveProgressState` entraron con la API del overlay y se leen solo
   por el DAL, nunca por la Data API.
 
