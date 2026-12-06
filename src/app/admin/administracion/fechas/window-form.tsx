@@ -127,6 +127,7 @@ function EditableWindowForm({
   return (
     <form action={formAction}>
       <SectionCard
+        level={2}
         title="Ventana del torneo"
         description="Cuentan las partidas que empezaron dentro de estas fechas."
         actions={
@@ -138,7 +139,7 @@ function EditableWindowForm({
               <button
                 type="submit"
                 disabled={pending || !canSave}
-                className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {pending ? "Guardando…" : "Guardar las fechas"}
               </button>
@@ -261,6 +262,7 @@ function LockedWindowForm({ windowTo: serverWindowTo, windowStartLabel }: Locked
   return (
     <form action={formAction}>
       <SectionCard
+        level={2}
         title="Ventana del torneo"
         description="Cuentan las partidas que empezaron dentro de estas fechas."
         actions={<StatusPill active>En marcha</StatusPill>}
@@ -269,7 +271,7 @@ function LockedWindowForm({ windowTo: serverWindowTo, windowStartLabel }: Locked
             <button
               type="submit"
               disabled={pending}
-              className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+              className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
             >
               {pending ? "Guardando…" : "Guardar el fin"}
             </button>

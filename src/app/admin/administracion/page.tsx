@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { AdminsPanel } from "@/app/admin/administracion/admins-panel";
-import { AdminPageHeader } from "@/components/admin/page-header";
 import { listAdmins } from "@/lib/admin-users";
 
 export const metadata: Metadata = {
@@ -19,12 +18,6 @@ export default async function AdminAdministrationPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <AdminPageHeader
-        level={2}
-        title="Administradores"
-        description="Las cuentas que pueden entrar al panel."
-      />
-
       <AdminsPanel admins={admins} />
     </div>
   );

@@ -171,14 +171,14 @@ export function ParticipantObjectivesView({
   const oneAway = contending.filter((option) => option.position === 2).length;
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="participant-objectives">
       {/*
         La entradilla del mejor objetivo abre la pestaña: es de objetivos —habla
         de cuál es el más cercano—, así que no vive en la cabecera del layout, que
-        es común a las dos vistas. Va en su propia caja para que la historia se lea
-        antes que las secciones, que es donde se comprueba.
+        es común a las dos vistas. Va sobre la tinta, sin caja, para que la historia
+        se lea antes que las secciones, que es donde se comprueba.
       */}
-      <div className="rounded-lg border border-line bg-surface px-5 py-4">
+      <div className="participant-note">
         <p className="max-w-[68ch] text-sm leading-relaxed text-muted">
           <BestBetNote bestBet={bestBet} bestGap={bestGap} />
         </p>
@@ -201,7 +201,6 @@ export function ParticipantObjectivesView({
         emptyMessage="Ahora mismo no apareces en la clasificación de ningún objetivo. En cuanto cierres una partida que cuente para uno, saldrá aquí tu puesto."
         familyChildrenById={familyChildrenById}
         onOpen={setActive}
-        highlight
       >
         {families.map((family) => (
           <FamilyCarouselSection
@@ -377,7 +376,6 @@ function ObjectiveSection({
   emptyMessage,
   familyChildrenById,
   onOpen,
-  highlight = false,
   compact = false,
   children,
 }: {
@@ -395,7 +393,6 @@ function ObjectiveSection({
    */
   familyChildrenById?: ReadonlyMap<string, ParticipantObjective[]>;
   onOpen: (objective: ParticipantObjective) => void;
-  highlight?: boolean;
   compact?: boolean;
   /** Bloques que van dentro de la sección, tras sus tarjetas (los carruseles). */
   children?: ReactNode;
@@ -405,29 +402,21 @@ function ObjectiveSection({
 
   const heading = (
     <>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-        <h2 className="font-display text-lg font-semibold text-foreground">{title}</h2>
-        <p className="text-xs tabular-nums text-muted">{totals}</p>
+      <div className="participant-section-title">
+        <h2>{title}</h2>
+        <p className="participant-section-total">{totals}</p>
       </div>
-      <p className="mt-0.5 text-xs text-muted">{note}</p>
+      <p className="participant-section-note">{note}</p>
     </>
   );
 
   return (
-    <section id={id} className="scroll-mt-24">
-      {highlight ? (
-        <div className="thread-top relative overflow-hidden rounded-lg border border-accent/30 bg-surface px-4 py-3">
-          {heading}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-1 border-b border-line pb-2">{heading}</div>
-      )}
+    <section id={id} className="participant-section">
+      <div className="participant-section-head">{heading}</div>
 
       {items.length === 0 ? (
         children === undefined ? (
-          <p className="mt-3 rounded-lg border border-dashed border-line bg-surface/40 px-5 py-6 text-sm text-muted">
-            {emptyMessage}
-          </p>
+          <p className="participant-empty">{emptyMessage}</p>
         ) : null
       ) : compact ? (
         <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
@@ -499,15 +488,15 @@ function FamilyCarouselSection({
   ).length;
 
   return (
-    <div id={id} className="scroll-mt-24">
-      <div className="flex flex-col gap-1 border-b border-line pb-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
-          <h3 className="font-display text-base font-semibold text-foreground">{title}</h3>
-          <p className="text-xs tabular-nums text-muted">
+    <div id={id} className="participant-family-head scroll-mt-24">
+      <div className="participant-section-head">
+        <div className="participant-section-title">
+          <h3>{title}</h3>
+          <p className="participant-section-total">
             {subobjectiveCount(items.length)} · {achievedCount(completed)}
           </p>
         </div>
-        <p className="mt-0.5 text-xs text-muted">
+        <p className="participant-section-note">
           Objetivos por civilización; completarlos todos suma el extra de {headLabel}.
         </p>
       </div>
@@ -857,9 +846,6 @@ function ObjectiveChip({
     <button
       type="button"
       onClick={() => onOpen(objective)}
-      aria-label={`Ver la clasificación de ${objective.label}${
-        achieved && (noCap || reached) ? (noCap ? " (sin tope)" : " (conseguido)") : ""
-      }`}
       className={`group flex w-full items-center gap-3 rounded-md border px-3 py-2.5 text-left transition-colors ${
         achieved
           ? "border-accent/35 bg-surface hover:bg-accent/5"
@@ -900,6 +886,7 @@ function ObjectiveChip({
           <span className="text-xs text-muted">{prizeLabel(objective)}</span>
         ) : null}
       </span>
+      <span className="sr-only">Ver la clasificación</span>
     </button>
   );
 }
@@ -920,24 +907,22 @@ function SummarySection({
   contendingPoints: number;
 }) {
   return (
-    <section id="resumen" className="scroll-mt-24">
-      <div className="border-b border-line pb-2">
-        <h2 className="font-display text-lg font-semibold text-foreground">
-          En resumen
-        </h2>
+    <section id="resumen" className="participant-section">
+      <div className="participant-section-head">
+        <div className="participant-section-title">
+          <h2>En resumen</h2>
+        </div>
       </div>
-      <div className="mt-3 rounded-lg border border-line bg-surface p-5">
-        <dl className="flex flex-wrap items-start gap-x-10 gap-y-4">
-          <StatFigure
-            label="Objetivos que lideras"
-            value={String(leading)}
-            accent={leading > 0}
-          />
-          <StatFigure label="En el podio de aspirantes" value={String(onPodium)} />
-          <StatFigure label="A un puesto del liderato" value={String(oneAway)} />
-          <StatFigure label="Puntos al alcance" value={String(contendingPoints)} />
-        </dl>
-      </div>
+      <dl className="participant-summary">
+        <StatFigure
+          label="Objetivos que lideras"
+          value={String(leading)}
+          accent={leading > 0}
+        />
+        <StatFigure label="En el podio de aspirantes" value={String(onPodium)} />
+        <StatFigure label="A un puesto del liderato" value={String(oneAway)} />
+        <StatFigure label="Puntos al alcance" value={String(contendingPoints)} />
+      </dl>
     </section>
   );
 }
@@ -970,7 +955,8 @@ function Fact({
 }
 
 /**
- * Los puntos del objetivo en la ficha, en una placa a la derecha de la fila.
+ * Los puntos del objetivo en la ficha, como cifra tipográfica a la derecha de la
+ * fila: sin placa, sin filete ni relleno propios.
  *
  * La cifra es **lo que el jugador lleva cobrado** por ese objetivo (o lo que
  * cobraría: el precio del catálogo si aún no lo tiene, y en un logro sin tope sin
@@ -979,7 +965,7 @@ function Fact({
  * cada unidad, o parecería que el objetivo reparte eso de golpe.
  *
  * Los objetivos que cobran por unidad (`pointsPerUnit`, los `maestro-<civ>`) siguen
- * esa regla por su valor: sin ninguna unidad cobrada (`value === 0`) la placa enseña
+ * esa regla por su valor: sin ninguna unidad cobrada (`value === 0`) la cifra enseña
  * el precio de la próxima (`1 · puntos por victoria`) y, en cuanto cobra, lo que
  * lleva —2 victorias son 2 puntos—, que ya es un total suyo.
  */
@@ -990,21 +976,9 @@ function PointsPlate({ objective }: { objective: ParticipantObjective }) {
     (objective.pointsPerUnit !== undefined && objective.value === 0);
 
   return (
-    <span
-      className={`shrink-0 rounded-md border px-2.5 py-1.5 text-right ${
-        achieved
-          ? "border-accent/40 bg-accent/5"
-          : "border-line bg-surface-raised"
-      }`}
-    >
-      <span
-        className={`block font-display text-lg font-semibold leading-none tabular-nums ${
-          achieved ? "text-accent" : "text-foreground"
-        }`}
-      >
-        {objective.points}
-      </span>
-      <span className="mt-1 block max-w-[6.5rem] text-xs font-medium uppercase leading-tight tracking-wide text-muted">
+    <span className="participant-points" data-achieved={achieved || undefined}>
+      <span className="participant-points-value">{objective.points}</span>
+      <span className="participant-points-label">
         {unitPrice ? prizeLabel(objective) : "puntos"}
       </span>
     </span>

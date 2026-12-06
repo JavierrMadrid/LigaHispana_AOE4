@@ -5,7 +5,6 @@ import {
   EventForm,
   type EventFormValues,
 } from "@/app/admin/administracion/eventos/event-form";
-import { AdminPageHeader } from "@/components/admin/page-header";
 import { Callout } from "@/components/admin/callout";
 import { SectionCard } from "@/components/admin/section";
 import { StatusPill } from "@/components/admin/status-pill";
@@ -75,12 +74,8 @@ export default async function AdminEventsPage({
   } catch {
     return (
       <div className="flex flex-col gap-6">
-        <AdminPageHeader
-          level={2}
-          title="Eventos"
-          description="Ventanas con multiplicador para las victorias clasificatorias."
-        />
         <EmptyState
+          variant="flat"
           title="No se han podido leer los eventos"
           body="La base de datos no ha respondido. El calendario y su estado de bloqueo no se pueden comprobar, así que no se ofrece el formulario. Vuelve a intentarlo en unos minutos."
         />
@@ -108,12 +103,6 @@ export default async function AdminEventsPage({
 
   return (
     <div className="flex flex-col gap-6">
-      <AdminPageHeader
-        level={2}
-        title="Eventos"
-        description="Ventanas con multiplicador para las victorias clasificatorias."
-      />
-
       {locked ? (
         <Callout tone="locked" title="Los eventos están cerrados">
           El torneo{" "}
@@ -125,6 +114,7 @@ export default async function AdminEventsPage({
 
       {events.length === 0 ? (
         <EmptyState
+          variant="flat"
           title="Todavía no hay eventos"
           body={
             locked
@@ -134,6 +124,7 @@ export default async function AdminEventsPage({
         />
       ) : (
         <SectionCard
+          level={2}
           title="Calendario"
           description="Dos eventos no pueden solaparse ni salirse de la ventana; van de más antiguo a más reciente."
         >
@@ -146,15 +137,15 @@ export default async function AdminEventsPage({
                   <li key={event.id} className="py-4 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
                       <div className="min-w-0">
-                        <h4 className="text-base font-medium text-foreground">
+                        <h3 className="text-base font-medium text-foreground">
                           {event.name}
-                        </h4>
+                        </h3>
                         <p className="mt-1 text-sm text-muted">
                           {windowText ?? "Las fechas guardadas no se pueden leer."}
                         </p>
                       </div>
 
-                      <p className="ml-auto shrink-0 font-display text-2xl font-semibold leading-none tabular-nums text-accent">
+                      <p className="ml-auto shrink-0 text-xl font-semibold leading-none tabular-nums text-accent">
                         <span className="sr-only">Multiplicador </span>x{event.multiplier}
                       </p>
                     </div>
@@ -175,7 +166,7 @@ export default async function AdminEventsPage({
                       <div className="mt-3 flex flex-wrap justify-end gap-2">
                         <Link
                           href={`/admin/administracion/eventos?editar=${encodeURIComponent(event.id)}#formulario`}
-                          className="inline-flex h-10 items-center rounded-md border border-line-strong px-3 text-xs text-foreground transition-colors hover:border-accent/60 hover:text-accent"
+                          className="inline-flex h-11 items-center rounded-sm border border-line-strong px-3 text-xs text-foreground transition-colors hover:border-accent/60 hover:text-accent"
                         >
                           Editar
                         </Link>
@@ -191,7 +182,7 @@ export default async function AdminEventsPage({
                             </>
                           }
                           triggerLabel="Eliminar"
-                          triggerClassName="h-10 rounded-md border border-loss/40 px-3 text-xs text-loss transition-colors hover:bg-loss/10"
+                          triggerClassName="h-11 rounded-sm border border-loss/40 px-3 text-xs text-loss transition-colors hover:bg-loss/10"
                           confirmLabel="Eliminar"
                           confirmPendingLabel="Eliminando…"
                           confirmClassName="bg-loss text-accent-ink hover:brightness-110"

@@ -85,7 +85,7 @@ export function ThrowForm({
           defaultValue=""
           required
           aria-describedby={hintId}
-          className="h-10 w-full rounded-md border border-line bg-background px-3 text-foreground"
+          className="h-11 w-full rounded-sm border border-line bg-background px-3 text-foreground"
         >
           <option value="" disabled>
             Elige un jugador

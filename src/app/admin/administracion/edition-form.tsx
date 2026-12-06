@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import type { AdminActionResult } from "@/app/admin/actions";
 import { FieldGrid } from "@/components/admin/field-grid";
+import { PendingButton } from "@/components/pending-button";
 import { SectionCard } from "@/components/admin/section";
 import type { EditionConfig } from "@/lib/edition";
 import { saveEditionConfig } from "./actions";
@@ -80,9 +81,9 @@ export function EditionForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-6">
-      <SectionCard title="Identidad y premio">
+      <SectionCard level={2} title="Identidad y premio">
         <div>
-          <h4 className="text-sm font-medium text-foreground">Marca</h4>
+          <h3 className="text-sm font-semibold text-foreground">Marca</h3>
           <FieldGrid className="mt-3">
             <TextField
               name="name"
@@ -117,7 +118,7 @@ export function EditionForm({
         </div>
 
         <div className="mt-5 border-t border-line pt-5">
-          <h4 className="text-sm font-medium text-foreground">Premio</h4>
+          <h3 className="text-sm font-semibold text-foreground">Premio</h3>
           <FieldGrid className="mt-3">
             <TextField
               name="prizeAmount"
@@ -143,7 +144,7 @@ export function EditionForm({
         </div>
       </SectionCard>
 
-      <SectionCard title="Reglas de participación">
+      <SectionCard level={2} title="Reglas de participación">
         <div className="flex flex-col gap-3">
           <SwitchField
             name="streamingRequired"
@@ -169,13 +170,12 @@ export function EditionForm({
       </SectionCard>
 
       <div className="flex flex-wrap items-center gap-4 border-t border-line pt-4">
-        <button
-          type="submit"
-          disabled={pending}
-          className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+        <PendingButton
+          className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+          pendingLabel="Guardando…"
         >
-          {pending ? "Guardando…" : "Guardar la edición"}
-        </button>
+          Guardar la edición
+        </PendingButton>
         <StatusLine state={state} pending={pending} />
       </div>
     </form>

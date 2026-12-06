@@ -149,6 +149,7 @@ function fila(id: string, posicion: number, volatiles: number, permanentes: numb
     derrotas: 0,
     racha: null,
     eventos_objetivos: {},
+    objetos: [],
   };
 }
 

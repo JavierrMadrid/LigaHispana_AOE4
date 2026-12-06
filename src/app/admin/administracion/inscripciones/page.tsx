@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CountriesForm } from "@/app/admin/administracion/countries-form";
 import { RegistrationSwitch } from "@/app/admin/administracion/registration-switch";
-import { AdminPageHeader } from "@/components/admin/page-header";
 import { SectionCard } from "@/components/admin/section";
 import { DEFAULT_COUNTRIES, readCountries } from "@/lib/countries";
 import { DEFAULT_REGISTRATION_OPEN } from "@/lib/registration-open";
@@ -43,13 +42,8 @@ export default async function AdminRegistrationsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <AdminPageHeader
-        level={2}
-        title="Inscripciones"
-        description="Quién puede inscribirse y si el plazo admite solicitudes nuevas."
-      />
-
       <SectionCard
+        level={2}
         title="Plazo"
         description={
           <>

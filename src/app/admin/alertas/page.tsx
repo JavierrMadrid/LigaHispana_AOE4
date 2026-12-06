@@ -14,6 +14,7 @@ import {
 import { ALERT_KIND_LABELS, ALERT_RULE_LABELS, DEFAULT_ALERTS_RULESET } from "@/lib/alerts";
 import { requireAdmin } from "@/lib/auth";
 import { aoe4WorldGameUrl, aoe4WorldProfileUrl, formatAbsoluteTime } from "@/lib/format";
+import { TableScroller } from "@/components/admin/table";
 import { AlertFilters } from "./alert-filters";
 import { AlertRulesDialog } from "./alert-rules-dialog";
 
@@ -131,7 +132,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
             <a
               href="/admin/alertas/reporte"
               download
-              className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong"
+              className="inline-flex h-11 items-center rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong"
             >
               Descargar informe
             </a>
@@ -141,6 +142,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
 
       {alerts.status === "degraded" ? (
         <EmptyState
+          variant="flat"
           title="No se han podido leer las alertas"
           body="La base de datos no ha respondido. Vuelve a intentarlo en unos minutos."
         />
@@ -154,6 +156,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
 
           {alerts.data.rows.length === 0 ? (
             <EmptyState
+              variant="flat"
               title={
                 hasFilters
                   ? "Ninguna alerta de esta edición coincide con los filtros"
@@ -167,8 +170,8 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
             />
           ) : (
             <>
-              <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-line lg:max-h-[70vh] lg:overflow-y-auto">
-                <table className="w-full text-left text-sm">
+              <TableScroller>
+                <table className="admin-table">
                   <caption className="sr-only">
                     Alertas de comportamiento de la edición activa: fecha, jugador, regla,
                     sujeto de la alerta (rival o compañero), partida que la ancla con su
@@ -176,7 +179,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
                     pantalla grande la fecha, el jugador, la regla, el sujeto y la partida
                     se leen bajo el detalle.
                   </caption>
-                  <thead className="bg-surface text-muted">
+                  <thead className="text-muted">
                     <tr>
                       <SortableHeaderLink
                         column="fecha"
@@ -184,7 +187,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
                         sort={alerts.data.sort}
                         basePath="/admin/alertas"
                         query={query}
-                        className="hidden w-44 px-4 py-3 font-medium md:table-cell"
+                        className="hidden w-44 px-3 py-2 font-medium md:table-cell"
                       />
                       <SortableHeaderLink
                         column="jugador"
@@ -192,7 +195,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
                         sort={alerts.data.sort}
                         basePath="/admin/alertas"
                         query={query}
-                        className="hidden px-4 py-3 font-medium lg:table-cell"
+                        className="hidden px-3 py-2 font-medium lg:table-cell"
                       />
                       <SortableHeaderLink
                         column="regla"
@@ -200,7 +203,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
                         sort={alerts.data.sort}
                         basePath="/admin/alertas"
                         query={query}
-                        className="hidden px-4 py-3 font-medium lg:table-cell"
+                        className="hidden px-3 py-2 font-medium lg:table-cell"
                       />
                       <SortableHeaderLink
                         column="sujeto"
@@ -208,13 +211,13 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
                         sort={alerts.data.sort}
                         basePath="/admin/alertas"
                         query={query}
-                        className="hidden px-4 py-3 font-medium lg:table-cell"
+                        className="hidden px-3 py-2 font-medium lg:table-cell"
                       />
                       {/* La partida ancla no es un criterio de orden: se identifica para
                           abrirla, así que va como columna de lectura, no de orden. */}
                       <th
                         scope="col"
-                        className="hidden px-4 py-3 font-medium lg:table-cell"
+                        className="hidden px-3 py-2 font-medium lg:table-cell"
                       >
                         Partida
                       </th>
@@ -222,7 +225,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
                           una columna: no se ordenan. */}
                       <th
                         scope="col"
-                        className="bg-surface px-4 py-3 font-medium lg:sticky lg:top-0 lg:z-10"
+                        className="bg-surface px-3 py-2 font-medium"
                       >
                         Detalle
                       </th>
@@ -233,7 +236,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
                         basePath="/admin/alertas"
                         query={query}
                         align="right"
-                        className="px-4 py-3 font-medium"
+                        className="px-3 py-2 font-medium"
                       />
                     </tr>
                   </thead>
@@ -243,7 +246,7 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableScroller>
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <PageSizeSelect />
@@ -298,7 +301,7 @@ function AlertRow({ alert }: { alert: AdminAlertRow }) {
 
   return (
     <tr>
-      <td className="hidden whitespace-nowrap px-4 py-3 align-top text-muted md:table-cell">
+      <td className="hidden whitespace-nowrap px-3 py-2 align-top text-muted md:table-cell">
         <time
           dateTime={alert.createdAt.toISOString()}
           title={formatAbsoluteTime(alert.createdAt)}
@@ -308,7 +311,7 @@ function AlertRow({ alert }: { alert: AdminAlertRow }) {
         </time>
       </td>
 
-      <td className="hidden px-4 py-3 align-top lg:table-cell">
+      <td className="hidden px-3 py-2 align-top lg:table-cell">
         <a
           href={playerUrl}
           target="_blank"
@@ -319,12 +322,12 @@ function AlertRow({ alert }: { alert: AdminAlertRow }) {
         </a>
       </td>
 
-      <td className="hidden px-4 py-3 align-top lg:table-cell">
+      <td className="hidden px-3 py-2 align-top lg:table-cell">
         <span className="block text-foreground">{alert.ruleLabel}</span>
         <KindBadge kind={alert.kind} className="mt-1" />
       </td>
 
-      <td className="hidden px-4 py-3 align-top lg:table-cell">
+      <td className="hidden px-3 py-2 align-top lg:table-cell">
         {subjectUrl === null || subjectText === null ? (
           <span className="text-muted">—</span>
         ) : (
@@ -339,7 +342,7 @@ function AlertRow({ alert }: { alert: AdminAlertRow }) {
         )}
       </td>
 
-      <td className="hidden whitespace-nowrap px-4 py-3 align-top lg:table-cell">
+      <td className="hidden whitespace-nowrap px-3 py-2 align-top lg:table-cell">
         {alert.anchorStartedAt === null && alert.anchorGameId === null ? (
           <span className="text-muted">—</span>
         ) : (
@@ -366,7 +369,7 @@ function AlertRow({ alert }: { alert: AdminAlertRow }) {
         )}
       </td>
 
-      <td className="px-4 py-3 align-top">
+      <td className="px-3 py-2 align-top">
         {/* La fecha es una columna secundaria: por debajo de `md` se lee aquí. */}
         <div className="mb-1 text-xs text-muted md:hidden">
           <time
@@ -430,7 +433,7 @@ function AlertRow({ alert }: { alert: AdminAlertRow }) {
         </div>
       </td>
 
-      <td className="px-4 py-3 text-right align-top font-medium tabular-nums text-foreground">
+      <td className="px-3 py-2 text-right align-top font-medium tabular-nums text-foreground">
         {alert.count}
       </td>
     </tr>

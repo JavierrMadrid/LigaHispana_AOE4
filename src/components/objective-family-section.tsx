@@ -147,16 +147,24 @@ type ObjectiveFamilySectionProps = {
 };
 
 /**
- * Una familia de objetivos: el logro global arriba y sus subobjetivos debajo.
+ * Una familia de objetivos: la cabeza y sus subobjetivos en **una sola
+ * superficie**.
  *
- * En las familias **de civilización** los hijos van en un riel horizontal con el
- * filtro de banderas. El riel —el gesto de arrastre, el teclado y el salto por
- * civilización— vive en `ObjectiveFamilyRail`, que comparte con la ficha de un
- * participante: las dos pantallas montan el mismo recorrido sobre tarjetas
- * distintas. En las familias que **no** lo son (las hazañas de
- * `avance-relampago`) no hay civilización que filtrar: los hijos van en la misma
- * rejilla de tres columnas que los objetivos sueltos, para que el ritmo de la
- * página no cambie.
+ * La tarjeta de la cabeza —emblema, nombre, nota de cómo puntúa la familia y
+ * «Ver completados»— abre el bloque. Un filete la separa de la línea de contexto
+ * que dice cuántos hijos agrupa («Cada civilización · 25», «Subobjetivos · 3») y
+ * debajo van los hijos **sin caja propia**, como fichas o filas separadas por
+ * filete. Así el conjunto se lee como lo que es —un objetivo con subobjetivos— y
+ * no como objetivos sueltos que casualmente están juntos.
+ *
+ * En las familias **de civilización** los hijos van en el riel horizontal con el
+ * filtro de banderas. El riel —el gesto de arrastre, el teclado, la rueda y el
+ * salto por civilización— vive en `ObjectiveFamilyRail`, que comparte con la
+ * ficha de un participante: las dos pantallas montan el mismo recorrido sobre
+ * tarjetas distintas. En las que **no** lo son (las hazañas de
+ * `avance-relampago` y `tira-y-afloja`) no hay civilización que filtrar: los
+ * hijos van en filas cerradas por filete dentro de la misma superficie, sin
+ * prometer un filtro que no existe.
  */
 export function ObjectiveFamilySection({
   head,
@@ -167,46 +175,81 @@ export function ObjectiveFamilySection({
   allSubobjectives = subobjectives,
 }: ObjectiveFamilySectionProps) {
   const civFamily = isCivFamily(allSubobjectives);
+  const count = subobjectives.length;
+  const context = (
+    <p className="objective-family-context">
+      <span className="objective-family-context-label">
+        {civFamily ? "Cada civilización" : "Subobjetivos"}
+      </span>
+      <span aria-hidden="true">·</span>
+      <span className="objective-family-context-count">
+        {civFamily
+          ? `${count} ${count === 1 ? "subobjetivo" : "subobjetivos"}`
+          : count}
+      </span>
+    </p>
+  );
 
   return (
-    <section className="objective-family-section flex flex-col gap-4">
-      <ObjectiveDialogCard
-        catalog={catalog}
-        option={head}
-        standings={standings}
-        mapPool={mapPool}
-        actionLabel="Ver completados"
-        note={
-          civFamily
-            ? familyScoringNote(head, allSubobjectives)
-            : familyExtraNote(head, allSubobjectives)
-        }
-      />
-
-      {civFamily ? (
-        <ObjectiveFamilyRail
-          items={subobjectives}
-          renderCard={(child) => (
-            <ObjectiveDialogCard
-              catalog={catalog}
-              option={child}
-              standings={standings}
-              actionLabel="Ver clasificación"
-            />
-          )}
+    <section className="objective-family objective-family-section">
+      <div className="objective-family-head">
+        <ObjectiveDialogCard
+          catalog={catalog}
+          option={head}
+          standings={standings}
+          mapPool={mapPool}
+          actionLabel="Ver completados"
+          note={
+            civFamily
+              ? familyScoringNote(head, allSubobjectives)
+              : familyExtraNote(head, allSubobjectives)
+          }
+          variant="embedded"
+          heightClass=""
         />
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {subobjectives.map((child) => (
-            <ObjectiveDialogCard
-              catalog={catalog}
-              key={child.id}
-              option={child}
-              standings={standings}
-              mapPool={mapPool}
-              actionLabel="Ver clasificación"
+      </div>
+
+      {/* Sin hijos visibles no hay familia que desplegar: la tarjeta se queda en
+          su cabeza, con su nota, en vez de abrir un hueco vacío. */}
+      {count === 0 ? null : (
+        <div className="objective-family-members">
+          {civFamily ? (
+            <ObjectiveFamilyRail
+              divided
+              header={context}
+              showCount={false}
+              items={subobjectives}
+              renderCard={(child) => (
+                <ObjectiveDialogCard
+                  catalog={catalog}
+                  option={child}
+                  standings={standings}
+                  actionLabel="Ver clasificación"
+                  variant="embedded"
+                  titleAs="h4"
+                />
+              )}
             />
-          ))}
+          ) : (
+            <>
+              <div className="objective-family-context-row">{context}</div>
+              <ul className="objective-subobjective-rows">
+                {subobjectives.map((child) => (
+                  <li key={child.id}>
+                    <ObjectiveDialogCard
+                      catalog={catalog}
+                      option={child}
+                      standings={standings}
+                      mapPool={mapPool}
+                      actionLabel="Ver clasificación"
+                      variant="embedded"
+                      titleAs="h4"
+                    />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </div>
       )}
     </section>
@@ -223,11 +266,13 @@ type ObjectiveMasterizandoSectionProps = {
 /**
  * Las competiciones `Masterizando <civ>` de `/objetivos`.
  *
- * No son una familia —no tienen cabeza que las agrupe—, pero se leen como tal:
- * el mismo riel (`ObjectiveFamilyRail`) con su filtro de banderas, sus flechas y
- * el salto por civilización, bajo un titular propio, para no amontonarlas en la
- * rejilla de objetivos sueltos. La tarjeta abre la clasificación de esa
- * civilización, igual que las de las familias.
+ * No son una familia —no tienen cabeza que las agrupe—, pero se leen como tal: la
+ * misma superficie, la misma línea de contexto («Cada civilización · 25») y el
+ * mismo riel (`ObjectiveFamilyRail`) con sus fichas sin caja, su filtro de
+ * banderas, sus flechas y el salto por civilización. Lo que no tienen es tarjeta
+ * de cabeza: su encabezado es el titular y la frase que explica qué se cobra, sin
+ * botón. Cada ficha abre la clasificación de su civilización, igual que las de
+ * las familias.
  */
 export function ObjectiveMasterizandoSection({
   subobjectives,
@@ -235,30 +280,44 @@ export function ObjectiveMasterizandoSection({
   catalog = false,
 }: ObjectiveMasterizandoSectionProps) {
   return (
-    <section className="objective-masterizando-section flex flex-col gap-4">
-      <div className="flex flex-col gap-1 border-b border-line pb-2">
-        <h3 className="font-display text-base font-semibold text-foreground">
-          Masterizando
-        </h3>
-        <p className="mt-0.5 text-xs text-muted">
+    <section className="objective-family objective-masterizando-section">
+      <div className="objective-family-head objective-masterizando-intro">
+        <h3>Masterizando</h3>
+        <p>
           Una competición por civilización: la cobra quien más victorias suma con
           ella.
         </p>
       </div>
 
-      <ObjectiveFamilyRail
-        items={subobjectives}
-        itemsLabel="competiciones"
-        flagsLabel="Civilizaciones con competición"
-        renderCard={(child) => (
-          <ObjectiveDialogCard
-            catalog={catalog}
-            option={child}
-            standings={standings}
-            actionLabel="Ver clasificación"
-          />
-        )}
-      />
+      <div className="objective-family-members">
+        <ObjectiveFamilyRail
+          divided
+          showCount={false}
+          itemsLabel="competiciones"
+          flagsLabel="Civilizaciones con competición"
+          header={
+            <p className="objective-family-context">
+              <span className="objective-family-context-label">Cada civilización</span>
+              <span aria-hidden="true">·</span>
+              <span className="objective-family-context-count">
+                {subobjectives.length}{" "}
+                {subobjectives.length === 1 ? "competición" : "competiciones"}
+              </span>
+            </p>
+          }
+          items={subobjectives}
+          renderCard={(child) => (
+            <ObjectiveDialogCard
+              catalog={catalog}
+              option={child}
+              standings={standings}
+              actionLabel="Ver clasificación"
+              variant="embedded"
+              titleAs="h4"
+            />
+          )}
+        />
+      </div>
     </section>
   );
 }

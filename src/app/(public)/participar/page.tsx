@@ -55,7 +55,7 @@ export default async function ParticipatePage({ searchParams }: PageProps<"/part
 
   return (
     <div className="participate-layout">
-      <header className="participate-intro">
+      <header className="participate-intro league-page-intro">
         <h1>Participa</h1>
         <p className="text-[15px] leading-relaxed text-muted">
           Inscríbete con tu cuenta de AoE4World. Cada solicitud la revisa la
@@ -63,7 +63,7 @@ export default async function ParticipatePage({ searchParams }: PageProps<"/part
           hasta entonces. No hay equipos: cada persona compite por su cuenta.
         </p>
 
-        <p className="border-t border-line pt-6 text-sm leading-relaxed text-muted">
+        <p className="text-sm leading-relaxed text-muted">
           Las{" "}
           <Link
             href="/reglas"

@@ -61,8 +61,8 @@ export default async function RulesPage() {
       : [];
 
   return (
-    <div className="rules-document">
-      <header className="rules-heading">
+    <div className="league-doc">
+      <header className="league-page-intro">
         <h1>Reglas</h1>
         <p>
           Las normas del torneo. Cuánto vale cada victoria, qué cuenta como partida
@@ -77,18 +77,24 @@ export default async function RulesPage() {
         </p>
       </header>
 
-      <div className="rules-mobile-index">
-        <MobileSectionIndex
-          sections={SECTIONS}
-          ariaLabel="Secciones de las reglas"
-        />
-      </div>
-
-      <div className="rules-layout">
-        <article className="rules-reading" aria-label="Reglamento del torneo">
-          <section id="formato" className="scroll-mt-24">
+      <div className="league-doc-body">
+        <div className="league-doc-rail">
+          <MobileSectionIndex
+            sections={SECTIONS}
+            ariaLabel="Secciones de las reglas"
+          />
+          <SectionIndexAside
+            sections={SECTIONS}
+            ariaLabel="Secciones de las reglas"
+          />
+        </div>
+        <article
+          className="rules-reading league-doc-reading"
+          aria-label="Reglamento del torneo"
+        >
+          <section id="formato" className="league-doc-section">
             <SectionHeading title="Formato" />
-            <div className="mt-4 flex max-w-[68ch] flex-col gap-3 text-[15px] leading-relaxed text-muted">
+            <div className="mt-4 flex flex-col gap-3">
               <p>
                 El torneo es{" "}
                 <strong className="font-semibold text-foreground">
@@ -123,9 +129,9 @@ export default async function RulesPage() {
             </div>
           </section>
 
-          <section id="participacion" className="scroll-mt-24">
+          <section id="participacion" className="league-doc-section">
             <SectionHeading title="Participación" />
-            <ul className="mt-4 flex max-w-[68ch] flex-col gap-3 text-[15px] leading-relaxed text-muted">
+            <ul className="mt-4 flex flex-col gap-3">
               <li>
                 El alta se hace con el{" "}
                 <strong className="font-semibold text-foreground">
@@ -160,9 +166,9 @@ export default async function RulesPage() {
             </ul>
           </section>
 
-          <section id="eventos" className="scroll-mt-24">
+          <section id="eventos" className="league-doc-section">
             <SectionHeading title="Eventos" />
-            <div className="mt-4 flex max-w-[68ch] flex-col gap-3 text-[15px] leading-relaxed text-muted">
+            <div className="mt-4 flex flex-col gap-3">
               <p>
                 La organización puede programar{" "}
                 <strong className="font-semibold text-foreground">
@@ -197,16 +203,16 @@ export default async function RulesPage() {
             </div>
 
             {eventsRead.status !== "ok" ? (
-              <p className="mt-5 max-w-[68ch] border-t border-line pt-4 text-sm leading-relaxed text-muted">
+              <p className="mt-5 border-t border-line pt-4 text-sm text-muted">
                 No se han podido leer los eventos de esta edición. Vuelve a intentarlo
                 en unos minutos.
               </p>
             ) : events.length === 0 ? (
-              <p className="mt-5 max-w-[68ch] border-t border-line pt-4 text-sm leading-relaxed text-muted">
+              <p className="mt-5 border-t border-line pt-4 text-sm text-muted">
                 Esta edición no tiene eventos puntuales programados.
               </p>
             ) : (
-              <ul className="mt-5 max-w-[68ch] divide-y divide-line border-t border-line">
+              <ul className="mt-5 divide-y divide-line border-t border-line">
                 {events.map((event) => {
                   const windowText = formatEventWindow(event);
 
@@ -230,7 +236,7 @@ export default async function RulesPage() {
                       </p>
 
                       {event.description !== null ? (
-                        <p className="mt-3 text-[15px] leading-relaxed text-muted">
+                        <p className="mt-3">
                           {event.description}
                         </p>
                       ) : null}
@@ -249,9 +255,9 @@ export default async function RulesPage() {
             )}
           </section>
 
-          <section id="objetos" className="scroll-mt-24">
+          <section id="objetos" className="league-doc-section">
             <SectionHeading title="Objetos" />
-            <div className="mt-4 flex max-w-[68ch] flex-col gap-3 text-[15px] leading-relaxed text-muted">
+            <div className="mt-4 flex flex-col gap-3">
               <p>
                 Un <strong className="font-semibold text-foreground">objeto</strong>{" "}
                 es una carga que se gana con ciertas victorias del día y que llega con
@@ -289,7 +295,7 @@ export default async function RulesPage() {
               </p>
             </div>
 
-            <p className="mt-5 max-w-[68ch] border-t border-line pt-4 text-sm leading-relaxed text-muted">
+            <p className="mt-5 border-t border-line pt-4 text-sm text-muted">
               Solo hay objetos si la edición tiene activado el modo de objetos:
               apagado, dejan de repartirse y el historial anterior se conserva.
               Premios, lanzamientos, devoluciones y cumplimientos se ven en el{" "}
@@ -303,9 +309,9 @@ export default async function RulesPage() {
             </p>
           </section>
 
-          <section id="normas" className="scroll-mt-24">
+          <section id="normas" className="league-doc-section">
             <SectionHeading title="Normas" />
-            <p className="mt-4 max-w-[68ch] text-[15px] leading-relaxed text-muted">
+            <p className="mt-4">
               Estas normas son de obligado cumplimiento una vez dentro del torneo:
               incumplirlas es{" "}
               <strong className="font-semibold text-foreground">
@@ -314,7 +320,7 @@ export default async function RulesPage() {
               .
             </p>
 
-            <ol className="mt-5 max-w-[68ch] list-decimal space-y-3 pl-6 text-[15px] leading-relaxed text-muted marker:font-display marker:font-semibold marker:text-accent">
+            <ol className="mt-5 list-decimal space-y-3 pl-6">
               <li>
                 <strong className="font-semibold text-foreground">
                   Cuenta real y personal.
@@ -350,7 +356,7 @@ export default async function RulesPage() {
                   YouTube o Kick.
                 </li>
               ) : null}
-              <li id="historial" className="scroll-mt-24">
+              <li id="historial" className="league-doc-section">
                 <strong className="font-semibold text-foreground">
                   Historial público.
                 </strong>{" "}
@@ -374,7 +380,7 @@ export default async function RulesPage() {
               </li>
             </ol>
 
-            <p className="mt-6 max-w-[68ch] border-t border-line pt-5 text-sm leading-relaxed text-muted">
+            <p className="mt-6 border-t border-line pt-5 text-sm text-muted">
               Para vigilar el cumplimiento de estas reglas, la organización cuenta
               con un sistema de alertas: la web revisa las partidas de forma
               automática y deja constancia de los comportamientos sospechosos
@@ -389,9 +395,9 @@ export default async function RulesPage() {
             </p>
           </section>
 
-          <section id="organizacion" className="scroll-mt-24">
+          <section id="organizacion" className="league-doc-section">
             <SectionHeading title="Organización" />
-            <ul className="mt-4 flex max-w-[68ch] flex-col gap-3 text-[15px] leading-relaxed text-muted">
+            <ul className="mt-4 flex flex-col gap-3">
               <li>
                 La organización{" "}
                 <strong className="font-semibold text-foreground">
@@ -424,13 +430,6 @@ export default async function RulesPage() {
             </ul>
           </section>
         </article>
-
-        <aside className="rules-index">
-          <SectionIndexAside
-            sections={SECTIONS}
-            ariaLabel="Secciones de las reglas"
-          />
-        </aside>
       </div>
     </div>
   );

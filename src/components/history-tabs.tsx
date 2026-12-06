@@ -20,10 +20,10 @@ import { usePathname, useSearchParams } from "next/navigation";
  * obliga a volver a escribirlos. `page` se queda fuera a propósito: la página 5 de
  * un feed no significa lo mismo en el otro.
  *
- * `variant` elige el cromo: `default` es el control segmentado de las páginas
- * heredadas (`/historial`), y `home` el carril de la casa que usa `/objetos` en su
- * columna lateral, con el rótulo encima y el relleno de las pestañas de la
- * portada. El comportamiento es idéntico: solo cambian las clases.
+ * `variant` elige el cromo: `home` es el carril de la casa que comparten los dos
+ * historiales (`/historial` y `/objetos`), con el rótulo encima y el filete de la
+ * casa; `default` conserva el control segmentado para pantallas heredadas. El
+ * comportamiento es idéntico: solo cambian las clases.
  */
 const TABS: readonly { href: string; label: string }[] = [
   { href: "/historial", label: "Puntos" },

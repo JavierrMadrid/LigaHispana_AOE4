@@ -3,7 +3,6 @@ import {
   RulesetForm,
   type ObjectiveGroupBlock,
 } from "@/app/admin/administracion/ruleset-form";
-import { AdminPageHeader } from "@/components/admin/page-header";
 import { EmptyState } from "@/components/empty-state";
 import { formatMadridDateTime } from "@/lib/format";
 import { OBJECTIVE_DEFINITIONS, OBJECTIVE_GROUP_LABELS } from "@/lib/objectives";
@@ -51,12 +50,8 @@ export default async function AdminScoringPage() {
   } catch {
     return (
       <div className="flex flex-col gap-6">
-        <AdminPageHeader
-          level={2}
-          title="Puntuación"
-          description="Las ladders que puntúan, los puntos por victoria y los objetivos activos."
-        />
         <EmptyState
+          variant="flat"
           title="No se han podido leer las reglas de puntuación"
           body="La base de datos no ha respondido. Sin las reglas guardadas no se puede saber si la edición ya ha empezado ni qué está congelado, así que no se ofrece el formulario. Vuelve a intentarlo en unos minutos."
         />
@@ -104,12 +99,6 @@ export default async function AdminScoringPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <AdminPageHeader
-        level={2}
-        title="Puntuación"
-        description="Las ladders que puntúan, los puntos por victoria y los objetivos activos."
-      />
-
       <RulesetForm
         ruleset={ruleset}
         modeOptions={modeOptions}

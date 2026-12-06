@@ -61,6 +61,13 @@ info:
     cuando existan; en una posición intermedia, uno por encima y uno por debajo. Solo la fila
     solicitada lleva `eventos_objetivos`; los vecinos llevan un mapa vacío.
 
+    Cada fila de la clasificación lleva además `objetos`: los objetos que ese jugador porta ahora.
+    `rol` vale `lanzable` (es el ganador original y todavía puede lanzarlo) o `desventaja` (lo
+    porta para cumplirla, porque se lo lanzaron o porque se le devolvió). `objeto` es el id en
+    minúsculas, el mismo que `objeto.id` de `/objetos`, y `desventaja` es el **texto** del
+    catálogo, con `""` si el id guardado ya no existe o si el premio aún no tiene desventaja asignada.
+    Solo se publica lo activo y en manos del jugador; un jugador tiene como mucho uno de cada tipo.
+
     `rango` es anulable: `null` cuando el jugador no tiene ELO, división o subrango conocido.
     `racha` es la racha del torneo, **firmada**: positiva = victorias seguidas, negativa = derrotas
     seguidas, `null` sin partidas clasificatorias. Nunca vale 0.
@@ -88,7 +95,7 @@ info:
     publica: el objeto nunca llegó a afectarle.
 
     Todas las respuestas, también las de error, llevan `Cache-Control: no-store`.
-  version: 1.4.0
+  version: 1.5.0
   contact:
     name: Equipo de la Liga Hispana
 servers:
@@ -314,6 +321,7 @@ paths:
                   derrotas: 16
                   racha: null
                   eventos_objetivos: {}
+                  objetos: []
                 - id: '6946414'
                   posicion: 2
                   partidas: 17
@@ -346,6 +354,10 @@ paths:
                       progreso:
                         propio: 9
                       repeticion: 9
+                  objetos:
+                    - objeto: moneda
+                      rol: lanzable
+                      desventaja: No se puede hacer 2TC.
                 - id: '2194511'
                   posicion: 3
                   partidas: 4
@@ -360,6 +372,7 @@ paths:
                   derrotas: 1
                   racha: -1
                   eventos_objetivos: {}
+                  objetos: []
 
   /objetos:
     options:
@@ -585,6 +598,7 @@ components:
         - derrotas
         - racha
         - eventos_objetivos
+        - objetos
       properties:
         id:
           type: string
@@ -623,6 +637,14 @@ components:
           example: -2
         eventos_objetivos:
           $ref: '#/components/schemas/EventosObjetivos'
+        objetos:
+          type: array
+          description: |
+            Objetos que el jugador porta ahora, activos. Vacío si no tiene ninguno o si el modo de
+            objetos está apagado. Va también en los vecinos. Un jugador tiene como mucho uno de cada
+            tipo, en el orden del catálogo.
+          items:
+            $ref: '#/components/schemas/ObjetoActivo'
       additionalProperties: false
 
     Puntos:
@@ -673,6 +695,43 @@ components:
             - 3
           description: División competitiva.
           example: 3
+      additionalProperties: false
+
+    ObjetoActivo:
+      type: object
+      description: |
+        Un objeto que el jugador porta ahora, ya en los nombres de esta API. Solo se publica lo activo
+        (`exitedAt` a `null`) y lo que está en manos del jugador; un objeto que ya lanzó
+        no le queda a él. La desventaja viaja como id, no como texto.
+      required:
+        - objeto
+        - rol
+        - desventaja
+      properties:
+        objeto:
+          type: string
+          description: Id del objeto en minúsculas, el mismo que `objeto.id` de `/objetos`.
+          enum:
+            - reliquia
+            - moneda
+            - monumento
+          example: moneda
+        rol:
+          type: string
+          description: |
+            `lanzable` si es el ganador original y todavía no lo ha lanzado (puede tirarlo);
+            `desventaja` si lo porta para cumplirla, porque se lo lanzaron o porque se le devolvió.
+          enum:
+            - lanzable
+            - desventaja
+          example: lanzable
+        desventaja:
+          type: string
+          description: |
+            Texto de la desventaja del catálogo, como en `/objetos`. Cadena vacía si el id
+            guardado ya no está en el catálogo y también si el premio todavía no tiene desventaja
+            asignada: en los dos casos no hay texto que enseñar. No se publica el id.
+          example: No se puede hacer 2TC.
       additionalProperties: false
 
     EventosObjetivos:

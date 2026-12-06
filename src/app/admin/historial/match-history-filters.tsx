@@ -51,10 +51,10 @@ export function MatchHistoryFilters({ players }: MatchHistoryFiltersProps) {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 lg:flex-row lg:items-end lg:justify-between">
+    <div className="flex flex-col gap-3 border-b border-line pb-4 lg:flex-row lg:items-end lg:justify-between">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <div className="flex flex-col gap-1 text-sm sm:w-[240px]">
-          <label htmlFor="filtro-jugador" className="text-muted">
+        <div className="flex flex-col gap-1 sm:w-[240px]">
+          <label htmlFor="filtro-jugador" className="text-xs text-muted">
             Jugador
           </label>
           <PlayerCombobox
@@ -66,8 +66,8 @@ export function MatchHistoryFilters({ players }: MatchHistoryFiltersProps) {
           />
         </div>
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="filtro-desde" className="text-muted">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="filtro-desde" className="text-xs text-muted">
             Desde
           </label>
           <input
@@ -75,12 +75,12 @@ export function MatchHistoryFilters({ players }: MatchHistoryFiltersProps) {
             type="date"
             value={from}
             onChange={(event) => navigate({ from: event.target.value })}
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground"
           />
         </div>
 
-        <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="filtro-hasta" className="text-muted">
+        <div className="flex flex-col gap-1">
+          <label htmlFor="filtro-hasta" className="text-xs text-muted">
             Hasta
           </label>
           <input
@@ -88,7 +88,7 @@ export function MatchHistoryFilters({ players }: MatchHistoryFiltersProps) {
             type="date"
             value={to}
             onChange={(event) => navigate({ to: event.target.value })}
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground"
           />
         </div>
       </div>
@@ -97,7 +97,7 @@ export function MatchHistoryFilters({ players }: MatchHistoryFiltersProps) {
         <button
           type="button"
           onClick={() => navigate({ playerId: "", from: "", to: "" })}
-          className="inline-flex h-10 items-center self-start rounded-md border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground lg:self-auto"
+          className="inline-flex h-11 items-center self-start rounded-sm border border-line px-3 text-sm text-muted transition-colors hover:border-line-strong hover:text-foreground lg:self-auto"
         >
           Quitar filtros
         </button>

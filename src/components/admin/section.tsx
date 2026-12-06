@@ -39,12 +39,11 @@ function titleId(title: string, id: string | undefined): string {
 }
 
 /**
- * Bloque de una pantalla del panel: una caja con su titular, su frase opcional,
- * su cuerpo separado por filete y un hueco de acciones o pie.
- *
- * Existe porque las secciones se separaban solo con un `h3` y un párrafo, y no
- * se veía dónde empezaba ni acababa cada bloque. La caja es la unidad, no el
- * `h3`: dentro de una tarjeta no se mete otra tarjeta, se usan filetes.
+ * Bloque independiente de una pantalla del panel: un formulario o un panel que
+ * no vive dentro de otra superficie. Lleva tarjeta, y el resto de la pantalla no:
+ * las tablas son una superficie con filete superior y las bandas de cifras se
+ * separan con filetes. Dentro de la tarjeta no se mete otra tarjeta; lo que
+ * agrupa es el titular, el aire y el filete.
  */
 export function SectionCard({
   title,
@@ -54,7 +53,7 @@ export function SectionCard({
   footer,
   id,
   className,
-  bodyClassName = "px-5 py-4",
+  bodyClassName = "px-4 py-4",
   children,
 }: SectionCardProps) {
   const Heading = level === 2 ? "h2" : "h3";
@@ -64,22 +63,24 @@ export function SectionCard({
     <section
       id={id}
       aria-labelledby={headingId}
-      className={`rounded-lg border border-line bg-surface ${className ?? ""}`}
+      className={`rounded-md border border-line bg-surface ${className ?? ""}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 px-5 py-4">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2 px-4 py-3">
         <div className="min-w-0">
           <Heading
             id={headingId}
             className={
               level === 2
-                ? "text-lg font-medium text-foreground"
-                : "text-base font-medium text-foreground"
+                ? "font-sans text-[1.1875rem] font-[650] leading-[1.3] text-foreground"
+                : "font-sans text-base font-semibold text-foreground"
             }
           >
             {title}
           </Heading>
           {description !== undefined ? (
-            <p className="mt-1 max-w-[70ch] text-sm text-muted">{description}</p>
+            <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted">
+              {description}
+            </p>
           ) : null}
         </div>
 
@@ -91,7 +92,7 @@ export function SectionCard({
       <div className={`border-t border-line ${bodyClassName}`}>{children}</div>
 
       {footer !== undefined ? (
-        <div className="border-t border-line px-5 py-4">{footer}</div>
+        <div className="border-t border-line px-4 py-3">{footer}</div>
       ) : null}
     </section>
   );

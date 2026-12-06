@@ -58,7 +58,7 @@ export function NewsForm({ post }: NewsFormProps) {
           onChange={(event) => setTitle(event.target.value)}
           maxLength={NEWS_TITLE_MAX_LENGTH}
           required
-          className="rounded-md border border-line bg-background px-3 py-2 text-sm text-foreground"
+          className="rounded-sm border border-line bg-background px-3 py-2 text-sm text-foreground"
         />
       </div>
 
@@ -72,7 +72,7 @@ export function NewsForm({ post }: NewsFormProps) {
           value={slug}
           onChange={(event) => setSlug(event.target.value)}
           placeholder="nueva-edicion"
-          className="rounded-md border border-line bg-background px-3 py-2 font-mono text-sm text-foreground"
+          className="rounded-sm border border-line bg-background px-3 py-2 font-mono text-sm text-foreground"
         />
         <p className="text-xs text-muted">
           Minúsculas, números y guiones. Se completa sola con el titular si la dejas
@@ -91,7 +91,7 @@ export function NewsForm({ post }: NewsFormProps) {
           onChange={(event) => setSummary(event.target.value)}
           maxLength={NEWS_SUMMARY_MAX_LENGTH}
           rows={2}
-          className="rounded-md border border-line bg-background px-3 py-2 text-sm text-foreground"
+          className="rounded-sm border border-line bg-background px-3 py-2 text-sm text-foreground"
         />
         <p className="text-xs text-muted">
           Lo que se lee en el listado. Si la dejas vacía se recorta del cuerpo.
@@ -110,12 +110,12 @@ export function NewsForm({ post }: NewsFormProps) {
           maxLength={NEWS_BODY_MAX_LENGTH}
           rows={18}
           required
-          className="rounded-md border border-line bg-background px-3 py-2 font-mono text-sm leading-relaxed text-foreground"
+          className="rounded-sm border border-line bg-background px-3 py-2 font-mono text-sm leading-relaxed text-foreground"
         />
         <p className="text-xs leading-relaxed text-muted">{NEWS_MARKDOWN_HELP}</p>
       </div>
 
-      <label className="flex items-start gap-3 rounded-md border border-line bg-background px-3 py-3">
+      <label className="flex items-start gap-3 rounded-sm border border-line bg-background px-3 py-3">
         <input
           type="checkbox"
           name="published"
@@ -137,7 +137,7 @@ export function NewsForm({ post }: NewsFormProps) {
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent/25 disabled:opacity-60"
+          className="rounded-sm border border-accent/60 bg-accent/15 px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent/25 disabled:opacity-60"
         >
           {pending ? "Guardando…" : post === null ? "Crear noticia" : "Guardar cambios"}
         </button>

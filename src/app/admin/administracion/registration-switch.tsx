@@ -84,8 +84,8 @@ export function RegistrationSwitch({
           pendingLabel="Aplicando…"
           className={
             switchOpen
-              ? "h-10 rounded-md border border-line-strong px-4 text-sm text-foreground transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
-              : "h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+              ? "h-11 rounded-sm border border-line-strong px-4 text-sm text-foreground transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+              : "h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
           }
         >
           {switchOpen ? "Cerrar inscripciones" : "Abrir inscripciones"}

@@ -22,9 +22,9 @@ export default function Loading() {
 
       <div aria-hidden="true" className="flex flex-col gap-4">
         {[0, 1, 2].map((block) => (
-          <div key={block} className="rounded-lg border border-line bg-surface p-5">
+          <div key={block} className="rounded-md border border-line bg-surface p-5">
             <span className="block h-4 w-40 rounded bg-surface-raised" />
-            <span className="mt-3 block h-10 w-full rounded-md bg-surface-raised" />
+            <span className="mt-3 block h-11 w-full rounded-sm bg-surface-raised" />
             <span className="mt-2 block h-4 w-2/3 rounded bg-surface-raised" />
           </div>
         ))}

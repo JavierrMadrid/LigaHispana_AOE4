@@ -49,9 +49,9 @@ export function PlayerForm({
   const [state, formAction, pending] = useActionState(createPlayer, initialState);
 
   return (
-    <form action={formAction} className="rounded-lg border border-line bg-surface p-4">
+    <form action={formAction} className="rounded-md border border-line bg-surface p-4">
       {disabled ? (
-        <p className="mb-4 rounded-md border border-line-strong bg-surface-raised px-3 py-2 text-sm leading-relaxed text-muted">
+        <p className="mb-4 rounded-sm border border-line-strong bg-surface-raised px-3 py-2 text-sm leading-relaxed text-muted">
           El alta está bloqueada porque las inscripciones están cerradas.{" "}
           <Link
             href="/admin/administracion/inscripciones"
@@ -72,7 +72,7 @@ export function PlayerForm({
             required
             placeholder="1234567"
             autoComplete="off"
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
           />
         </label>
 
@@ -84,7 +84,7 @@ export function PlayerForm({
             placeholder="Beastyqt"
             maxLength={64}
             autoComplete="off"
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
           />
         </label>
 
@@ -104,7 +104,7 @@ export function PlayerForm({
             placeholder="nombre@correo.com"
             maxLength={CONTACT_EMAIL_MAX_LENGTH}
             autoComplete="off"
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
           />
         </label>
 
@@ -128,7 +128,7 @@ export function PlayerForm({
             maxLength={DISCORD_USERNAME_FIELD_MAX_LENGTH}
             autoComplete="off"
             aria-describedby="discord-username-hint"
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
           />
           <span id="discord-username-hint" className="text-xs leading-relaxed text-muted">
             El usuario global de Discord, con la arroba delante (@pepito): el que la
@@ -141,7 +141,7 @@ export function PlayerForm({
           <select
             name="country"
             defaultValue=""
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground"
           >
             <option value="">Sin especificar</option>
             {countries.map((country) => (
@@ -159,7 +159,7 @@ export function PlayerForm({
             placeholder="beastyqt"
             maxLength={25}
             autoComplete="off"
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
           />
         </label>
 
@@ -170,7 +170,7 @@ export function PlayerForm({
             placeholder="@canal"
             maxLength={100}
             autoComplete="off"
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
           />
         </label>
 
@@ -181,7 +181,7 @@ export function PlayerForm({
             placeholder="canal"
             maxLength={100}
             autoComplete="off"
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
           />
         </label>
 
@@ -194,7 +194,7 @@ export function PlayerForm({
             name="status"
             defaultValue="APPROVED"
             aria-describedby="alta-estado-hint"
-            className="h-10 rounded-md border border-line bg-background px-3 text-foreground"
+            className="h-11 rounded-sm border border-line bg-background px-3 text-foreground"
           >
             <option value="APPROVED">Aprobado</option>
             <option value="PENDING">Pendiente</option>
@@ -234,7 +234,7 @@ export function PlayerForm({
           <button
             type="submit"
             disabled={pending}
-            className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+            className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
           >
             {pending ? "Dando de alta…" : "Añadir jugador"}
           </button>

@@ -7,25 +7,16 @@
   gap: 24px;
   align-items: start;
 }
+/* El carril empieza por el índice: la introducción vive arriba, con la medida
+   común de la casa. */
 .league-objectives .catalog-context {
   min-width: 0;
-}
-.league-objectives .catalog-context h1 {
-  font: 600 27px/1.2 var(--font-cinzel), serif;
-  margin: 0 0 12px;
-}
-.league-objectives .catalog-context > p {
-  font-size: 13px;
-  line-height: 1.7;
-  color: var(--muted);
 }
 .league-objectives .catalog-index {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  margin: 20px 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  margin: 0 0 20px;
 }
 .league-objectives .catalog-index button {
   display: flex;
@@ -288,31 +279,151 @@
 .league-objectives .catalog-objective-card .font-display {
   font-family: var(--font-home-inter), sans-serif;
 }
+/* Una familia es **una sola** superficie: la cabeza, su filete y los hijos viven
+   dentro de la misma card. El envoltorio de la pestaña ya no pinta nada; el cromo
+   lo pone `.objective-family`. */
 .league-objectives .catalog-family-block {
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #0e1b2d;
   min-width: 0;
 }
-.league-objectives
-  .catalog-family-block
-  > .objective-family-section
-  > .catalog-objective-card
-  > .border-glow-inner
-  > div:first-child {
-  min-height: 0;
+.league-objectives .objective-family {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #122039;
 }
-.league-objectives .objective-masterizando-section > div:first-child h3 {
+.league-objectives .objective-family .font-display {
+  font-family: var(--font-home-inter), sans-serif;
+}
+/* El estado de la cabeza, en el mismo registro que el de las fichas y que el de
+   las tarjetas sueltas del catálogo: 11 px y sin versalitas. La jerarquía de la
+   cabeza la llevan el título y la cifra, no un rótulo más alto. */
+.league-objectives .objective-family-head .objective-summary-foot p {
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.league-objectives .objective-family-head {
+  position: relative;
+}
+.league-objectives .objective-family-head h3 {
+  font: 600 17px/1.35 var(--font-home-inter), sans-serif;
+}
+.league-objectives .objective-masterizando-intro {
+  padding: 16px;
+}
+.league-objectives .objective-masterizando-intro h3 {
   font: 600 16px/1.4 var(--font-home-inter), sans-serif;
+  color: var(--foreground);
 }
-.league-objectives .objective-masterizando-section > div:first-child p {
+.league-objectives .objective-masterizando-intro p {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+/* El filete que separa la cabeza de sus hijos, y la línea que dice cuántos son y
+   por qué clave se agrupan. Es el contexto de la familia, no otro control. */
+.league-objectives .objective-family-members {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0 0;
+}
+.league-objectives .objective-family-context {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.league-objectives .objective-family-context-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.league-objectives .objective-family-context > span[aria-hidden="true"] {
+  font-size: 12px;
+  color: var(--muted);
+}
+.league-objectives .objective-family-context-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.league-objectives .objective-family-context-row {
+  padding: 0 16px;
+}
+/* Ficha de un subobjetivo dentro de la familia: sin caja, sin radio y sin halo.
+   El hover sube el fondo de la fila y tiñe el título; el foco dibuja el anillo
+   hacia dentro para que el recorte del riel no se lo coma. */
+.league-objectives .objective-embedded {
+  min-width: 0;
+  transition: background 0.18s;
+}
+.league-objectives .objective-embedded:hover {
+  background: color-mix(in srgb, var(--surface-raised) 55%, var(--surface));
+}
+.league-objectives .objective-embedded:hover :is(h3, h4) {
+  color: var(--accent-strong);
+}
+.league-objectives .objective-embedded:has(button:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.league-objectives .objective-embedded > button:focus-visible {
+  outline: none;
+}
+.league-objectives .objective-embedded .objective-summary-foot {
+  border-top: 0;
+}
+.league-objectives .objective-family-members .objective-embedded .objective-summary {
+  padding: 14px 16px;
+}
+.league-objectives .objective-family-members .objective-embedded :is(h3, h4) {
+  font: 600 14px/1.4 var(--font-home-inter), sans-serif;
+}
+.league-objectives
+  .objective-family-members
+  .objective-embedded
+  .objective-summary-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 12px;
   line-height: 1.6;
 }
+.league-objectives
+  .objective-family-members
+  .objective-embedded
+  .objective-summary-action {
+  font-size: 11px;
+}
+/* El estado de la ficha, en el registro de la casa para el catálogo: 11 px y sin
+   versalitas, que en una columna de 264 px partían «Lo han conseguido» en dos
+   renglones. */
+.league-objectives
+  .objective-family-members
+  .objective-embedded
+  .objective-summary-foot
+  p {
+  font-size: 11px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+/* Las hazañas de una familia sin civilización: las mismas fichas sin caja,
+   apiladas y separadas por filete en vez de en rejilla. */
+.league-objectives .objective-subobjective-rows {
+  display: flex;
+  flex-direction: column;
+}
+.league-objectives .objective-subobjective-rows > li + li {
+  border-top: 1px solid var(--line);
+}
+/* Las banderas de civilización son controles, no una tarjeta dentro del bloque
+   de la familia: fondo y filete del contenedor, ninguno propio. */
 .league-objectives .objective-family-controls {
-  padding: 12px;
-  border-radius: 4px;
-  background: #13253d;
+  padding: 0 16px;
 }
 .league-objectives .objective-family-controls > ul {
   gap: 6px;
@@ -332,9 +443,18 @@
   width: 264px;
   flex-basis: 264px;
 }
-.league-objectives .objective-family-section > .grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+/* El riel dentro de una familia: las fichas se tocan y las separa un filete
+   vertical de 1px, con el relleno de cada ficha a los dos lados. Sin halo que
+   dejar ver, el riel deja de sangrar el relleno. Va después del `gap` de arriba
+   porque comparte especificidad. */
+.league-objectives .objective-family-track--divided {
+  gap: 0;
+  margin: 0 0 8px;
+  padding: 0;
+  scroll-padding-inline: 0;
+}
+.league-objectives .objective-family-track--divided > li + li {
+  border-left: 1px solid var(--line);
 }
 .league-objectives dialog .font-display {
   font-family: var(--font-home-inter), sans-serif;
@@ -345,47 +465,42 @@
 .league-objectives dialog header p {
   line-height: 1.6;
 }
-.league-objectives .catalog-empty {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  text-align: center;
-  gap: 16px;
-  min-height: 260px;
-  padding: 36px 24px;
-  background: #122039;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-.league-objectives .catalog-empty h2 {
-  font: 600 21px/1.3 var(--font-home-inter), sans-serif;
-}
-.league-objectives .catalog-empty p {
-  color: var(--muted);
-  max-width: 480px;
-  font-size: 14px;
-  line-height: 1.7;
-}
-.league-objectives .catalog-empty a {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  font-size: 13px;
-  color: var(--accent-strong);
-}
 .league-objectives .catalog-skeleton {
+  animation: catalog-pulse 1.8s ease-in-out infinite;
+}
+.league-objectives .catalog-skeleton-intro {
+  display: grid;
+  gap: 10px;
+  max-width: 520px;
+  margin-bottom: 24px;
+}
+.league-objectives .catalog-skeleton-title {
+  width: 216px;
+  height: 34px;
+  border-radius: 5px;
+  background: #152945;
+}
+.league-objectives .catalog-skeleton-lead {
+  width: 100%;
+  height: 12px;
+  border-radius: 3px;
+  background: #12213a;
+}
+.league-objectives .catalog-skeleton-layout {
   display: grid;
   grid-template-columns: 192px minmax(0, 1fr);
   gap: 24px;
-  animation: catalog-pulse 1.8s ease-in-out infinite;
+  align-items: start;
 }
-.league-objectives .catalog-skeleton-title {
-  width: 150px;
-  height: 70px;
-  border-radius: 5px;
-  background: #152945;
+.league-objectives .catalog-skeleton-index {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.league-objectives .catalog-skeleton-index span {
+  height: 40px;
+  border-radius: 4px;
+  background: #142641;
 }
 .league-objectives .catalog-skeleton-toolbar {
   height: 70px;
@@ -405,35 +520,23 @@
   }
 }
 @media (max-width: 1200px) {
-  .league-objectives .catalog-grid,
-  .league-objectives .objective-family-section > .grid {
+    .league-objectives .catalog-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 1099px) {
   .league-objectives .catalog-layout,
-  .league-objectives .catalog-skeleton {
+  .league-objectives .catalog-skeleton-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 18px;
   }
-  .league-objectives .catalog-context {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0 24px;
-  }
-  .league-objectives .catalog-context h1 {
-    font-size: 28px;
-    margin-bottom: 7px;
-  }
-  .league-objectives .catalog-context > p {
-    max-width: 450px;
+  .league-objectives .catalog-skeleton-index {
+    display: none;
   }
   .league-objectives .catalog-index {
-    grid-column: 1/-1;
     flex-direction: row;
     flex-wrap: wrap;
-    margin: 16px 0 0;
-    padding: 10px 0 0;
+    margin: 0 0 16px;
     gap: 6px;
   }
   .league-objectives .catalog-index button {
@@ -451,8 +554,7 @@
   }
 }
 @media (max-width: 850px) {
-  .league-objectives .catalog-grid,
-  .league-objectives .objective-family-section > .grid {
+    .league-objectives .catalog-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -460,18 +562,8 @@
   .league-objectives .home-content {
     padding-top: 24px;
   }
-  .league-objectives .catalog-context {
-    display: block;
-  }
-  .league-objectives .catalog-context h1 {
-    font-size: 25px;
-  }
-  .league-objectives .catalog-context > p {
-    font-size: 12px;
-  }
   .league-objectives .catalog-index {
-    margin-top: 12px;
-    padding-top: 10px;
+    margin-bottom: 14px;
     gap: 6px;
   }
   .league-objectives .catalog-index button {
@@ -504,15 +596,11 @@
     padding: 8px 0 14px;
     font-size: 11px;
   }
-  .league-objectives .catalog-grid,
-  .league-objectives .objective-family-section > .grid {
+  .league-objectives .catalog-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .league-objectives .catalog-sections {
     gap: 24px;
-  }
-  .league-objectives .catalog-family-block {
-    padding: 12px;
   }
   .league-objectives
     .catalog-objective-card
@@ -526,30 +614,41 @@
   .league-objectives .catalog-group-heading h2 {
     font-size: 17px;
   }
-  .league-objectives .objective-family-controls {
-    padding: 10px;
-  }
+  /* En móvil el chip se toca con el dedo: 44 px de blanco. */
   .league-objectives .objective-family-civ {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
+  }
+  /* Las 25 banderas en cinco filas empujaban la familia a un bloque de casi mil
+     píxeles. En una sola fila que se desplaza —el mismo gesto que el riel de las
+     fichas— el blanco de 44 px no cambia y la cabeza no se pierde de vista. */
+  .league-objectives .objective-family-controls > ul {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .league-objectives .objective-family-controls > ul::-webkit-scrollbar {
+    display: none;
+  }
+  .league-objectives .objective-family-civ > span {
+    width: 32px;
+    height: 32px;
   }
   .league-objectives .objective-family-track > li {
     width: 244px;
     flex-basis: 244px;
   }
-  .league-objectives .catalog-empty {
-    padding: 32px 18px;
-    min-height: 240px;
-  }
   .league-objectives .catalog-skeleton-title {
-    height: 48px;
+    width: 160px;
+    height: 26px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .league-objectives .catalog-skeleton {
     animation: none;
   }
-  .league-objectives .catalog-objective-card {
+  .league-objectives .catalog-objective-card,
+  .league-objectives .objective-embedded {
     transition: none;
   }
 }

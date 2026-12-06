@@ -38,7 +38,7 @@ export function ParticipantTabs({ profileId }: { profileId: number }) {
   return (
     <nav
       aria-label="Vistas del participante"
-      className="overflow-x-auto overscroll-x-contain"
+      className="participant-tabs overflow-x-auto overscroll-x-contain"
     >
       <ul className="flex w-max items-center gap-1 rounded-full border border-line bg-surface p-1">
         {TABS.map((tab) => {
@@ -50,7 +50,7 @@ export function ParticipantTabs({ profileId }: { profileId: number }) {
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                className={`block whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium transition-colors ${
+                className={`block whitespace-nowrap rounded-full px-4 py-3 text-sm font-medium transition-colors ${
                   active
                     ? "bg-accent/15 text-accent"
                     : "text-muted hover:bg-surface-raised hover:text-foreground"

@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { AccessPanel } from "@/components/access-shell";
 import { LoginForm } from "./login-form";
 
 /**
@@ -16,26 +17,26 @@ import { LoginForm } from "./login-form";
  */
 export function LoginPanel({ message }: { message?: string }) {
   return (
-    <div className="w-full max-w-sm rounded-lg border border-line bg-surface p-6">
+    <AccessPanel>
       <Image
         src="/imagenes/marca/emblema-256.png"
         alt="Emblema de la Liga Hispana de Age of Empires IV"
         width={56}
         height={56}
-        className="mb-4 size-14"
+        className="access-emblem"
       />
-      <h1 className="mb-1 text-xl font-semibold text-foreground">Panel de administración</h1>
-      <div className="mb-6">
-        <p className="text-sm text-muted">
+      <h1>Panel de administración</h1>
+      <div>
+        <p className="access-lead">
           Solo para la organización. Inicia sesión con tu cuenta de Supabase.
         </p>
         {message ? (
-          <p role="alert" className="mt-2 text-sm text-danger">
+          <p role="alert" className="access-error">
             {message}
           </p>
         ) : null}
       </div>
       <LoginForm />
-    </div>
+    </AccessPanel>
   );
 }

@@ -23,12 +23,12 @@ export const metadata: Metadata = {
 };
 
 /**
- * Detalle del relleno de la ventana, debajo del `headline`.
+ * Detalle del relleno de la ventana, debajo del "headline".
  *
- * El `headline` solo nombra el relleno cuando la pasada truncó; esta línea está
+ * El "headline" solo nombra el relleno cuando la pasada truncó; esta línea está
  * siempre que hay rastro, con el contador vivo de aprobados pendientes y el
- * veredicto de `backfillStalled`. Sin rastro no se pinta: el contador sale de la
- * base y no de la pasada, así que «completo» o «atascado» afirmarían un estado
+ * veredicto de "backfillStalled". Sin rastro no se pinta: el contador sale de la
+ * base y no de la pasada, así que "completo" o "atascado" afirmarían un estado
  * que nadie ha medido.
  */
 function backfillDetail(pending: number, stalled: boolean | null): string {
@@ -50,15 +50,15 @@ function backfillDetail(pending: number, stalled: boolean | null): string {
  * alta y listado.
  *
  * Los contadores de jugadores salen de consultas directas a la base y no del DAL
- * porque son agregados que `getAdminParticipants()` no publica. El de partidas
- * tampoco sale del DAL: es la suma de `PlayerScore` de la versión activa del
- * ruleset, la misma que la columna «Partidas» de la tabla y que la clasificación
+ * porque son agregados que getAdminParticipants() no publica. El de partidas
+ * tampoco sale del DAL: es la suma de PlayerScore de la versión activa del
+ * ruleset, la misma que la columna "Partidas" de la tabla y que la clasificación
  * pública. El listado, en cambio, sí pasa por el DAL.
  */
 export default async function AdminPage() {
   await requireAdmin();
 
-  // El acceso ya está resuelto y memoizado por `requireAdmin()`; se lee para
+  // El acceso ya está resuelto y memoizado por requireAdmin(); se lee para
   // ofrecer la reversión de una expulsión solo a quien puede crearla.
   const access = await getAdminAccess();
 
@@ -67,12 +67,10 @@ export default async function AdminPage() {
       db.player.count(),
       db.player.count({ where: { status: "APPROVED" } }),
       db.player.count({ where: { status: "PENDING" } }),
-      // Las partidas del torneo no son las filas de `Match`: ahí entra todo lo
-      // que importa el sincronizador —cualquier ladder, el histórico anterior a
-      // la ventana y lo previo a la inscripción de cada jugador—. La cifra que
-      // vale es la que ya suma el motor de puntos por participante aprobado, así
-      // que se agrega `PlayerScore` de la versión activa en vez de recontar
-      // partidas aquí.
+      // Las partidas del torneo no son las filas de Match: ahí entra todo lo que
+      // importa el sincronizador y lo previo a la inscripción de cada jugador. La
+      // cifra que vale es la que ya suma el motor de puntos por participante
+      // aprobado, así que se agrega PlayerScore de la versión activa.
       db.playerScore.aggregate({
         where: { ruleSetVersion: RULESET_VERSION },
         _sum: { matches: true },
@@ -80,41 +78,37 @@ export default async function AdminPage() {
       getSyncHealth(),
     ]);
 
-  // `_sum` llega `null` cuando no hay ninguna fila de la versión activa: el
-  // resumen enseña 0, no un hueco.
+  // _sum llega null cuando no hay ninguna fila de la versión activa: el resumen
+  // enseña 0, no un hueco.
   const totalMatches = scoreTotals._sum.matches ?? 0;
 
   const participantsRead = await getAdminParticipants();
   const participants = participantsRead.status === "ok" ? participantsRead.data : [];
   const pending = participants.filter((player) => player.status === "PENDING");
 
-  // La lista de países y el estado del plazo se leen de `Setting`, y las dos
+  // La lista de países y el estado del plazo se leen de Setting, y las dos
   // lecturas degradan a su valor de respaldo en vez de tumbar el panel: la lista,
   // a la de por defecto; el plazo, a cerrado. El servidor vuelve a comprobar
-  // ambas al guardar —el país en el alta y el plazo en el alta y en el envío
-  // público—, así que una lectura degradada aquí no abre nada por accidente. Van
-  // en paralelo porque son independientes.
+  // ambas al guardar, así que una lectura degradada aquí no abre nada.
   const [countries, registrationOpen] = await Promise.all([
     readCountries().catch(() => [...DEFAULT_COUNTRIES]),
     readRegistrationOpen().catch(() => DEFAULT_REGISTRATION_OPEN),
   ]);
 
   // La verificación del alta por privado se apaga sola si falta cualquiera de sus
-  // cuatro credenciales, y sin aviso eso solo se nota por lo que **no** pasa: el
-  // alta queda aprobada y la persona no recibe nada. Se lee una vez y alimenta las
-  // dos caras del mismo hecho: el aviso de arriba y la pista del campo de estado.
+  // cuatro credenciales, y sin aviso eso solo se nota por lo que no pasa: el alta
+  // queda aprobada y la persona no recibe nada. Se lee una vez y alimenta las dos
+  // caras del mismo hecho: el aviso de arriba y la pista del campo de estado.
   const missingVerificationEnv = missingDiscordVerificationEnv();
   const discordVerificationEnabled = missingVerificationEnv.length === 0;
 
-  // `syncHealth` es un `PublicRead`: `status` distingue "no se ha podido leer" de
-  // "leído", y `data.degraded`/`data.stale` son el estado del sincronizador. Son
-  // dos cosas distintas y por eso no comparten nombre.
+  // syncHealth es un PublicRead: status distingue "no se ha podido leer" de
+  // "leído", y data.degraded/data.stale son el estado del sincronizador.
   const syncState = syncHealth.status === "ok" ? syncHealth.data : null;
   const syncAlarm = syncState !== null && (syncState.degraded || syncState.stale);
 
-  // El resumen se lee como una línea de registro ("Jugadores 24 · Aprobados 18
-  // …"), no como cuatro tarjetas iguales con el número en grande: la única cifra
-  // que se destaca es la de pendientes, que es la que pide una acción.
+  // El resumen se lee como una banda de cifras, no como cuatro tarjetas iguales:
+  // la única cifra que se destaca es la de pendientes, que es la que pide actuar.
   const stats = [
     { label: "Jugadores", value: totalPlayers, highlight: false },
     { label: "Aprobados", value: approvedPlayers, highlight: false },
@@ -122,31 +116,18 @@ export default async function AdminPage() {
     { label: "Partidas", value: totalMatches, highlight: false },
   ];
 
-  // El estado del sincronizador va en **su propia tarjeta, a la derecha del
-  // resumen y del mismo ancho** (`lg:grid-cols-2`): son dos cosas distintas —cuántos
-  // jugadores hay, y cómo va la última pasada— y el `headline` es texto que crece
-  // con la longitud del motivo, así que en una sola línea compartida empujaba al
-  // resumen. Por debajo de `lg` se apilan. El botón vive en esa tarjeta, arriba a
-  // la derecha, porque es la acción de esa sección. El `headline` lo redacta el
-  // servidor (`getSyncHealth()`); aquí no se reimplementa. Los motivos de cada
-  // jugador que falló van en línea y no en un enlace, porque no hay ninguna otra
-  // pantalla que los muestre: `/admin/alertas` está reservada para anomalías de
-  // participantes. Sin el motivo literal de la API el aviso no serviría de nada,
-  // ya que no dice si hay que corregir un `profileId` o solo esperar a que
-  // AoE4World pare de limitar.
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       <AdminPageHeader
         title="Participantes"
         description="Altas y aprobaciones del torneo: solo los aprobados entran en la clasificación. Un inactivo no participa en esta edición hasta que se reinscribe."
       />
 
-      {/* El aviso va aquí, entre el titular y el resumen, porque es lo primero que
-          hay que leer antes de dar un alta y así entra en la primera pantalla sin
-          desplazarse. Es un estado persistente, no un suceso: no lleva `role` ni se
-          anuncia solo. Se dice la consecuencia concreta —aprobar aprueba— porque el
-          fallo real no es que falte una variable, es que el alta se da por buena sin
-          que nadie lo sepa. */}
+      {/* El aviso va entre el titular y la banda de cifras, porque es lo primero
+          que hay que leer antes de dar un alta. Es un estado persistente, no un
+          suceso: no lleva role ni se anuncia solo. Se dice la consecuencia
+          concreta —aprobar aprueba— porque el fallo real no es que falte una
+          variable, es que el alta se da por buena sin que nadie lo sepa. */}
       {discordVerificationEnabled ? null : (
         <Callout tone="warning" title="Verificación del alta por privado desactivada">
           <p className="max-w-[70ch]">
@@ -173,122 +154,99 @@ export default async function AdminPage() {
         </Callout>
       )}
 
-      {/* Resumen y sincronización, en dos tarjetas de la mitad de ancho cada una
-          (`lg:grid-cols-2`): el resumen son cuatro cifras cortas y el estado es
-          texto largo más un botón, así que a mitades los dos tienen su sitio sin
-          que el segundo tenga que empujar al primero. Por debajo de `lg` se
-          apilan, que es lo razonable cuando no hay ancho para dos columnas.
-          El botón va en la derecha porque pertenece a lo que describe: forzar una
-          pasada es actuar sobre el estado del sincronizador, no sobre el resumen
-          de jugadores. */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <section
-          aria-label="Resumen del torneo"
-          className="thread-top relative overflow-hidden rounded-lg border border-line bg-surface px-5 py-4"
-        >
-          {/* `flex h-full` y `content-center` en el `<dl>`: la rejilla estira las dos
-              tarjetas a la misma altura y el resumen solo tiene una línea de
-              cifras, así que sin esto se quedaba pegada arriba con el hueco
-              debajo, mientras la de al lado crece con el `headline` y el botón. */}
-          <dl className="flex h-full flex-wrap content-center items-baseline gap-x-6 gap-y-2">
-            {stats.map((stat, index) => (
-              <div
-                key={stat.label}
-                className={`flex items-baseline gap-2 ${
-                  index > 0 ? "sm:border-l sm:border-line sm:pl-6" : ""
-                }`}
-              >
-                <dt className="text-sm text-muted">{stat.label}</dt>
-                <dd
-                  className={`text-base font-semibold tabular-nums ${
-                    stat.highlight ? "text-accent" : "text-foreground"
-                  }`}
-                >
-                  {stat.value.toLocaleString("es-ES")}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </section>
-
-        <section
-          aria-label="Sincronización"
-          className={`rounded-lg border bg-surface px-5 py-4 ${
-            syncAlarm ? "border-loss/40" : "border-line"
-          }`}
-        >
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm text-muted">Sincronización</h2>
-              <p
-                className={`mt-1 text-sm leading-relaxed ${
-                  syncAlarm ? "text-loss" : "text-muted"
-                }`}
-              >
-                {syncState !== null
-                  ? syncState.headline
-                  : "No se ha podido leer el estado del sincronizador."}
-              </p>
-              {syncState?.lastRun ? (
-                /* Un paso por debajo del `headline` (`text-xs` frente a `text-sm`):
-                   es su detalle, no otro titular. Se tiñe de `loss` solo cuando el
-                   relleno está atascado, que es el único caso que no siempre levanta
-                   el aviso de la tarjeta y sí pide una intervención. */
-                <p
-                  className={`mt-1 text-xs ${
-                    syncState.backfillStalled === true ? "text-loss" : "text-muted"
-                  }`}
-                >
-                  {backfillDetail(syncState.backfillPending, syncState.backfillStalled)}
-                </p>
-              ) : null}
-            </div>
-
-            {/* El botón está arriba a la derecha de su propia tarjeta y no debajo
-                del texto: es la acción de la sección y así se ve aunque el
-                `headline` ocupe tres líneas. Con ancho de sobra se queda a la
-                derecha; si no cabe, `flex-wrap` lo baja a una línea propia. */}
-            <div className="shrink-0">
-              <SyncNowButton />
-            </div>
+      {/* Resumen y sincronización comparten una sola banda cerrada por filetes:
+          son dos lecturas del mismo estado —cuántos jugadores hay y cómo va la
+          última pasada—, así que no necesitan dos cajas. A partir de lg se
+          separan en dos columnas con un filete vertical; por debajo se apilan. */}
+      <section aria-label="Resumen y sincronización" className="border-y border-line">
+        <div className="flex flex-col divide-y divide-line lg:grid lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:divide-x lg:divide-y-0">
+          <div className="py-3 lg:pr-6">
+            <dl className="flex flex-wrap items-baseline gap-x-8 gap-y-3">
+              {stats.map((stat) => (
+                <div key={stat.label} className="flex flex-col gap-0.5">
+                  <dt className="text-xs text-muted">{stat.label}</dt>
+                  <dd
+                    className={`text-xl font-[650] tabular-nums ${
+                      stat.highlight ? "text-accent" : "text-foreground"
+                    }`}
+                  >
+                    {stat.value.toLocaleString("es-ES")}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </div>
 
-          {/* Los lotes van por encima de los fallos por jugador porque un solo lote
-              caído explica hasta 50 de esos fallos: leerlos al revés haría buscar la
-              causa jugador a jugador. El aviso de la API cierra la tarjeta como nota
-              al pie, que es lo que es: contexto de AoE4World, no un fallo nuestro. */}
-          {syncState?.gamesBatchErrors.length ? (
-            <ul
-              aria-label="Errores de lote del masivo"
-              className="mt-3 flex flex-col gap-1 border-t border-line pt-3 text-xs text-muted"
-            >
-              {syncState.gamesBatchErrors.map((lote) => (
-                <li key={lote.batch} className="break-words">
-                  <span className="text-foreground">Lote {lote.batch}</span> (ids{" "}
-                  {lote.firstProfileId}–{lote.lastProfileId}): {lote.error}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <div className="py-3 lg:pl-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
+              <div className="min-w-0 flex-1">
+                <h2
+                  className={`text-xs font-medium ${syncAlarm ? "text-loss" : "text-muted"}`}
+                >
+                  Sincronización
+                </h2>
+                <p
+                  className={`mt-1 text-sm leading-relaxed ${
+                    syncAlarm ? "text-loss" : "text-foreground"
+                  }`}
+                >
+                  {syncState !== null
+                    ? syncState.headline
+                    : "No se ha podido leer el estado del sincronizador."}
+                </p>
+                {syncState?.lastRun ? (
+                  <p
+                    className={`mt-1 text-xs ${
+                      syncState.backfillStalled === true ? "text-loss" : "text-muted"
+                    }`}
+                  >
+                    {backfillDetail(syncState.backfillPending, syncState.backfillStalled)}
+                  </p>
+                ) : null}
+              </div>
 
-          {syncState?.lastRun?.failures.length ? (
-            <ul className="mt-3 flex flex-col gap-1 border-t border-line pt-3 text-xs text-muted">
-              {syncState.lastRun.failures.map((fallo) => (
-                <li key={fallo.profileId} className="break-words">
-                  <span className="text-foreground">{fallo.name}</span> (
-                  {fallo.profileId}): {fallo.error}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+              <div className="self-start sm:shrink-0">
+                <SyncNowButton />
+              </div>
+            </div>
 
-          {syncState?.apiNotice ? (
-            <p className="mt-3 break-words text-xs text-muted">
-              Aviso de AoE4World: {syncState.apiNotice}
-            </p>
-          ) : null}
-        </section>
-      </div>
+            {/* Los lotes van por encima de los fallos por jugador porque un solo
+                lote caído explica hasta 50 de esos fallos: leerlos al revés haría
+                buscar la causa jugador a jugador. El aviso de la API cierra la
+                banda como nota al pie, que es lo que es: contexto de AoE4World. */}
+            {syncState?.gamesBatchErrors.length ? (
+              <ul
+                aria-label="Errores de lote del masivo"
+                className="mt-3 flex flex-col gap-1 border-t border-line pt-3 text-xs text-muted"
+              >
+                {syncState.gamesBatchErrors.map((lote) => (
+                  <li key={lote.batch} className="break-words">
+                    <span className="text-foreground">Lote {lote.batch}</span> (ids{" "}
+                    {lote.firstProfileId}–{lote.lastProfileId}): {lote.error}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {syncState?.lastRun?.failures.length ? (
+              <ul className="mt-3 flex flex-col gap-1 border-t border-line pt-3 text-xs text-muted">
+                {syncState.lastRun.failures.map((fallo) => (
+                  <li key={fallo.profileId} className="break-words">
+                    <span className="text-foreground">{fallo.name}</span> (
+                    {fallo.profileId}): {fallo.error}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+
+            {syncState?.apiNotice ? (
+              <p className="mt-3 break-words text-xs text-muted">
+                Aviso de AoE4World: {syncState.apiNotice}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      </section>
 
       {pendingPlayers > 0 ? (
         <SectionCard
@@ -302,10 +260,9 @@ export default async function AdminPage() {
             </span>
           }
         >
-          {/* La primera frase es la corrección de la issue 119: aprobar un alta
-              sujeta a verificación **no** la aprueba, manda el privado y la deja
-              pendiente. El resto sigue siendo verdad para las dos clases de alta:
-              aprobar no trae partidas ni recalcula en el momento. */}
+          {/* Aprobar un alta sujeta a verificación no la aprueba: el bot manda un
+              privado y sigue pendiente hasta que la persona confirme. Entra en la
+              clasificación en la siguiente sincronización. */}
           <Callout tone="info">
             Aprobar un alta sujeta a verificación por Discord no la aprueba: el bot manda
             un privado y sigue pendiente hasta que la persona confirme. Entra en la
@@ -314,9 +271,9 @@ export default async function AdminPage() {
           </Callout>
 
           {/* La banda de avisos va una sola vez por cola y por encima de las filas:
-              aquí viven los botones de estado (`PlayerStatusActions`), que ya solo
+              aquí viven los botones de estado (PlayerStatusActions), que ya solo
               usa esta cola, y su éxito se pinta ahí porque la fila afectada deja
-              de estar pendiente y desaparece de esta lista. */}
+              de estar pendiente. */}
           <div className="mt-4">
             <ActionFeedbackProvider>
               <ul className="divide-y divide-line">
@@ -348,15 +305,15 @@ export default async function AdminPage() {
         </SectionCard>
       ) : null}
 
+      {/* El alta es una acción secundaria del día a día: se pliega para no empujar
+          la lista fuera de la primera pantalla, pero su titular sigue siendo un h2
+          dentro del propio summary, así que no se pierde del esquema. */}
       <section>
-        <details open className="group">
-          {/* El titular es el propio `<summary>`: conserva la jerarquía de la
-              página (sigue siendo un `<h2>` dentro del resumen) y a la vez es el
-              control que pliega la sección. Sin el `<h2>` el encabezado se
-              perdería del esquema; sin el `<summary>` no habría forma de
-              plegarla. El chevron gira al abrir y respeta `motion-reduce`. */}
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-foreground transition-colors hover:text-accent [&::-webkit-details-marker]:hidden">
-            <h2 className="text-lg font-medium">Añadir jugador</h2>
+        <details className="group border-t border-line pt-3">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-foreground transition-colors hover:text-accent-strong [&::-webkit-details-marker]:hidden">
+            <h2 className="font-sans text-[1.1875rem] font-[650] leading-[1.3]">
+              Añadir jugador
+            </h2>
             <svg
               viewBox="0 0 12 12"
               aria-hidden="true"
@@ -383,10 +340,13 @@ export default async function AdminPage() {
       </section>
 
       <section>
-        <h2 className="mb-3 text-lg font-medium">Todos los jugadores</h2>
+        <h2 className="mb-3 font-sans text-[1.1875rem] font-[650] leading-[1.3]">
+          Todos los jugadores
+        </h2>
 
         {participantsRead.status === "degraded" ? (
           <EmptyState
+            variant="flat"
             title="No se ha podido leer la lista de jugadores"
             body="La base de datos no ha respondido. Vuelve a intentarlo en unos minutos para ver el listado."
           />

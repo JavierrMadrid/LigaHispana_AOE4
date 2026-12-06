@@ -4,6 +4,7 @@ import { EmptyState } from "@/components/empty-state";
 import { ObjectiveIcon } from "@/components/objective-icon";
 import { PageSizeSelect } from "@/components/page-size-select";
 import { Pagination } from "@/components/pagination";
+import { TableScroller } from "@/components/admin/table";
 import { SortableHeaderLink } from "@/components/sortable-header";
 import {
   getAdminMatchHistory,
@@ -213,6 +214,7 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
 
       {history.status === "degraded" ? (
         <EmptyState
+          variant="flat"
           title="No se ha podido leer el historial"
           body="La base de datos no ha respondido. Vuelve a intentarlo en unos minutos."
         />
@@ -222,6 +224,7 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
 
           {history.data.rows.length === 0 ? (
             <EmptyState
+              variant="flat"
               title={
                 hasFilters
                   ? "Ninguna ganancia coincide con los filtros"
@@ -235,8 +238,8 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
             />
           ) : (
             <>
-              <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-line lg:max-h-[70vh] lg:overflow-y-auto">
-                <table className="w-full text-left text-sm">
+              <TableScroller>
+                <table className="admin-table">
                   <caption className="sr-only">
                     Victorias que suman, logros cumplidos y cambios de poseedor
                     de las competiciones: fecha, resultado o marca de objetivo y
@@ -245,7 +248,7 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
                     como tal y no suma. Por debajo de la pantalla mediana la fecha se
                     lee dentro de la descripción.
                   </caption>
-                  <thead className="bg-surface text-muted">
+                  <thead className="text-muted">
                     <tr>
                       <SortableHeaderLink
                         column="fecha"
@@ -253,11 +256,11 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
                         sort={history.data.sort}
                         basePath="/admin/historial"
                         query={query}
-                        className="hidden w-44 px-4 py-3 font-medium md:table-cell"
+                        className="hidden w-44 px-3 py-2 font-medium md:table-cell"
                       />
                       <th
                         scope="col"
-                        className="w-28 bg-surface px-4 py-3 font-medium"
+                        className="w-28 px-3 py-2 font-medium"
                       >
                         Resultado
                       </th>
@@ -265,7 +268,7 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
                           acciones no son un dato ordenable. */}
                       <th
                         scope="col"
-                        className="bg-surface px-4 py-3 font-medium lg:sticky lg:top-0 lg:z-10"
+                        className="px-3 py-2 font-medium lg:sticky lg:top-0 lg:z-10"
                       >
                         Descripción
                       </th>
@@ -290,7 +293,7 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
 
                       return (
                         <tr key={row.id} className={rowClassName}>
-                          <td className="hidden whitespace-nowrap px-4 py-3 align-top text-muted md:table-cell">
+                          <td className="hidden whitespace-nowrap px-3 py-2 align-top text-muted md:table-cell">
                             <time
                               dateTime={row.startedAt.toISOString()}
                               title={formatAbsoluteTime(row.startedAt)}
@@ -300,7 +303,7 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
                             </time>
                           </td>
 
-                          <td className="px-4 py-3 align-top">
+                          <td className="px-3 py-2 align-top">
                             {row.objective !== null ? (
                               <span
                                 className={`inline-block rounded-full border px-2 py-0.5 text-xs font-medium ${OBJECTIVE_STYLE}`}
@@ -320,7 +323,7 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
                             )}
                           </td>
 
-                          <td className="px-4 py-3 align-top">
+                          <td className="px-3 py-2 align-top">
                             {/* La fecha es una columna secundaria: por debajo de `md`
                                 se lee aquí, bajo la descripción, en vez de forzar
                                 el scroll horizontal de una tabla de tres columnas. */}
@@ -384,7 +387,7 @@ export default async function MatchHistoryPage({ searchParams }: PageProps<"/adm
                     })}
                   </tbody>
                 </table>
-              </div>
+              </TableScroller>
 
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <PageSizeSelect />

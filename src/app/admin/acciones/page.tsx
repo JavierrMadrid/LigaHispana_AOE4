@@ -6,6 +6,7 @@ import { ActionFeedbackProvider } from "@/components/action-feedback";
 import { EmptyState } from "@/components/empty-state";
 import { PageSizeSelect } from "@/components/page-size-select";
 import { Pagination } from "@/components/pagination";
+import { TableScroller } from "@/components/admin/table";
 import { SortableHeaderLink } from "@/components/sortable-header";
 import { getAdminActions } from "@/lib/admin";
 import { isRevertibleActionType } from "@/lib/admin-revert";
@@ -112,8 +113,8 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
   const listado =
     page === null ? null : (
       <>
-        <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-line lg:max-h-[70vh] lg:overflow-y-auto">
-          <table className="w-full text-left text-sm">
+        <TableScroller>
+          <table className="admin-table">
             <caption className="sr-only">
               Acciones de la organización: fecha, resumen de lo hecho con su tipo y
               correo del admin que la ejecutó. Por debajo de la pantalla mediana la
@@ -122,7 +123,7 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
                 ? " Hay además una columna con la acción de deshacer o la marca de que la fila ya está deshecha."
                 : null}
             </caption>
-            <thead className="bg-surface text-muted">
+            <thead className="text-muted">
               <tr>
                 <SortableHeaderLink
                   column="fecha"
@@ -130,7 +131,7 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
                   sort={page.sort}
                   basePath="/admin/acciones"
                   query={query}
-                  className="hidden w-44 px-4 py-3 font-medium md:table-cell"
+                  className="hidden w-44 px-3 py-2 font-medium md:table-cell"
                 />
                 <SortableHeaderLink
                   column="tipo"
@@ -138,7 +139,7 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
                   sort={page.sort}
                   basePath="/admin/acciones"
                   query={query}
-                  className="px-4 py-3 font-medium"
+                  className="px-3 py-2 font-medium"
                 />
                 <SortableHeaderLink
                   column="admin"
@@ -146,10 +147,10 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
                   sort={page.sort}
                   basePath="/admin/acciones"
                   query={query}
-                  className="hidden px-4 py-3 font-medium lg:table-cell"
+                  className="hidden px-3 py-2 font-medium lg:table-cell"
                 />
                 {isSuperadmin ? (
-                  <th scope="col" className="px-4 py-3 text-right font-medium">
+                  <th scope="col" className="px-3 py-2 text-right font-medium">
                     Deshacer
                   </th>
                 ) : null}
@@ -158,7 +159,7 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
             <tbody className="divide-y divide-line">
               {page.rows.map((action) => (
                 <tr key={action.id}>
-                  <td className="hidden whitespace-nowrap px-4 py-3 align-top text-muted md:table-cell">
+                  <td className="hidden whitespace-nowrap px-3 py-2 align-top text-muted md:table-cell">
                     <time
                       dateTime={action.createdAt.toISOString()}
                       title={formatAbsoluteTime(action.createdAt)}
@@ -168,7 +169,7 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
                     </time>
                   </td>
 
-                  <td className="px-4 py-3 align-top">
+                  <td className="px-3 py-2 align-top">
                     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
                       {/* El `summary` ya viene redactado en español y con los
                           nombres resueltos: se pinta tal cual, sin reinterpretarlo. */}
@@ -193,12 +194,12 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
                     </div>
                   </td>
 
-                  <td className="hidden px-4 py-3 align-top text-muted lg:table-cell">
+                  <td className="hidden px-3 py-2 align-top text-muted lg:table-cell">
                     <span className="break-all">{action.actorEmail}</span>
                   </td>
 
                   {isSuperadmin ? (
-                    <td className="px-4 py-3 text-right align-top">
+                    <td className="px-3 py-2 text-right align-top">
                       {action.revertedAt !== null ? (
                         <div className="flex flex-col items-end gap-1">
                           <span className="inline-block rounded-full border border-line-strong px-2 py-0.5 text-xs font-medium text-muted">
@@ -232,7 +233,7 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroller>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <PageSizeSelect />
@@ -269,11 +270,13 @@ export default async function AdminActionsPage({ searchParams }: PageProps<"/adm
 
       {page === null ? (
         <EmptyState
+          variant="flat"
           title="No se ha podido leer el historial"
           body="La base de datos no ha respondido. Vuelve a intentarlo en unos minutos."
         />
       ) : page.rows.length === 0 ? (
         <EmptyState
+          variant="flat"
           title="Todavía no hay acciones registradas"
           body="Aquí se anotarán las altas, bajas y ediciones de jugadores, sus aprobaciones y rechazos, y los cambios de puntos de una partida, con quién los hizo."
         />

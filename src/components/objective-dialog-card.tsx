@@ -32,6 +32,17 @@ type ObjectiveDialogCardProps = {
   highlightProfileId?: number | null;
   /** Aclaración extra de la tarjeta cerrada (cómo puntúa una familia). */
   note?: ReactNode;
+  /**
+   * `card` pinta el cromo propio (fondo, filete, radio y `BorderGlow`) de una
+   * tarjeta suelta. `embedded` lo quita: sin caja, sin halo y sin radio, para
+   * vivir dentro de la superficie de una familia sin ser una tarjeta dentro de
+   * otra. Conserva el botón que abre la clasificación, el foco, la cifra y el
+   * progreso; el hover lo resuelve la fila (ver `.objective-embedded` en
+   * `objectives.css`).
+   */
+  variant?: "card" | "embedded";
+  /** Nivel del título; `h4` en los subobjetivos de una familia. */
+  titleAs?: "h3" | "h4";
 };
 
 /**
@@ -52,31 +63,53 @@ export function ObjectiveDialogCard({
   heightClass = "h-full",
   highlightProfileId = null,
   note,
+  variant = "card",
+  titleAs = "h3",
   catalog = false,
 }: ObjectiveDialogCardProps) {
   const [open, setOpen] = useState(false);
 
+  const summary = (
+    <ObjectiveSummary
+      option={option}
+      mapPool={mapPool}
+      actionLabel={actionLabel}
+      note={note}
+      titleAs={titleAs}
+    />
+  );
+  /* El botón cubre la superficie entera del objetivo y deja un único destino de
+     tabulación. Va dentro del cromo (o de la fila embebida) para que el halo y
+     el hover sigan recibiendo el puntero. */
+  const trigger = (
+    <button
+      type="button"
+      onClick={() => setOpen(true)}
+      aria-label={`${actionLabel}: ${option.label}`}
+      className="absolute inset-0 z-10 rounded-lg"
+    />
+  );
+
   return (
     <>
-      <BorderGlow
-        className={`${heightClass}${catalog ? " catalog-objective-card" : ""}`}
-        {...(catalog ? { backgroundColor: "#122039", borderRadius: 6, glowRadius: 6, fillOpacity: 0.16, glowIntensity: 0.45 } : {})}
-      >
-        <ObjectiveSummary
-          option={option}
-          mapPool={mapPool}
-          actionLabel={actionLabel}
-          note={note}
-        />
-        {/* El botón cubre la tarjeta entera; va dentro del `BorderGlow` para que
-            el halo siga recibiendo el puntero. */}
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label={`${actionLabel}: ${option.label}`}
-          className="absolute inset-0 z-10 rounded-lg"
-        />
-      </BorderGlow>
+      {variant === "embedded" ? (
+        <div
+          className={["objective-embedded relative", heightClass]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {summary}
+          {trigger}
+        </div>
+      ) : (
+        <BorderGlow
+          className={`${heightClass}${catalog ? " catalog-objective-card" : ""}`}
+          {...(catalog ? { backgroundColor: "#122039", borderRadius: 6, glowRadius: 6, fillOpacity: 0.16, glowIntensity: 0.45 } : {})}
+        >
+          {summary}
+          {trigger}
+        </BorderGlow>
+      )}
 
       {open ? (
         <ObjectiveFlipDialog

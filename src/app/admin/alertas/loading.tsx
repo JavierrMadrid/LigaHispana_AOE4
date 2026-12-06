@@ -23,19 +23,19 @@ export default function Loading() {
           <span className="h-4 w-full max-w-[70ch] rounded bg-surface-raised" />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="h-10 w-28 rounded-md bg-surface-raised" />
-          <span className="h-10 w-40 rounded-md bg-surface-raised" />
+          <span className="h-11 w-28 rounded-sm bg-surface-raised" />
+          <span className="h-11 w-40 rounded-sm bg-surface-raised" />
         </div>
       </div>
 
       <div aria-hidden="true" className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="h-10 w-full rounded-md bg-surface-raised sm:w-[260px]" />
-          <span className="h-10 w-40 rounded-md bg-surface-raised" />
-          <span className="h-10 w-32 rounded-md bg-surface-raised" />
+          <span className="h-11 w-full rounded-sm bg-surface-raised sm:w-[260px]" />
+          <span className="h-11 w-40 rounded-sm bg-surface-raised" />
+          <span className="h-11 w-32 rounded-sm bg-surface-raised" />
         </div>
 
-        <div className="overflow-hidden rounded-lg border border-line">
+        <div className="overflow-hidden rounded-md border border-line">
           <div className="h-11 border-b border-line bg-surface" />
           <div className="divide-y divide-line">
             {[0, 1, 2, 3, 4, 5, 6, 7].map((row) => (

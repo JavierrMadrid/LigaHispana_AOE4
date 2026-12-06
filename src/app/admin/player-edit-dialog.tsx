@@ -28,10 +28,10 @@ const initialState: PlayerFormState = { error: null, message: null };
 const GENERIC_ERROR = "No se ha podido completar la acción.";
 
 const VERIFICATION_RESEND_CLASS =
-  "h-10 whitespace-nowrap rounded-md border border-accent/40 px-3 text-xs text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-60";
+  "h-11 whitespace-nowrap rounded-sm border border-accent/40 px-3 text-xs text-accent transition-colors hover:bg-accent/10 disabled:cursor-not-allowed disabled:opacity-60";
 
 const VERIFICATION_SKIP_CLASS =
-  "h-10 whitespace-nowrap rounded-md border border-line-strong px-3 text-xs text-muted transition-colors hover:bg-surface-raised hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60";
+  "h-11 whitespace-nowrap rounded-sm border border-line-strong px-3 text-xs text-muted transition-colors hover:bg-surface-raised hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60";
 
 /** Los siete campos que `updatePlayer` reescribe, ya como texto de formulario. */
 type EditFields = {
@@ -258,7 +258,7 @@ export function PlayerEditDialog({
       <button
         type="button"
         onClick={openDialog}
-        className="h-10 whitespace-nowrap rounded-md border border-line px-3 text-xs text-muted transition-colors hover:bg-surface-raised hover:text-foreground"
+        className="h-11 whitespace-nowrap rounded-sm border border-line px-2 text-xs lg:px-3 text-muted transition-colors hover:bg-surface-raised hover:text-foreground"
       >
         Editar
       </button>
@@ -269,7 +269,7 @@ export function PlayerEditDialog({
         closeDisabled={pending || verificationBusy}
         labelledBy={titleId}
         closeLabel="Cerrar la edición"
-        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-lg border border-line bg-surface p-0 text-foreground"
+        className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-md border border-line bg-surface p-0 text-foreground"
       >
         <div className="p-5">
           <h2 id={titleId} className="text-lg font-semibold text-foreground">
@@ -288,7 +288,7 @@ export function PlayerEditDialog({
               una transición, con el `playerId` en un `FormData` armado a mano. */}
           <section
             aria-labelledby={`${titleId}-verification`}
-            className="mt-4 rounded-md border border-line bg-background px-3 py-3"
+            className="mt-4 rounded-sm border border-line bg-background px-3 py-3"
           >
             <h3
               id={`${titleId}-verification`}
@@ -365,7 +365,7 @@ export function PlayerEditDialog({
                 un diálogo dentro de otro diálogo rompe la trampa de foco y el `Esc`
                 de la capa nativa. */}
             {confirmSkip ? (
-              <div className="mt-3 rounded-md border border-accent/40 bg-accent/5 px-3 py-3">
+              <div className="mt-3 rounded-sm border border-accent/40 bg-accent/5 px-3 py-3">
                 <p className="text-xs leading-relaxed text-muted">
                   El alta de {player.name} quedará aprobada sin que la persona haya
                   confirmado por privado, y entrará en la clasificación en la próxima
@@ -377,7 +377,7 @@ export function PlayerEditDialog({
                     type="button"
                     disabled={verificationBusy}
                     onClick={() => runVerification("approve-without")}
-                    className="h-10 rounded-md bg-accent px-3 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+                    className="h-11 rounded-sm bg-accent px-3 text-xs font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     Aprobar sin verificación
                   </button>
@@ -385,7 +385,7 @@ export function PlayerEditDialog({
                     type="button"
                     disabled={verificationBusy}
                     onClick={() => setConfirmSkip(false)}
-                    className="h-10 rounded-md border border-line px-3 text-xs text-foreground transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-60"
+                    className="h-11 rounded-sm border border-line px-3 text-xs text-foreground transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     Cancelar
                   </button>
@@ -396,7 +396,7 @@ export function PlayerEditDialog({
             {verificationFeedback !== null ? (
               <p
                 role={verificationFeedback.tone === "error" ? "alert" : "status"}
-                className={`mt-3 rounded-md border px-3 py-2 text-xs leading-relaxed ${
+                className={`mt-3 rounded-sm border px-3 py-2 text-xs leading-relaxed ${
                   verificationFeedback.tone === "error"
                     ? "border-loss/40 bg-loss/5 text-loss"
                     : "border-accent/40 bg-accent/5 text-foreground"
@@ -498,7 +498,7 @@ export function PlayerEditDialog({
             {feedback.error !== null ? (
               <p
                 role="alert"
-                className="rounded-md border border-loss/40 bg-loss/5 px-3 py-2 text-sm leading-relaxed text-loss"
+                className="rounded-sm border border-loss/40 bg-loss/5 px-3 py-2 text-sm leading-relaxed text-loss"
               >
                 {feedback.error}
               </p>
@@ -509,14 +509,14 @@ export function PlayerEditDialog({
                 type="button"
                 disabled={pending}
                 onClick={requestClose}
-                className="h-10 rounded-md border border-line px-3 text-sm text-foreground transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-11 rounded-sm border border-line px-3 text-sm text-foreground transition-colors hover:border-line-strong disabled:cursor-not-allowed disabled:opacity-60"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={pending}
-                className="h-10 rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
+                className="h-11 rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {pending ? "Guardando…" : "Guardar cambios"}
               </button>
@@ -541,14 +541,14 @@ export function PlayerEditDialog({
             type="button"
             data-autofocus
             onClick={() => setConfirmDiscard(false)}
-            className="h-10 rounded-md border border-line px-3 text-sm text-foreground transition-colors hover:border-line-strong"
+            className="h-11 rounded-sm border border-line px-3 text-sm text-foreground transition-colors hover:border-line-strong"
           >
             Seguir editando
           </button>
           <button
             type="button"
             onClick={discardChanges}
-            className="h-10 rounded-md bg-loss px-4 text-sm font-semibold text-accent-ink transition-colors hover:brightness-110"
+            className="h-11 rounded-sm bg-loss px-4 text-sm font-semibold text-accent-ink transition-colors hover:brightness-110"
           >
             Descartar
           </button>
@@ -608,7 +608,7 @@ function TextField({
         data-autofocus={autoFocus ? true : undefined}
         aria-describedby={hintId}
         autoComplete={autoComplete}
-        className="h-10 rounded-md border border-line bg-background px-3 text-foreground placeholder:text-muted"
+        className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
       />
       {hint !== undefined ? (
         <p id={hintId} className="text-xs leading-relaxed text-muted">
@@ -648,7 +648,7 @@ function SelectField({
         name={name}
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-10 rounded-md border border-line bg-background px-3 text-foreground"
+        className="h-11 rounded-sm border border-line bg-background px-3 text-foreground"
       >
         <option value="">{emptyLabel}</option>
         {options.map((option) => (

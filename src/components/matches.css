@@ -7,23 +7,12 @@
   gap: 24px;
   align-items: start;
 }
+/* El carril ya no lleva la introducción —vive arriba, con la medida común—:
+   empieza directamente por el resumen de recuentos y los enlaces de apoyo. */
 .league-matches .matches-context {
   min-width: 0;
 }
-.league-matches .matches-context h1 {
-  font: 600 25px/1.2 var(--font-cinzel), serif;
-  letter-spacing: -0.4px;
-  margin-bottom: 12px;
-}
-.league-matches .matches-context > p {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.65;
-}
 .league-matches .matches-context-summary {
-  border-top: 1px solid var(--line);
-  margin-top: 24px;
-  padding-top: 20px;
   display: grid;
   gap: 18px;
 }
@@ -333,14 +322,28 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
 }
+/* Todas las fichas comparten alto: la rejilla estira cada una al de su fila y
+   el mínimo deja respirar un 1v1 sin vaciarlo. Un formato con más filas de
+   jugadores crece, y las de su fila lo acompañan. */
 .league-matches .matches-card {
+  display: flex;
   min-width: 0;
+  min-height: 300px;
   border: 1px solid #344b6b;
   border-radius: 5px;
   background: #132138;
   overflow: hidden;
+}
+/* La ficha es una sola superficie en columna: cabecera y pie fijos, y la
+   alineación se ancla arriba; el aire de una fila estirada se queda antes del
+   pie, no repartido alrededor del contenido. */
+.league-matches .matches-card > article {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
 }
 .league-matches .matches-card:hover {
   border-color: #68809f;
@@ -350,6 +353,7 @@
 }
 .league-matches .matches-map {
   position: relative;
+  flex: 0 0 auto;
   height: 112px;
   overflow: hidden;
   background: #203752;
@@ -467,6 +471,7 @@
 }
 .league-matches .matches-card-meta {
   display: flex;
+  flex: 0 0 auto;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -483,14 +488,38 @@
   color: #efb19f;
 }
 .league-matches .matches-roster {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: flex-start;
   padding: 16px 14px;
 }
+/* Dos bandos iguales con el «vs» en el centro. Cada equipo comparte las dos
+   filas del duelo con subgrid: los rótulos arriba y los jugadores debajo, así
+   el «vs» se mide contra la fila de jugadores y no contra el bloque entero. */
 .league-matches .matches-duel {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  gap: 0 10px;
 }
 .league-matches .matches-team {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: 1 / span 2;
+  min-width: 0;
+}
+.league-matches .matches-duel > .matches-team:first-child {
+  grid-column: 1;
+}
+.league-matches .matches-duel > .matches-team:last-child {
+  grid-column: 3;
+}
+/* Los hijos del equipo son celdas del subgrid: sin esto su ancho mínimo
+   automático sería el del nombre completo y un alias largo se saldría de la
+   columna en vez de recortarse con puntos suspensivos. */
+.league-matches .matches-team > *,
+.league-matches .matches-roster > * {
   min-width: 0;
 }
 .league-matches .matches-team > p,
@@ -506,10 +535,22 @@
   gap: 14px;
 }
 .league-matches .matches-versus {
+  grid-column: 2;
+  grid-row: 2;
   align-self: center;
   justify-self: center;
-  color: #d6b568a1;
-  font: 500 11px var(--font-home-mono), monospace;
+  color: #d6b568d9;
+  font: 600 12px/1.4 var(--font-home-inter), sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: center;
+}
+/* Un jugador por bando: el «vs» se alinea con la línea del nombre, que es la
+   única referencia del duelo, en vez de colgar por encima de ella. */
+.league-matches
+  .matches-duel:has(.matches-team:first-child > ul > li:only-child)
+  .matches-versus {
+  align-self: start;
 }
 .league-matches .matches-player {
   display: flex;
@@ -600,41 +641,6 @@
   font-size: 12px;
   color: #dfc587;
 }
-.league-matches .matches-empty {
-  min-height: 280px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 16px;
-  padding: 40px 24px;
-  background: #102039;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-.league-matches .matches-empty > svg {
-  color: #a8bad4;
-}
-.league-matches .matches-empty h2,
-.league-matches .matches-empty h3 {
-  font: 550 22px/1.3 var(--font-home-inter), sans-serif;
-  letter-spacing: -0.4px;
-}
-.league-matches .matches-empty p {
-  max-width: 470px;
-  font-size: 14px;
-  line-height: 1.7;
-  color: var(--muted);
-}
-.league-matches .matches-empty a,
-.league-matches .matches-empty button {
-  margin-top: 4px;
-}
-.league-matches .matches-filtered-empty {
-  border: 0;
-  background: #0e1b2d;
-}
 .league-matches .matches-pagination {
   display: flex;
   align-items: center;
@@ -664,6 +670,24 @@
 .league-matches .matches-skeleton {
   animation: matches-pulse 1.8s ease-in-out infinite;
 }
+.league-matches .matches-skeleton-intro {
+  display: grid;
+  gap: 10px;
+  max-width: 460px;
+  margin-bottom: 24px;
+}
+.league-matches .matches-skeleton-title {
+  width: 232px;
+  height: 34px;
+  border-radius: 5px;
+  background: #172a45;
+}
+.league-matches .matches-skeleton-lead {
+  width: 100%;
+  height: 12px;
+  border-radius: 3px;
+  background: #12213a;
+}
 .league-matches .matches-skeleton-band {
   height: 102px;
   background: #172a45;
@@ -671,7 +695,7 @@
   margin-bottom: 20px;
 }
 .league-matches .matches-skeleton-card {
-  height: 250px;
+  min-height: 300px;
   background: #172a45;
   border: 1px solid #2f4666;
   border-radius: 5px;
@@ -691,42 +715,26 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
   }
-  .league-matches .matches-context {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 24px;
-  }
-  .league-matches .matches-context h1 {
-    font-size: 28px;
-    margin-bottom: 7px;
-  }
-  .league-matches .matches-context > p {
-    max-width: 500px;
-  }
   .league-matches .matches-context-summary {
-    grid-column: 2;
-    grid-row: 1/3;
     display: flex;
-    border: 0;
-    padding: 0;
-    margin: 0;
-    gap: 20px;
+    flex-wrap: wrap;
+    gap: 8px 32px;
   }
   .league-matches .matches-context-summary div {
-    display: block;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
   }
   .league-matches .matches-context-summary dt {
     font-size: 11px;
   }
   .league-matches .matches-context-summary dd {
-    margin-top: 6px;
-    font-size: 25px;
+    font-size: 22px;
   }
   .league-matches .matches-context-links {
     display: none;
   }
   .league-matches .matches-refresh-note {
-    grid-column: 1/-1;
     margin-top: 12px;
   }
 }
@@ -737,28 +745,9 @@
   .league-matches .matches-layout {
     gap: 16px;
   }
-  .league-matches .matches-context {
-    display: block;
-  }
-  .league-matches .matches-context h1 {
-    font-size: 26px;
-  }
-  .league-matches .matches-context > p {
-    font-size: 13px;
-  }
   .league-matches .matches-context-summary {
-    display: flex;
     justify-content: flex-start;
-    gap: 32px;
-    margin-top: 16px;
-    padding: 12px 0 0;
-    border-top: 1px solid var(--line);
-  }
-  .league-matches .matches-context-summary dt {
-    font-size: 11px;
-  }
-  .league-matches .matches-context-summary dd {
-    font-size: 22px;
+    gap: 12px 32px;
   }
   .league-matches .matches-refresh-note {
     font-size: 10px;
@@ -843,15 +832,28 @@
   .league-matches .matches-roster {
     padding: 16px;
   }
+  .league-matches .matches-card,
+  .league-matches .matches-skeleton-card {
+    min-height: 360px;
+  }
   .league-matches .matches-duel {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
     gap: 12px;
+  }
+  .league-matches .matches-duel > .matches-team:first-child,
+  .league-matches .matches-duel > .matches-team:last-child {
+    display: block;
+    grid-column: 1;
+    grid-row: auto;
   }
   .league-matches .matches-team > p {
     margin-bottom: 10px;
   }
   .league-matches .matches-versus {
     display: flex;
+    grid-column: 1;
+    grid-row: auto;
     align-items: center;
     gap: 10px;
     width: 100%;
@@ -887,17 +889,6 @@
   .league-matches .matches-card-footer {
     min-height: 42px;
   }
-  .league-matches .matches-empty {
-    min-height: 260px;
-    padding: 32px 20px;
-  }
-  .league-matches .matches-empty h2,
-  .league-matches .matches-empty h3 {
-    font-size: 20px;
-  }
-  .league-matches .matches-empty p {
-    font-size: 13px;
-  }
   .league-matches .matches-pagination button {
     min-height: 44px;
   }
@@ -921,29 +912,16 @@
   .league-matches .matches-layout {
     gap: 12px;
   }
-  .league-matches .matches-context h1 {
-    font-size: 24px;
-    margin-bottom: 0;
-  }
-  .league-matches .matches-context > p,
   .league-matches .matches-refresh-note {
     display: none;
   }
   .league-matches .matches-context-summary {
-    margin-top: 12px;
-    padding-top: 10px;
-    gap: 24px;
-  }
-  .league-matches .matches-context-summary div {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
+    gap: 12px 24px;
   }
   .league-matches .matches-context-summary dt {
     font-size: 10px;
   }
   .league-matches .matches-context-summary dd {
-    margin: 0;
     font-size: 19px;
   }
   .league-matches .matches-browser-top {

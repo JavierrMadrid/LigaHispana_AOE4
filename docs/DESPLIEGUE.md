@@ -182,7 +182,7 @@ La tabla siguiente es la de **producción**:
 
 ### Previews Base (desarrollo)
 
-Para mostrar espectadores reales en las tarjetas de Twitch, registrar una aplicación en
+Para mostrar espectadores reales en los directos de la portada, registrar una aplicación en
 [Twitch Developers](https://dev.twitch.tv/console/apps) y guardar `TWITCH_CLIENT_ID` y
 `TWITCH_CLIENT_SECRET` en runtime del Worker; en local, en `.env.local` y reiniciar `npm run dev`.
 No usar `NEXT_PUBLIC_*` ni subir las credenciales al repositorio. La ausencia de estas variables

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AdminPageHeader } from "@/components/admin/page-header";
+import { TableScroller } from "@/components/admin/table";
 import { EmptyState } from "@/components/empty-state";
 import { PageSizeSelect } from "@/components/page-size-select";
 import { Pagination } from "@/components/pagination";
@@ -65,49 +66,49 @@ export default async function AdminActsPage({
   const listado =
     page === null ? null : (
       <>
-        <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-line lg:max-h-[70vh] lg:overflow-y-auto">
-          <table className="w-full text-left text-sm">
+        <TableScroller>
+          <table className="admin-table">
             <caption className="sr-only">
               Actuaciones administrativas: fecha, participante, tipo, resumen con
               su razón pública, estado y correo de quien la creó. Por debajo de la
               pantalla grande la fecha, el participante, el tipo y el autor se leen
               bajo el resumen.
             </caption>
-            <thead className="bg-surface text-muted">
+            <thead className="text-muted">
               <tr>
                 <th
                   scope="col"
-                  className="hidden w-44 bg-surface px-4 py-3 font-medium md:table-cell lg:sticky lg:top-0 lg:z-10"
+                  className="hidden w-44 px-3 py-2 font-medium md:table-cell"
                 >
                   Fecha
                 </th>
                 <th
                   scope="col"
-                  className="hidden bg-surface px-4 py-3 font-medium lg:sticky lg:top-0 lg:z-10 lg:table-cell"
+                  className="hidden px-3 py-2 font-medium lg:table-cell"
                 >
                   Participante
                 </th>
                 <th
                   scope="col"
-                  className="hidden bg-surface px-4 py-3 font-medium lg:sticky lg:top-0 lg:z-10 lg:table-cell"
+                  className="hidden px-3 py-2 font-medium lg:table-cell"
                 >
                   Tipo
                 </th>
                 <th
                   scope="col"
-                  className="bg-surface px-4 py-3 font-medium lg:sticky lg:top-0 lg:z-10"
+                  className="bg-surface px-3 py-2 font-medium"
                 >
                   Resumen
                 </th>
                 <th
                   scope="col"
-                  className="bg-surface px-4 py-3 font-medium lg:sticky lg:top-0 lg:z-10"
+                  className="bg-surface px-3 py-2 font-medium"
                 >
                   Estado
                 </th>
                 <th
                   scope="col"
-                  className="hidden bg-surface px-4 py-3 font-medium lg:sticky lg:top-0 lg:z-10 xl:table-cell"
+                  className="hidden px-3 py-2 font-medium xl:table-cell"
                 >
                   Autor
                 </th>
@@ -116,7 +117,7 @@ export default async function AdminActsPage({
             <tbody className="divide-y divide-line">
               {page.rows.map((act) => (
                 <tr key={act.id}>
-                  <td className="hidden whitespace-nowrap px-4 py-3 align-top text-muted md:table-cell">
+                  <td className="hidden whitespace-nowrap px-3 py-2 align-top text-muted md:table-cell">
                     <time
                       dateTime={act.createdAt}
                       title={formatAbsoluteTime(new Date(act.createdAt))}
@@ -126,7 +127,7 @@ export default async function AdminActsPage({
                     </time>
                   </td>
 
-                  <td className="hidden px-4 py-3 align-top lg:table-cell">
+                  <td className="hidden px-3 py-2 align-top lg:table-cell">
                     <div className="max-w-[14rem]">
                       {act.playerId === null ? (
                         <span className="block font-medium text-foreground">
@@ -151,11 +152,11 @@ export default async function AdminActsPage({
                     </div>
                   </td>
 
-                  <td className="hidden px-4 py-3 align-top lg:table-cell">
+                  <td className="hidden px-3 py-2 align-top lg:table-cell">
                     <AdminActKindBadge kind={act.kind} />
                   </td>
 
-                  <td className="px-4 py-3 align-top">
+                  <td className="px-3 py-2 align-top">
                     <div className="mb-1 text-xs text-muted md:hidden">
                       <time
                         dateTime={act.createdAt}
@@ -198,18 +199,18 @@ export default async function AdminActsPage({
                     </p>
                   </td>
 
-                  <td className="px-4 py-3 align-top">
+                  <td className="px-3 py-2 align-top">
                     <AdminActStateBadge state={act.state} />
                   </td>
 
-                  <td className="hidden px-4 py-3 align-top text-muted xl:table-cell">
+                  <td className="hidden px-3 py-2 align-top text-muted xl:table-cell">
                     <span className="break-all">{act.actorEmail}</span>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroller>
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <PageSizeSelect />
@@ -233,7 +234,7 @@ export default async function AdminActsPage({
         actions={
           <Link
             href="/admin/actuaciones/nueva"
-            className="inline-flex h-10 shrink-0 items-center rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong"
+            className="inline-flex h-11 shrink-0 items-center rounded-sm bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong"
           >
             Nueva actuación
           </Link>
@@ -242,6 +243,7 @@ export default async function AdminActsPage({
 
       {page === null ? (
         <EmptyState
+          variant="flat"
           title="No se ha podido leer el expediente"
           body="La base de datos no ha respondido. Vuelve a intentarlo en unos minutos; el listado no se muestra vacío a propósito, porque eso haría creer que no hay actuaciones."
         />
@@ -251,6 +253,7 @@ export default async function AdminActsPage({
 
           {page.rows.length === 0 ? (
             <EmptyState
+              variant="flat"
               title={
                 hasFilters
                   ? "Ninguna actuación coincide con los filtros"
@@ -264,7 +267,7 @@ export default async function AdminActsPage({
               action={
                 <Link
                   href="/admin/actuaciones/nueva"
-                  className="inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong"
+                  className="text-accent underline underline-offset-4 transition-colors hover:text-accent-strong"
                 >
                   {hasFilters ? "Crear una actuación" : "Crear la primera actuación"}
                 </Link>

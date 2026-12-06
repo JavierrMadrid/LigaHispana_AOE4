@@ -7,6 +7,8 @@ import type { AdminParticipant } from "@/lib/admin";
 import { ActionFeedbackProvider } from "@/components/action-feedback";
 import { ChannelLinks } from "@/components/channel-links";
 import { EmptyState } from "@/components/empty-state";
+import { PlayerAvatar } from "@/components/player-avatar";
+import { TableScroller } from "@/components/admin/table";
 import {
   DEFAULT_PAGE_SIZE_VALUE,
   PAGE_SIZE_OPTIONS,
@@ -30,15 +32,6 @@ function normalize(value: string): string {
     .toLowerCase();
 }
 
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((word) => word.charAt(0))
-    .join("")
-    .toUpperCase();
-}
-
 type StatusFilter = PlayerStatus | "ALL";
 
 // Los inactivos van al final, en su propio bloque: son los que la edición nueva
@@ -52,7 +45,7 @@ const STATUS_FILTERS: { id: StatusFilter; label: string }[] = [
   { id: "INACTIVE", label: "Inactivos" },
 ];
 
-const CELL = "px-4 py-3 align-top";
+const CELL = "px-2 py-2 align-top lg:px-3";
 
 /* -------------------------------------------------------------------------- */
 /* Orden por columna                                                           */
@@ -272,7 +265,7 @@ export function ParticipantsBrowser({
   return (
     <ActionFeedbackProvider>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-3 border-b border-line pb-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="sm:w-[300px]">
             <label htmlFor="buscar-participante" className="sr-only">
               Buscar participante
@@ -285,9 +278,9 @@ export function ParticipantsBrowser({
                 setQuery(event.target.value);
                 setPage(1);
               }}
-              placeholder="Buscar por nombre, perfil, país, canal o Discord"
+              placeholder="Buscar por nombre, canal o Discord"
               autoComplete="off"
-              className="h-10 w-full rounded-md border border-line bg-surface px-3 text-sm text-foreground transition-colors placeholder:text-muted"
+              className="h-11 w-full rounded-sm border border-line bg-background px-3 text-sm text-foreground transition-colors placeholder:text-muted"
             />
           </div>
 
@@ -308,10 +301,10 @@ export function ParticipantsBrowser({
                     setStatus(active && item.id !== "ALL" ? "ALL" : item.id);
                     setPage(1);
                   }}
-                  className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors ${
                     active
                       ? "border-accent bg-accent text-accent-ink"
-                      : "border-line bg-surface text-muted hover:bg-surface-raised hover:text-foreground"
+                      : "border-line text-muted hover:border-line-strong hover:text-foreground"
                   }`}
                 >
                   {item.label}
@@ -346,6 +339,7 @@ export function ParticipantsBrowser({
 
         {participants.length === 0 ? (
           <EmptyState
+            variant="flat"
             title="Todavía no hay nadie registrado"
             body="El alta manual está justo encima y las solicitudes de la web llegan aquí en estado pendiente."
             action={
@@ -358,25 +352,24 @@ export function ParticipantsBrowser({
             }
           />
         ) : filtered.length === 0 ? (
-          <div className="rounded-lg border border-line bg-surface px-6 py-12 text-center">
-            <p className="text-lg font-semibold text-foreground">
-              Ningún jugador coincide con los filtros
-            </p>
-            <p className="mt-2 text-sm text-muted">
-              Prueba con otro nombre o cambia el estado.
-            </p>
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="mt-5 inline-flex h-10 items-center rounded-md bg-accent px-4 text-sm font-semibold text-accent-ink transition-colors hover:bg-accent-strong"
-            >
-              Quitar filtros
-            </button>
-          </div>
+          <EmptyState
+            variant="flat"
+            title="Ningún jugador coincide con los filtros"
+            body="Prueba con otro nombre o cambia el estado."
+            action={
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="text-accent underline underline-offset-4 transition-colors hover:text-accent-strong"
+              >
+                Quitar filtros
+              </button>
+            }
+          />
         ) : (
           <>
-            <div className="overflow-x-auto overscroll-x-contain rounded-lg border border-line lg:max-h-[70vh] lg:overflow-y-auto">
-              <table className="w-full text-left text-sm">
+            <TableScroller>
+              <table className="admin-table">
                 <caption className="sr-only">
                   Jugadores del torneo: nombre, perfil de AoE4World, canales de directo,
                   cuenta de Discord y su pertenencia al servidor, país, estado, partidas
@@ -390,26 +383,26 @@ export function ParticipantsBrowser({
                   Discord: Esperando confirmación, Verificación sin enviar, Verificado,
                   Rechazó la participación o Aprobado sin verificar.
                 </caption>
-                <thead className="bg-surface text-muted">
+                <thead className="text-muted">
                   <tr>
                     <SortableHeaderButton
                       column="name"
                       label="Jugador"
                       sort={sort}
                       onSort={toggleSort}
-                      className="px-4 py-3 font-medium"
+                      className="px-3 py-2 font-medium"
                     />
                     <SortableHeaderButton
                       column="aoe4WorldName"
                       label="AoE4World"
                       sort={sort}
                       onSort={toggleSort}
-                      className="hidden px-4 py-3 font-medium lg:table-cell"
+                      className="hidden px-3 py-2 font-medium lg:table-cell"
                     />
                     {/* Los canales son enlaces: no se ordenan, no hay un criterio único. */}
                     <th
                       scope="col"
-                      className="hidden bg-surface px-4 py-3 font-medium lg:sticky lg:top-0 lg:z-10 lg:table-cell"
+                      className="hidden px-3 py-2 font-medium lg:table-cell"
                     >
                       Canales
                     </th>
@@ -418,7 +411,7 @@ export function ParticipantsBrowser({
                         muestra el @usuario y su estado de pertenencia al servidor. */}
                     <th
                       scope="col"
-                      className="hidden bg-surface px-4 py-3 font-medium lg:sticky lg:top-0 lg:z-10 lg:table-cell"
+                      className="hidden px-3 py-2 font-medium lg:table-cell"
                     >
                       Discord
                     </th>
@@ -427,14 +420,14 @@ export function ParticipantsBrowser({
                       label="País"
                       sort={sort}
                       onSort={toggleSort}
-                      className="hidden px-4 py-3 font-medium lg:table-cell"
+                      className="hidden px-3 py-2 font-medium lg:table-cell"
                     />
                     <SortableHeaderButton
                       column="status"
                       label="Estado"
                       sort={sort}
                       onSort={toggleSort}
-                      className="hidden px-4 py-3 font-medium lg:table-cell"
+                      className="hidden px-3 py-2 font-medium lg:table-cell"
                     />
                     <SortableHeaderButton
                       column="matchCount"
@@ -442,7 +435,7 @@ export function ParticipantsBrowser({
                       sort={sort}
                       onSort={toggleSort}
                       align="right"
-                      className="hidden px-4 py-3 font-medium lg:table-cell"
+                      className="hidden px-3 py-2 font-medium lg:table-cell"
                     />
                     <SortableHeaderButton
                       column="points"
@@ -450,11 +443,11 @@ export function ParticipantsBrowser({
                       sort={sort}
                       onSort={toggleSort}
                       align="right"
-                      className="hidden px-4 py-3 font-medium lg:table-cell"
+                      className="hidden px-3 py-2 font-medium lg:table-cell"
                     />
                     <th
                       scope="col"
-                      className="bg-surface px-4 py-3 text-right font-medium lg:sticky lg:top-0 lg:z-10"
+                      className="bg-surface px-3 py-2 text-right font-medium"
                     >
                       Acciones
                     </th>
@@ -471,7 +464,7 @@ export function ParticipantsBrowser({
                   ))}
                 </tbody>
               </table>
-            </div>
+            </TableScroller>
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-xs text-muted">
@@ -480,7 +473,7 @@ export function ParticipantsBrowser({
                   id="participantes-page-size"
                   value={String(pageSize)}
                   onChange={(event) => changePageSize(readPageSize(event.target.value))}
-                  className="h-10 rounded-md border border-line bg-background px-2 text-foreground"
+                  className="h-11 rounded-sm border border-line bg-background px-2 text-foreground"
                 >
                   {PAGE_SIZE_OPTIONS.map((option) => (
                     <option key={option} value={option}>
@@ -502,7 +495,7 @@ export function ParticipantsBrowser({
                       type="button"
                       onClick={() => setPage(currentPage - 1)}
                       disabled={currentPage <= 1}
-                      className="inline-flex h-10 items-center rounded-md border border-line bg-surface px-3 text-sm text-foreground transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex h-11 items-center rounded-sm border border-line bg-surface px-3 text-sm text-foreground transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Anterior
                     </button>
@@ -510,7 +503,7 @@ export function ParticipantsBrowser({
                       type="button"
                       onClick={() => setPage(currentPage + 1)}
                       disabled={currentPage >= pageCount}
-                      className="inline-flex h-10 items-center rounded-md border border-line bg-surface px-3 text-sm text-foreground transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex h-11 items-center rounded-sm border border-line bg-surface px-3 text-sm text-foreground transition-colors hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Siguiente
                     </button>
@@ -541,44 +534,41 @@ function ParticipantRow({
 
   return (
     <tr>
-      <td className={CELL}>
+      <td className={`${CELL} w-full`}>
         <div className="flex items-start gap-3">
-          <PlayerAvatar name={player.name} avatarUrl={player.avatarUrl} />
+          <PlayerAvatar
+            name={player.name}
+            avatarUrl={player.avatarUrl}
+            className="size-9 text-xs"
+          />
           <div className="min-w-0">
             <span className="block break-words font-medium text-foreground">
               {player.name}
             </span>
             {/* Por debajo de `lg` las columnas secundarias se leen aquí, bajo el
                 nombre, en vez de comprimir nueve columnas en un móvil. */}
+            {/* En móvil se lee lo que identifica y lo que suma; canales, Discord
+                completo y perfil viven en la ficha que abre «Editar». Amontonar
+                las seis líneas que caben en escritorio dejaba la fila en 168px. */}
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted lg:hidden">
               <StatusBadge status={player.status} />
               <VerificationBadge player={player} />
               <ProfileLink player={player} />
               {player.country !== null ? <span>{player.country}</span> : null}
               {player.discordUsername !== null ? (
-                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="break-all">Discord @{player.discordUsername}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="min-w-0 max-w-[10rem] truncate">
+                    @{player.discordUsername}
+                  </span>
                   <DiscordGuildBadge inGuild={player.discordInGuild} />
                 </span>
               ) : (
                 <span>Sin Discord</span>
               )}
-              {player.twitchChannel !== null ? (
-                <span className="break-all">Twitch {player.twitchChannel}</span>
-              ) : null}
-              {player.youtubeChannel !== null ? (
-                <span className="break-all">YouTube {player.youtubeChannel}</span>
-              ) : null}
-              {player.kickChannel !== null ? (
-                <span className="break-all">Kick {player.kickChannel}</span>
-              ) : null}
               <span className="tabular-nums">
-                {player.matchCount === null
-                  ? "Sin partidas clasificatorias"
-                  : `${player.matchCount} ${player.matchCount === 1 ? "partida" : "partidas"}`}
-              </span>
-              <span className="tabular-nums">
-                {player.points === null ? "Sin clasificar" : `${player.points} puntos`}
+                {player.matchCount === null || player.points === null
+                  ? "Fuera de la clasificación"
+                  : `${player.matchCount} partidas · ${player.points} puntos`}
               </span>
             </div>
           </div>
@@ -666,7 +656,7 @@ function ParticipantRow({
         )}
       </td>
 
-      <td className={`${CELL} text-right`}>
+      <td className={`${CELL} text-right lg:min-w-44`}>
         {player.status === "BANNED" ? (
           <div className="flex flex-col items-end gap-2">
             <div className="flex flex-wrap items-center justify-end gap-2">
@@ -674,7 +664,7 @@ function ParticipantRow({
 
               <Link
                 href={`/admin/actuaciones?playerId=${player.id}&state=active`}
-                className="inline-flex h-10 items-center rounded-md border border-line px-3 text-xs text-muted transition-colors hover:bg-surface-raised hover:text-foreground"
+                className="inline-flex h-11 items-center rounded-sm border border-line px-2 text-xs lg:px-3 text-muted transition-colors hover:bg-surface-raised hover:text-foreground"
               >
                 Ver actuaciones
               </Link>
@@ -682,7 +672,7 @@ function ParticipantRow({
               {canReverse ? (
                 <Link
                   href={`/admin/actuaciones/nueva?accion=REVERSAL&participante=${player.id}`}
-                  className="inline-flex h-10 items-center rounded-md border border-accent/40 px-3 text-xs text-accent transition-colors hover:bg-accent/10"
+                  className="inline-flex h-11 items-center rounded-sm border border-accent/40 px-2 text-xs lg:px-3 text-accent transition-colors hover:bg-accent/10"
                 >
                   Revertir expulsión
                 </Link>
@@ -721,7 +711,7 @@ function ParticipantRow({
               <Link
                 href={`/admin/actuaciones/nueva?accion=BAN&participante=${player.id}`}
                 title="Abre una actuación de expulsión con este participante ya elegido. Conserva su ficha y sus partidas, y se puede revertir."
-                className="inline-flex h-10 items-center rounded-md border border-loss/40 px-3 text-xs text-loss transition-colors hover:bg-loss/10"
+                className="inline-flex h-11 items-center rounded-sm border border-loss/40 px-2 text-xs lg:px-3 text-loss transition-colors hover:bg-loss/10"
               >
                 Expulsar
                 {/* El texto del enlace es igual en todas las filas: el nombre va
@@ -808,28 +798,4 @@ function DiscordGuildBadge({ inGuild }: { inGuild: boolean | null }) {
   );
 }
 
-function PlayerAvatar({ name, avatarUrl }: { name: string; avatarUrl: string | null }) {
-  if (avatarUrl === null) {
-    return (
-      <span
-        aria-hidden="true"
-        className="flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-surface-raised text-xs font-semibold text-muted"
-      >
-        {initials(name)}
-      </span>
-    );
-  }
 
-  return (
-    // eslint-disable-next-line @next/next/no-img-element -- los avatares vienen de AoE4World; next/image exigiría declarar el host remoto.
-    <img
-      src={avatarUrl}
-      alt=""
-      width={36}
-      height={36}
-      loading="lazy"
-      decoding="async"
-      className="size-9 shrink-0 rounded-md border border-line bg-surface-raised object-cover"
-    />
-  );
-}

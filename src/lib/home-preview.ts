@@ -1,6 +1,8 @@
 import "server-only";
 
+import { ObjectKind } from "@/generated/prisma/enums";
 import { DEFAULT_COUNTRIES } from "@/lib/countries";
+import type { ObjectBadge } from "@/lib/object-badges";
 import { DIVISIONS } from "@/lib/divisions";
 import { aoe4WorldProfileUrl } from "@/lib/format";
 import { IMPARABLE_ID, OBJECTIVE_DEFINITIONS, VICTORIAS_ID } from "@/lib/objectives";
@@ -40,6 +42,24 @@ const FIRST_ROWS_ACTIVITY = [
   { platform: "youtube", isLive: false, isPlaying: false },
   { platform: "twitch", isLive: true, isPlaying: false },
 ] as const;
+// Objetos activos de las dos primeras filas de la demo: una con uno y otra con los
+// tres del catálogo, una desventaja incluida, para revisar el icono junto al nombre.
+const FIRST_ROWS_OBJECTS: readonly (readonly ObjectBadge[])[] = [
+  [{ kind: ObjectKind.MONEDA, role: "disadvantage", penaltyId: "sin-2tc" }],
+  [
+    {
+      kind: ObjectKind.RELIQUIA,
+      role: "throwable",
+      penaltyId: "sin-guarecer-reliquias",
+    },
+    {
+      kind: ObjectKind.MONEDA,
+      role: "disadvantage",
+      penaltyId: "sin-militares-5min",
+    },
+    { kind: ObjectKind.MONUMENTO, role: "throwable", penaltyId: "sin-fuertes" },
+  ],
+];
 
 function sampleObjectives(
   index: number, wins: number, losses: number, lookup: ReadonlyMap<string, StandingObjective>,
@@ -127,6 +147,9 @@ export function createHomeStressRows(ruleset: ScoringRuleset = DEFAULT_RULESET):
       avatarUrl: null,
       profileUrl: aoe4WorldProfileUrl(profileId),
       objectives,
+      // La fábrica de estrés es solo de desarrollo; los objetos de ejemplo se
+      // reparten al final, solo en las primeras filas.
+      objects: [],
     };
   });
 
@@ -145,7 +168,11 @@ export function createHomeStressRows(ruleset: ScoringRuleset = DEFAULT_RULESET):
   const byProfile = new Map(rows.map((row) => [row.profileId, row]));
   return rankedRows.map((standing, index) => {
     const row = byProfile.get(standing.profileId)!;
-    const ranked = { ...row, rank: standing.rank };
+    const ranked = {
+      ...row,
+      rank: standing.rank,
+      objects: [...(FIRST_ROWS_OBJECTS[index] ?? [])],
+    };
     const activity = FIRST_ROWS_ACTIVITY[index];
     if (!activity) return ranked;
     const { channel } = sampleIdentity(row.profileId - PROFILE_ID_BASE);

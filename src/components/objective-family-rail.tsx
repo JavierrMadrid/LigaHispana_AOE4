@@ -26,9 +26,6 @@ const MASTERIZANDO_PREFIX = "masterizando-";
  */
 const FAMILY_CIV_PREFIXES = ["lider-", "acolito-", MASTERIZANDO_PREFIX, "maestro-"] as const;
 
-/** Separación entre tarjetas (`gap-4`), para avanzar una tarjeta por pulsación. */
-const SCROLL_STEP_GAP = 16;
-
 /**
  * Alto que se le supone a una línea de rueda (`deltaMode` 1). Los navegadores
  * que lo usan —Firefox— no publican la altura real, y 16 px es el alto de
@@ -45,15 +42,21 @@ const WHEEL_STEP_THRESHOLD = 40;
 
 /**
  * Cuánto avanza el riel al pasar una tarjeta: el ancho real del primer `<li>`
- * más el hueco entre tarjetas (o el ancho visible si todavía no hay ninguna).
- * Lo comparten los botones de flecha y la rueda.
+ * más el hueco que el riel tenga declarado (o el ancho visible si todavía no hay
+ * ninguno). Lo comparten los botones de flecha y la rueda. El hueco se lee del
+ * estilo porque no es el mismo en las dos presentaciones: con tarjetas es un
+ * `gap` y, con fichas separadas por filete, no hay hueco.
  */
 function railStep(rail: HTMLUListElement): number {
   const first = rail.querySelector("li");
 
-  return first === null
-    ? rail.clientWidth * 0.9
-    : first.getBoundingClientRect().width + SCROLL_STEP_GAP;
+  if (first === null) {
+    return rail.clientWidth * 0.9;
+  }
+
+  const gap = parseFloat(getComputedStyle(rail).columnGap) || 0;
+
+  return first.getBoundingClientRect().width + gap;
 }
 
 /** Mueve el riel una tarjeta, sin animación si se ha pedido menos movimiento. */
@@ -87,13 +90,31 @@ type ObjectiveFamilyRailProps<T extends { id: string; label: string }> = {
   items: T[];
   /** Cómo se pinta cada tarjeta del riel. */
   renderCard: (item: T) => ReactNode;
-  /** Rótulo del filtro de banderas. */
+  /** Rótulo del filtro de banderas, cuando no hay `header`. */
   filterLabel?: string;
+  /**
+   * Contenido del extremo izquierdo de la fila de controles. Las familias ponen
+   * ahí su línea de contexto («Cada civilización · 25»); sin él se usa
+   * `filterLabel`.
+   */
+  header?: ReactNode;
   /**
    * Cómo se llama lo que va en el riel ("subobjetivos" en las familias, que es
    * el caso por defecto; "competiciones" en `Masterizando`), para el recuento.
    */
   itemsLabel?: string;
+  /**
+   * Si la fila de controles dice el recuento. Las familias lo bajan a su línea
+   * de contexto para no repetirlo dos veces.
+   */
+  showCount?: boolean;
+  /**
+   * Fichas sin caja propia separadas por filete —la presentación de dentro de una
+   * familia— en vez de tarjetas con hueco entre ellas. Sin halo que dejar ver, el
+   * riel pierde los márgenes negativos y el relleno que le daba aire al
+   * `BorderGlow`.
+   */
+  divided?: boolean;
   /** A quién agrupa el filtro de banderas, para el `aria-label` del grupo. */
   flagsLabel?: string;
   /** Clases del `<li>` de cada tarjeta (ancho y anclaje de scroll). */
@@ -102,7 +123,9 @@ type ObjectiveFamilyRailProps<T extends { id: string; label: string }> = {
 
 /**
  * El riel horizontal de un conjunto de objetivos por civilización: el filtro de
- * banderas arriba y una tarjeta por objetivo debajo.
+ * banderas arriba y una ficha por objetivo debajo —tarjeta con cromo propio, o
+ * ficha sin caja separada por filete dentro de la superficie de una familia
+ * (`divided`)—.
  *
  * Es la pieza que comparten `/objetivos` (las familias y el bloque `Masterizando`),
  * la ficha de un participante y el carrusel de cada familia, que pintan tarjetas
@@ -123,13 +146,18 @@ type ObjectiveFamilyRailProps<T extends { id: string; label: string }> = {
  * desplazaría la primera tarjeta al borde del área de scroll (el navegador ancla
  * al borde de la caja, no al contenido); el `scroll-padding` insetado el mismo
  * valor vuelve a alinear la tarjeta con el contenido de la sección, en reposo y
- * al saltar a una civilización.
+ * al saltar a una civilización. Con `divided` no hay halo que dejar ver: el riel
+ * pierde ese relleno y el margen, las fichas se tocan y el filete de cada una las
+ * separa sin gastar ancho.
  */
 export function ObjectiveFamilyRail<T extends { id: string; label: string }>({
   items,
   renderCard,
   filterLabel = "Salta a una civilización",
+  header,
   itemsLabel = "subobjetivos",
+  showCount = true,
+  divided = false,
   flagsLabel = "Civilizaciones de la familia",
   // 19rem en móvil: el ancho que necesita la tarjeta más larga (`Masterizando
   // <civ>`, con su etiqueta y su pie de poseedor) para que el contenido no
@@ -327,13 +355,17 @@ export function ObjectiveFamilyRail<T extends { id: string; label: string }>({
 
   return (
     <>
-      <div className="objective-family-controls flex flex-col gap-3 rounded-lg border border-line bg-surface p-4">
+      <div className="objective-family-controls flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <p className="text-xs font-semibold text-muted">{filterLabel}</p>
+          {header ?? (
+            <p className="text-xs font-semibold text-muted">{filterLabel}</p>
+          )}
           <div className="flex items-center gap-3">
-            <p className="text-xs tabular-nums text-muted">
-              {items.length} {items.length === 1 ? (itemsLabel === "competiciones" ? "competición" : itemsLabel === "subobjetivos" ? "subobjetivo" : itemsLabel) : itemsLabel}
-            </p>
+            {showCount ? (
+              <p className="text-xs tabular-nums text-muted">
+                {items.length} {items.length === 1 ? (itemsLabel === "competiciones" ? "competición" : itemsLabel === "subobjetivos" ? "subobjetivo" : itemsLabel) : itemsLabel}
+              </p>
+            ) : null}
             <div className="flex items-center gap-1">
               <RailArrow
                 direction="prev"
@@ -349,8 +381,10 @@ export function ObjectiveFamilyRail<T extends { id: string; label: string }>({
           </div>
         </div>
 
+        {/* Sin role="group": sustituir el rol de lista dejaba a los elementos
+            li huérfanos (fallo listitem) y el lector de pantalla perdía el
+            recuento de banderas. El nombre accesible se conserva en la lista. */}
         <ul
-          role="group"
           aria-label={flagsLabel}
           className="flex flex-wrap items-center gap-2"
         >
@@ -380,7 +414,10 @@ export function ObjectiveFamilyRail<T extends { id: string; label: string }>({
       <ul
         ref={railRef}
         onScroll={updateScrollState}
-        className="objective-family-track -m-3 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-3 p-3"
+        aria-label={itemsLabel}
+        className={`objective-family-track -m-3 flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-px-3 p-3${
+          divided ? " objective-family-track--divided" : ""
+        }`}
       >
         {items.map((item) => {
           const civ = familyCivId(item.id);

@@ -5,6 +5,13 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
+import { BookOpen } from "@phosphor-icons/react/dist/csr/BookOpen";
+import { Jar } from "@phosphor-icons/react/dist/csr/Jar";
+import { Medal } from "@phosphor-icons/react/dist/csr/Medal";
+import { Newspaper } from "@phosphor-icons/react/dist/csr/Newspaper";
+import { Sword } from "@phosphor-icons/react/dist/csr/Sword";
+import { Target } from "@phosphor-icons/react/dist/csr/Target";
+import { Trophy } from "@phosphor-icons/react/dist/csr/Trophy";
 import { PUBLIC_NAVIGATION } from "@/lib/public-navigation";
 import { HomeObjectiveHelpProvider } from "@/components/home-objective-help";
 import "./home.css";
@@ -14,11 +21,16 @@ import "./rules.css";
 import "./participate.css";
 import "./objects.css";
 import "./news.css";
+import "./history.css";
+import "./participant.css";
+import "./overlay-page.css";
 
 /**
  * Las rutas que se leen con el armazón de la portada y el modificador que tiñe
  * cada una. Una ruta que no esté aquí usa el cromo heredado (`legacy`): la
- * cabecera y el pie de las páginas que no son secciones de la casa.
+ * cabecera y el pie de las páginas que no son secciones de la casa. Las páginas
+ * que cuelgan de una sección —una noticia suelta, la ficha de un participante—
+ * heredan su clase (ver `homeShellClass`).
  *
  * La portada no lleva modificador —es la casa misma— y por eso su valor es
  * vacío; las demás se anuncian con su clase para que su hoja de estilos pueda
@@ -33,6 +45,14 @@ const HOME_SHELL_CLASS: Record<string, string> = {
   "/participar": "league-participate",
   "/objetos": "league-objects",
   "/noticias": "league-news",
+  "/historial": "league-history",
+  // El configurador del overlay no es un destino de la navegación: no marca
+  // ningún apartado como activo. El overlay que se graba en OBS vive fuera del
+  // armazón (`/overlay/<id>` no es esta ruta).
+  "/overlay": "league-overlay",
+  // La ficha de un participante no es una ruta exacta: cualquier
+  // `/detalle-jugador/<id>` y su pestaña de historial heredan esta clase.
+  "/detalle-jugador": "league-participant",
 };
 
 /**
@@ -40,16 +60,48 @@ const HOME_SHELL_CLASS: Record<string, string> = {
  *
  * La comparación exacta no bastaba en cuanto una sección tiene página propia por
  * elemento: al leer `/noticias/<slug>`, la cabecera sigue estando en Noticias, y
- * con `===` no marcaba nada. La portada solo lo está en sí misma.
+ * con `===` no marcaba nada.
+ *
+ * Dos rutas no tienen destino propio y se leen dentro de su sección: el historial
+ * de puntos cuelga de Puntuación y la ficha de un participante, de la
+ * clasificación. Sin esto, las dos quedarían sin destino activo en la cabecera y
+ * en la barra de móvil. La portada solo lo está en sí misma.
  */
 function isSection(href: string, pathname: string): boolean {
-  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
+  if (href === "/") {
+    return pathname === "/" || pathname.startsWith("/detalle-jugador/");
+  }
+
+  if (href === "/puntuacion") {
+    return pathname === "/puntuacion" || pathname === "/historial";
+  }
+
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 /**
+ * El icono de cada destino en la barra inferior. Es el mismo repertorio que el
+ * resto de la casa: el trofeo para la clasificación, la espada para las
+ * partidas, la diana para los objetivos, la medalla para la puntuación, el libro
+ * abierto para las reglas, la vasija de la reliquia para los objetos y la gaceta
+ * para las noticias. Todos son decorativos: el nombre accesible lo da el rótulo
+ * del enlace.
+ */
+const TAB_ICONS = {
+  standings: Trophy,
+  matches: Sword,
+  objectives: Target,
+  scoring: Medal,
+  rules: BookOpen,
+  objects: Jar,
+  news: Newspaper,
+} as const;
+
+/**
  * La sección de la casa a la que pertenece una ruta, o `undefined` si usa el
- * cromo heredado. Las páginas propias de una sección —hoy, las noticias sueltas—
- * heredan la clase de su sección.
+ * cromo heredado. Las páginas propias de una sección —una noticia suelta, la
+ * ficha de un participante y su pestaña de historial— heredan la clase de su
+ * sección.
  */
 function homeShellClass(pathname: string): string | undefined {
   const direct = HOME_SHELL_CLASS[pathname];
@@ -58,7 +110,13 @@ function homeShellClass(pathname: string): string | undefined {
     return direct;
   }
 
-  return pathname.startsWith("/noticias/") ? HOME_SHELL_CLASS["/noticias"] : undefined;
+  if (pathname.startsWith("/noticias/") || pathname.startsWith("/detalle-jugador/")) {
+    const section = pathname.startsWith("/noticias/") ? "/noticias" : "/detalle-jugador";
+
+    return HOME_SHELL_CLASS[section];
+  }
+
+  return undefined;
 }
 
 export function HomeShell({
@@ -142,12 +200,31 @@ export function HomeShell({
         </div>
         {sponsorBanner}
       </header>
+      <nav aria-label="Secciones" className="home-tabbar">
+        <ul>
+          {PUBLIC_NAVIGATION.map((item) => {
+            const Icon = TAB_ICONS[item.id];
+
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  aria-current={isSection(item.href, pathname) ? "page" : undefined}
+                >
+                  <Icon size={20} aria-hidden="true" />
+                  <span>{item.tabLabel}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
       <main id="contenido" className="home-content">
         <HomeObjectiveHelpProvider>{children}</HomeObjectiveHelpProvider>
       </main>
       <footer className="home-footer">
         <div className="home-footer-inner">
-          <div>
+          <div className="home-footer-about">
             <Link
               target="_blank"
               rel="noopener noreferrer"
@@ -156,11 +233,12 @@ export function HomeShell({
             >
               {editionName ?? "Liga Hispana AoE IV"}
             </Link>
-            <p>Una competición de la comunidad hispanohablante.</p>
-            <p>Competición no oficial. Perfiles y resultados de AoE4World.</p>
+            <div className="home-footer-summary">
+              <p>Una competición de la comunidad hispanohablante.</p>
+              <p>Competición no oficial. Perfiles y resultados de AoE4World.</p>
+            </div>
           </div>
-          {sponsorCredit}
-          <nav aria-label="Enlaces del pie">
+          <nav aria-label="Enlaces del pie" className="home-footer-links">
             <Link target="_blank" rel="noopener noreferrer" href="/reglas">
               Reglas del torneo
             </Link>
@@ -182,6 +260,7 @@ export function HomeShell({
               <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </nav>
+          <div className="home-footer-sponsor">{sponsorCredit}</div>
         </div>
       </footer>
       {modal}
