@@ -25,26 +25,37 @@ export const metadata: Metadata = {
 };
 
 /**
- * Detalle del relleno de la ventana, debajo del "headline".
+ * Detalle del historial de los participantes, debajo del "headline".
  *
- * El "headline" solo nombra el relleno cuando la pasada truncó; esta línea está
- * siempre que hay rastro, con el contador vivo de aprobados pendientes y el
- * veredicto de "backfillStalled". Sin rastro no se pinta: el contador sale de la
- * base y no de la pasada, así que "completo" o "atascado" afirmarían un estado
- * que nadie ha medido.
+ * El "headline" solo nombra la pasada cuando truncó; esta línea está siempre que
+ * hay rastro, con el contador vivo de participantes pendientes y el veredicto de
+ * "backfillStalled". Sin rastro no se pinta: el contador sale de la base y no de
+ * la pasada, así que "completo" o "la carga lleva un tiempo sin avanzar"
+ * afirmarían un estado que nadie ha medido.
  */
 function backfillDetail(pending: number, stalled: boolean | null): string {
   if (stalled === null) {
-    return "Relleno: sin medir.";
+    return "Historial de los participantes: no se puede medir porque la última sincronización es antigua.";
   }
 
   if (pending === 0) {
-    return "Relleno completo.";
+    return "Historial de los participantes: completo.";
   }
 
-  const estado = stalled ? "Relleno atascado" : "Relleno en curso";
+  const pendientes = pending === 1 ? "1 pendiente" : `${pending} pendientes`;
 
-  return `${estado}: ${pending} jugador(es) pendiente(s).`;
+  if (stalled) {
+    const revision =
+      pending === 1
+        ? "Comprueba que su perfil de AoE4World tenga el historial público y que la sincronización no tenga errores."
+        : "Comprueba que sus perfiles de AoE4World tengan el historial público y que la sincronización no tenga errores.";
+
+    return `Historial de los participantes: ${pendientes} y la carga lleva un tiempo sin avanzar. ${revision}`;
+  }
+
+  const continuacion = pending === 1 ? "él" : "ellos";
+
+  return `Historial de los participantes: ${pendientes}. La próxima sincronización seguirá con ${continuacion}.`;
 }
 
 /**

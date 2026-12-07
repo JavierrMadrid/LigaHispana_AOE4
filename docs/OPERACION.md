@@ -177,9 +177,19 @@ limitado por `SYNC_MAX_PAGES`). Si el cursor supera los 30 días, la página vie
   manual (`verify:aoe4world -- --all`) sigue siendo la prueba completa.
 
 **Atascos**: `sync.gamesCursor` guarda `bulkIncompleteStreak` (pasadas seguidas con truncación) y
-`pendingBestCount`/`pendingBestAt` (el mínimo de `backfillPending` visto y cuándo). El panel deriva
-`backfillStalled` al leer: racha ≥ 7 o mínimo con 24 h sin bajar, y `null` si el rastro está viejo o
-no hay cursor. Con `backfillPending = 0` nunca hay atasco.
+`pendingBestCount`/`pendingBestAt` (el **baseline** de `backfillPending` y cuándo se midió; la clave
+conserva el nombre). El baseline es la última medición **distinta** de la cola: baja cuando el
+relleno avanza y sube cuando crece. El panel deriva `backfillStalled` al leer: racha ≥ 7 o baseline
+con 24 h sin moverse, y `null` si el rastro está viejo o no hay cursor. Con `backfillPending = 0`
+nunca hay atasco.
+
+Un relleno que ha **crecido** no es un atasco: si `backfillPending` supera el baseline es que se han
+aprobado participantes desde la última pasada, y eso es trabajo nuevo. Hasta que la pasada siguiente
+lo absorbe como baseline nuevo no hay veredicto (`false`); si después la cola se queda en ese valor
+24 h, sí avisa, porque ya no hay crecimiento que lo explique. Un atasco **de verdad** es esa cola
+quieta 24 h o siete pasadas seguidas truncando sin aprobaciones nuevas; antes de tocar nada se
+contrasta con el historial público de ese participante en AoE4World (`historyPublic`, alerta
+`HISTORY_NOT_PUBLIC`), que es donde se ve si la API tiene partidas que traer.
 
 **Aviso de la API**: si `updated_since` tiene 30 días o más, AoE4World devuelve
 `filters._important_notice_` y una página vacía. La pasada vuelve a sembrar con `catch-up`, reencola
@@ -401,8 +411,33 @@ pestaña es para comportamientos de jugadores, no para salud de procesos). Tres 
 El rastro lleva `lastSuccessAt`, que **no avanza si la pasada sale a medias**: responde "¿desde cuándo
 está roto?". No hay histórico de pasadas: solo la última y el marcador de la última buena.
 
-Bajo el titular, la tarjeta de `/admin` añade el detalle del relleno (`backfillPending` con
-`backfillStalled`: completo, en curso, atascado o sin medir), los **errores de lote** por encima de
+### Titular: la última pasada; relleno: el estado vivo
+
+El titular cuenta la **última pasada** (foto del rastro) y el relleno es un **contador vivo** de la
+base (`Player` en `APPROVED` con `windowComplete = false`). No son el mismo reloj y no hay que
+mezclarlos: una pasada hecha sin aprobados sigue diciendo 0 aunque después se aprueben dos. Por eso
+el titular recibe el número vivo de aprobados (`SyncHealth.approvedPlayers`) y cubre los dos casos
+que antes se leían como un imposible:
+
+| Situación | Qué dice el titular |
+|---|---|
+| Sin rastro | Todavía no se ha ejecutado ninguna sincronización |
+| Rastro viejo (`stale`) | Que puede estar parada, y cuántos aprobados esperan |
+| Sin aprobados | Que no hay nada que sincronizar |
+| Última pasada con 0 jugadores y ya hay aprobados | Que se hizo antes de las aprobaciones y que la próxima los incluirá |
+| Pasada buena | A quién revisó y cuántas partidas encontró |
+| Pasada a medias | Los jugadores que fallaron y qué paso no salió |
+
+Nunca se enseña "0 de 0": el cero se explica. Los dos sufijos van separados porque son dos cosas
+distintas: `backfillPending > 0` añade "Quedan N participantes por terminar de cargar su historial;
+no hace falta hacer nada" (relleno de participantes) y `gamesBatchesIncomplete > 0` añade "La última
+pasada no terminó de revisar todas las partidas; se completará en la siguiente" (lotes de partidas).
+El titular no juzga si el historial está parado: eso es del detalle.
+
+Bajo el titular, la tarjeta de `/admin` añade el detalle del historial de los participantes
+(`backfillPending` con `backfillStalled`: completo, pendiente con la próxima pasada por delante, o
+pendiente y con la carga parada un tiempo, que se pinta en rojo y remite al perfil público de AoE4World
+y a los errores de sincronización; sin rastro se declara no medible), los **errores de lote** por encima de
 los fallos por jugador —un lote caído explica hasta 50 de ellos— y, al pie, el `apiNotice` de
 AoE4World como nota. El `gamesCursor` se guarda en el rastro pero no se pinta.
 
@@ -783,7 +818,7 @@ credenciales el paso no existe** (no falla): el formulario no pinta el botón y 
 | `DISCORD_API_BASE`, `DISCORD_TIMEOUT_MS`, `DISCORD_USER_AGENT` | Cliente de Discord; el `User-Agent` debe ser **ASCII** (sin tildes) | No (valores por defecto) |
 | `DISCORD_CHECK_MAX_PER_RUN` | Tope de cuentas comprobadas por pasada (10) | No |
 | `DISCORD_ROSTER_MAX_PAGES`, `DISCORD_ROSTER_TTL_HOURS` | Páginas de la lista de miembros por refresco (20) y horas de caché (12) | No |
-| `DISCORD_ANNOUNCE_CHANNEL_ID` | Canal donde el bot avisa de los **hitos de la edición** (comienzo, final, recordatorios y cierre de inscripciones), de los **eventos puntuales** (recordatorios, inicio y fin) y manda el **informe diario de clasificación** | Sí, para avisar |
+| `DISCORD_ANNOUNCE_CHANNEL_ID` | Canal donde el bot avisa de los **hitos de la edición** (comienzo, final, recordatorios y cierre de inscripciones), de los **eventos puntuales** (recordatorios, inicio y fin), manda el **informe diario de clasificación** y avisa de cada **inscripción aceptada** con el listado de inscritos | Sí, para avisar |
 | `DISCORD_OBJECTS_CHANNEL_ID` | Canal **`#objetos`**: premio nuevo, lanzamiento y cumplimiento de los objetos utilizables (issue 228). Sin él no se avisa de objetos; el resto de avisos no se toca | Sí, para avisar de objetos |
 | `DISCORD_PARTICIPANT_ROLE_ID` | Rol que el bot pone a los **participantes aprobados** y quita a quien deja de estarlo | Sí, para el rol |
 | `DISCORD_ROLE_MAX_PER_RUN` | Tope de operaciones con el rol por pasada (10) | No |
@@ -1340,10 +1375,11 @@ cuentas**: `discordUserId`, o el `@usuario` resuelto por la lista de miembros.
 
 ## Avisos del torneo en Discord
 
-El bot manda mensajes a un canal (`DISCORD_ANNOUNCE_CHANNEL_ID`). Son de cinco clases: los **hitos de
+El bot manda mensajes a un canal (`DISCORD_ANNOUNCE_CHANNEL_ID`). Son de seis clases: los **hitos de
 la edición** (esta sección), los **avisos de los eventos puntuales** (recordatorios, inicio y fin; ver
 [Eventos puntuales](#eventos-puntuales)), el **informe diario de clasificación**, los **avisos de las
-acciones de administración** (las dos subsecciones de abajo) y los **avisos de las actuaciones
+acciones de administración** (las dos subsecciones de abajo), el **aviso de inscripción aceptada** (ver
+[Aviso de inscripción aceptada](#aviso-de-inscripción-aceptada)) y los **avisos de las actuaciones
 administrativas** (ver [Actuaciones administrativas](#avisos-de-las-actuaciones)). Los hitos los manda el
 worker en su pasada (`announceEditionWindow()`): mira la ventana del ruleset
 (`Setting["scoring.ruleset"].window`) y la fecha de cierre de inscripciones
@@ -1411,16 +1447,47 @@ hace el worker en su pasada (`announceDailyStandings()`, en `src/lib/standings-r
 
 ### Avisos de las acciones de administración
 
-Desde la issue 167 el bot **no anuncia acciones sobre participantes**: solo anuncia las **actuaciones
-administrativas** (expulsiones, anulaciones y reversiones), que llevan razón pública y sin información
-privada; ver [la sección de actuaciones](#avisos-de-las-actuaciones).
+Desde la issue 167 el bot **no anuncia acciones sobre participantes** (aprobar, rechazar o editar una
+ficha): solo anuncia las **actuaciones administrativas** (expulsiones, anulaciones y reversiones), que
+llevan razón pública y sin información privada; ver [la sección de actuaciones](#avisos-de-las-actuaciones).
+La **inscripción aceptada** tiene su propio aviso, aparte (ver
+[Aviso de inscripción aceptada](#aviso-de-inscripción-aceptada)).
 
 - **Retirar a un participante aprobado es una expulsión**, no una baja: se anuncia como actuación y
   conserva sus datos.
 - La **baja destructiva** del panel ya no existe y con ella se retiró su aviso (`[admin-notice]`,
   `src/lib/admin-notice-send.ts`). `AdminActionType.PLAYER_REMOVED` se queda solo para leer las filas
   históricas del historial de acciones.
-- No avisan **deshacer** una acción ni aprobar o rechazar: no quitan nada ni son noticia.
+- No avisan **deshacer** una acción ni aprobar o rechazar. Una aprobación **sí** produce un mensaje,
+  pero no es un aviso de acción: es el [aviso de inscripción aceptada](#aviso-de-inscripción-aceptada).
+
+### Aviso de inscripción aceptada
+
+Cuando un participante pasa a `APPROVED`, el bot manda **un** mensaje al canal de avisos que lo
+presenta y publica el **listado de participantes inscritos** con un enlace a la portada
+(`src/lib/participant-notice.ts`). No es el aviso de una actuación ni deja rastro en `AdminAction`: es
+la noticia de que alguien se ha inscrito y ya está dentro del torneo.
+
+| Qué | Dónde |
+|---|---|
+| Canal | `DISCORD_ANNOUNCE_CHANNEL_ID` (y el token del bot), el mismo `#avisos` |
+| Cuándo | al **entrar** en `APPROVED`: alta que nace aprobada (`createPlayer`), aprobación del panel (`setPlayerStatus`), aprobación sin verificación del superadministrador (`approvePlayerWithoutVerification`) y confirmación del privado (`handleVerificationClick`) |
+| Texto | `participantApprovedNotice()`: nombre de la edición, nombre del participante, «se ha inscrito y ya está dentro del torneo» y el listado de aprobados |
+| Listado | `Player` en `APPROVED`, por `registeredAt` ascendente y luego por nombre; las filas sin fecha van al final |
+| Enlace | `readPublicOrigin()` (`src/lib/site-url.ts`); sin dominio configurado, el mensaje sale sin enlace |
+| Dónde mirar | el log con el prefijo `[participant-notice]` |
+
+- **Una sola vez, y solo al entrar**: repetir la aprobación no duplica el mensaje. No avisa al deshacer
+  un rechazo, al revertir una expulsión ni al editar una ficha ya aprobada. Con la verificación activa,
+  un alta pedida aprobada queda `PENDING` y el aviso sale cuando la persona confirma desde su Discord.
+- **El listado se recorta, nunca se rechaza**: si no cabe en **2000 caracteres** se corta por nombres y
+  se cierra con «y N más»; la cabecera sigue diciendo el total real de aprobados.
+- **Sin menciones**: se envía con `suppressMentions: true`, así que un `@` escrito en un nombre de
+  participante o en el de la edición sale literal y no pingea a nadie.
+- **Best-effort después del commit**: se lanza con `ctx.waitUntil()` (o se deja correr fuera del
+  Worker) y **un fallo de Discord no cambia el resultado de la aprobación**; el listado se lee después
+  de escribir, así que ya incluye a quien acaba de entrar. Sin token o sin canal no se envía nada y no
+  es un error.
 
 ## Eventos puntuales
 
