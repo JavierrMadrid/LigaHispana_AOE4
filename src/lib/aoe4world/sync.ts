@@ -611,11 +611,17 @@ export function recheckPlan(
 }
 
 /**
- * Actualiza la racha de truncación y el mejor `backfillPending` visto.
+ * Actualiza la racha de truncación y el **baseline** de `backfillPending`.
  *
  * La racha sube una unidad por pasada con truncación y se resetea a cero en la
- * primera limpia. El mínimo solo se mueve cuando aparece uno nuevo (o el primero):
- * si no baja, `count` y `at` se quedan intactos.
+ * primera limpia.
+ *
+ * El baseline es la última medición distinta de la cola, no su mínimo histórico:
+ * baja cuando el relleno avanza y **sube** cuando crece por aprobaciones nuevas,
+ * porque una cola que ha crecido es trabajo nuevo y no puede heredar la fecha del
+ * mínimo antiguo (si la heredara, se congelaría por encima de ese mínimo y no
+ * volvería a avisar nunca). Si la cola se queda en el mismo valor, `count` y
+ * `at` se quedan intactos a propósito: es lo que mide "lleva 24 h sin moverse".
  */
 export function nextBackfillWatchdog(
   state: BackfillWatchdogState,
@@ -628,7 +634,10 @@ export function nextBackfillWatchdog(
   let pendingBestCount = state.pendingBestCount;
   let pendingBestAt = state.pendingBestAt;
 
-  if (pending !== null && (pendingBestAt === null || pending < pendingBestCount)) {
+  if (
+    pending !== null &&
+    (pendingBestAt === null || pending !== pendingBestCount)
+  ) {
     pendingBestCount = pending;
     pendingBestAt = now.toISOString();
   }
@@ -640,15 +649,30 @@ export function nextBackfillWatchdog(
  * ¿Lleva el relleno demasiado tiempo sin avanzar?
  *
  * Con `pending` a `null` o `0` no hay atasco por construcción. Si no, la alarma
- * salta con siete pasadas seguidas truncando o con un mínimo de 24 h sin bajar.
+ * salta con siete pasadas seguidas truncando o con un baseline de 24 h sin
+ * moverse.
+ *
+ * La cola **que ha crecido** no es un atasco: si `pending` está por encima del
+ * baseline es porque se han aprobado participantes desde la última pasada, y eso
+ * es trabajo recién encargado, no relleno parado. El crecimiento se absorbe como
+ * baseline nuevo en la pasada siguiente (`nextBackfillWatchdog`); hasta entonces
+ * no hay veredicto (`false`) y, si después la cola se queda quieta, la alarma de
+ * 24 h vuelve a saltar con la fecha de esa medición.
  */
 export function backfillProgressStalled(
-  state: Pick<BackfillWatchdogState, "bulkIncompleteStreak" | "pendingBestAt">,
+  state: Pick<
+    BackfillWatchdogState,
+    "bulkIncompleteStreak" | "pendingBestCount" | "pendingBestAt"
+  >,
   pending: number | null,
   now: Date,
   thresholds: BackfillThresholds = {},
 ): boolean {
   if (pending === null || pending === 0) {
+    return false;
+  }
+
+  if (pending > state.pendingBestCount) {
     return false;
   }
 
