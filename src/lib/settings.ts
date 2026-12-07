@@ -510,6 +510,20 @@ export type SyncRunTrace = {
    */
   streamsError: string | null;
   /**
+   * Por qué no se pudo capturar la **evidencia de directo por partida**, si no se
+   * pudo (issue 261). Igual que `streamsError`, **no** mueve `lastSuccessAt`: no
+   * poder comprobar un directo no ha parado ninguna partida.
+   */
+  streamEvidenceError: string | null;
+  /** Partidas en curso que se consideraron para muestrear la evidencia. */
+  streamEvidenceChecked: number;
+  /** Muestras de directo escritas en `Match.streamEvidence` en la pasada. */
+  streamEvidenceSamples: number;
+  /** Partidas terminadas que quedaron verificadas en la pasada. */
+  streamEvidenceVerified: number;
+  /** Partidas terminadas que se comprobaron y quedaron sin evidencia. */
+  streamEvidenceWithout: number;
+  /**
    * Por qué no se pudo refrescar el pool de mapas del objetivo `por-tierra-y-agua`
    * desde el homepage de AoE4World, si no se pudo.
    *
@@ -761,6 +775,11 @@ export function readSyncRunTraceValue(value: unknown): SyncRunTrace | null {
     discordError: readText(value["discordError"]),
     announceError: readText(value["announceError"]),
     streamsError: readText(value["streamsError"]),
+    streamEvidenceError: readText(value["streamEvidenceError"]),
+    streamEvidenceChecked: readCount(value["streamEvidenceChecked"]),
+    streamEvidenceSamples: readCount(value["streamEvidenceSamples"]),
+    streamEvidenceVerified: readCount(value["streamEvidenceVerified"]),
+    streamEvidenceWithout: readCount(value["streamEvidenceWithout"]),
     mapPoolError: readText(value["mapPoolError"]),
     summariesError: readText(value["summariesError"]),
     objectsError: readText(value["objectsError"]),

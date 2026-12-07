@@ -224,6 +224,22 @@ describe("adminActionSummary", () => {
       );
     });
   });
+
+  describe("MATCH_STREAM_VERIFIED", () => {
+    it("nombra la partida y el jugador, que es lo que se lee en el historial", () => {
+      expect(
+        adminActionSummary({
+          type: AdminActionType.MATCH_STREAM_VERIFIED,
+          playerName: "BeastWizard",
+          profileId: 123456,
+          gameId: "G-12345",
+          matchId: "match-1",
+          vodUrl: "https://www.twitch.tv/videos/1",
+          streamVerifiedBefore: null,
+        }),
+      ).toBe("Emisión verificada a mano de la partida G-12345 de BeastWizard");
+    });
+  });
 });
 
 describe("puntos", () => {
@@ -362,6 +378,29 @@ describe("adminActionDetails", () => {
       approved: 31,
       pending: 11,
       editionFrom: "2026-11-01T00:00:00.000Z",
+    });
+  });
+
+  it("la verificación manual de un directo guarda el VOD y el valor anterior", () => {
+    // `streamVerifiedBefore` es lo que permite deshacer la acción: sin él la
+    // reversión no sabría si volver a "sin comprobar" o a "sin evidencia".
+    expect(
+      adminActionDetails({
+        type: AdminActionType.MATCH_STREAM_VERIFIED,
+        playerName: "BeastWizard",
+        profileId: 123456,
+        gameId: "G-12345",
+        matchId: "match-1",
+        vodUrl: "https://www.twitch.tv/videos/1",
+        streamVerifiedBefore: false,
+      }),
+    ).toEqual({
+      playerName: "BeastWizard",
+      profileId: 123456,
+      gameId: "G-12345",
+      matchId: "match-1",
+      vodUrl: "https://www.twitch.tv/videos/1",
+      streamVerifiedBefore: false,
     });
   });
 });

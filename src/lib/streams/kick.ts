@@ -40,42 +40,102 @@ import { StreamsError, type StreamsHttpClient, type StreamsRequestOptions } from
  */
 
 /**
- * Campo que trae el estado de emisión. Kick lo llama `livestream` y dentro va
- * `is_live`.
+ * Lo que se necesita de Kick para la **evidencia por partida** (issue 261): si está
+ * emitiendo, la categoría y el título.
  *
- * Se acepta además `is_live` en la raíz porque el endpoint ha movido el campo entre
- * versiones y no cuesta nada leer los dos: la alternativa es dejar de detectar
- * directos sin que nadie entienda por qué.
+ * `live` a `null` es "no se sabe" y el llamante no escribe muestra. Con `live: false`
+ * los otros dos van a `null`: un canal apagado no tiene categoría actual que valga.
  */
-function readIsLive(payload: unknown): boolean | null {
+export type KickStreamDetails = {
+  live: boolean | null;
+  gameName: string | null;
+  title: string | null;
+};
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+}
+
+/**
+ * La categoría del `livestream`.
+ *
+ * Kick la publica como `categories: [{ name }]`, pero ha movido el campo entre
+ * versiones; se acepta también `category.name`. Si no hay ninguna, `null`: la
+ * muestra se clasificará como `live_other` y no como un fallo.
+ */
+function readCategory(livestream: Record<string, unknown>): string | null {
+  const categories = livestream.categories;
+
+  if (Array.isArray(categories)) {
+    for (const category of categories) {
+      if (isRecord(category)) {
+        const name = text(category.name);
+
+        if (name !== null) {
+          return name;
+        }
+      }
+    }
+  }
+
+  const category = livestream.category;
+
+  return isRecord(category) ? text(category.name) : null;
+}
+
+/**
+ * Lee el estado de emisión, la categoría y el título de la respuesta del canal.
+ *
+ * Es defensiva porque el endpoint no está documentado: un payload con una forma rara
+ * devuelve `live: null` (no se sabe) en vez de inventar un "no está".
+ */
+export function readKickStreamDetails(payload: unknown): KickStreamDetails {
   if (!isRecord(payload)) {
-    return null;
+    return { live: null, gameName: null, title: null };
   }
 
   const livestream = payload.livestream;
 
   if (isRecord(livestream) && typeof livestream.is_live === "boolean") {
-    return livestream.is_live;
+    if (!livestream.is_live) {
+      return { live: false, gameName: null, title: null };
+    }
+
+    return {
+      live: true,
+      gameName: readCategory(livestream),
+      title: text(livestream.session_title) ?? text(livestream.title),
+    };
   }
 
-  return typeof payload.is_live === "boolean" ? payload.is_live : null;
+  if (typeof payload.is_live === "boolean") {
+    return {
+      live: payload.is_live,
+      gameName: isRecord(livestream) ? readCategory(livestream) : null,
+      title: isRecord(livestream)
+        ? (text(livestream.session_title) ?? text(livestream.title))
+        : null,
+    };
+  }
+
+  return { live: null, gameName: null, title: null };
 }
 
 /**
- * ¿Está este canal de Kick emitiendo ahora mismo?
+ * El estado de emisión, la categoría y el título de un canal de Kick.
  *
- * `null` cuando no se ha podido saber, y el llamante **no** escribe nada en ese
+ * `live: null` cuando no se ha podido saber, y el llamante **no** escribe nada en ese
  * caso: un `false` escrito por un fallo publicaría "no está en directo" cuando lo
  * cierto es "no lo sabemos". Un canal que Kick no conoce **sí** devuelve `false` —
  * un `404` aquí significa que el slug no existe, no que el servicio esté roto—, y
  * ese caso no es un fallo sino una respuesta.
  */
-export async function isKickChannelLive(
+export async function getKickStreamDetails(
   slug: string,
   http: StreamsHttpClient,
   config: StreamsConfig = getStreamsConfig(),
   options: StreamsRequestOptions = {},
-): Promise<boolean | null> {
+): Promise<KickStreamDetails> {
   const url = new URL(`${config.kickApiBase}/api/v2/channels/${slug}`);
 
   let payload: unknown;
@@ -87,11 +147,21 @@ export async function isKickChannelLive(
     // llamante escribe `false` y deja de preguntar cada cinco minutos. El resto se
     // propaga para que el resumen registre el motivo literal.
     if (error instanceof StreamsError && error.status === 404) {
-      return false;
+      return { live: false, gameName: null, title: null };
     }
 
     throw error;
   }
 
-  return readIsLive(payload);
+  return readKickStreamDetails(payload);
+}
+
+/** ¿Está este canal de Kick emitiendo ahora mismo? El `live` de sus detalles. */
+export async function isKickChannelLive(
+  slug: string,
+  http: StreamsHttpClient,
+  config: StreamsConfig = getStreamsConfig(),
+  options: StreamsRequestOptions = {},
+): Promise<boolean | null> {
+  return (await getKickStreamDetails(slug, http, config, options)).live;
 }

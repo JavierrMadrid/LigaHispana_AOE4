@@ -35,6 +35,10 @@ import {
   type ScoringRuleset,
 } from "@/lib/scoring";
 import { isSyncTraceStale, readGamesCursor, readSyncRunTrace, type GamesBatchError, type SyncRunTrace } from "@/lib/settings";
+import {
+  readMatchStreamEvidence,
+  type MatchStreamEvidence,
+} from "@/lib/streams/evidence";
 import { backfillProgressStalled } from "@/lib/aoe4world/sync";
 
 /**
@@ -1995,5 +1999,151 @@ export async function getAdminAlertRules(): Promise<PublicRead<AdminAlertRules>>
       thresholds: alerts.thresholds,
       window: scoring.window,
     };
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Revisión de directos                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Los filtros de la revisión de directos (issue 261).
+ *
+ * `all` no filtra; `missing` son las partidas comprobadas **sin** evidencia
+ * (`streamVerified = false`), que son las que disparan la alerta y las que el admin
+ * viene a revisar; `verified` las que ya están verificadas (automática o a mano), y
+ * `unchecked` las que no se llegaron a comprobar (`null`).
+ */
+export type AdminMatchStreamFilter = "all" | "missing" | "verified" | "unchecked";
+
+export type AdminMatchStreamQuery = AdminPageQuery & {
+  /** Uno de `AdminMatchStreamFilter`; lo que no vale se lee como `all`. */
+  filter?: AdminQueryParam;
+};
+
+/** El filtro de la URL, ya validado. Lo que no se reconoce es `all`. */
+export function readMatchStreamFilter(value: AdminQueryParam): AdminMatchStreamFilter {
+  const raw = readSingleParam(value);
+
+  return raw === "missing" || raw === "verified" || raw === "unchecked" ? raw : "all";
+}
+
+/**
+ * Una partida en la pantalla de revisión de directos.
+ *
+ * Lleva lo que la tabla necesita para decidir y para pintar la alerta: el jugador y el
+ * rival, la fecha y el resultado, y la evidencia ya leída (con sus muestras) más el
+ * VOD de la revisión manual. `streamEvidence` se publica como objeto validado, no como
+ * el `Json` crudo, para que la interfaz no tenga que comprobar la forma.
+ */
+export type AdminMatchStreamRow = {
+  matchId: string;
+  gameId: string;
+  playerId: string;
+  playerName: string;
+  playerProfileId: number;
+  opponentName: string | null;
+  opponentProfileId: number | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+  result: MatchResult | null;
+  mode: string | null;
+  /** `null` = sin comprobar; `true` = verificada; `false` = comprobada sin evidencia. */
+  streamVerified: boolean | null;
+  streamEvidence: MatchStreamEvidence | null;
+  streamManualUrl: string | null;
+  streamManualAt: Date | null;
+};
+
+/**
+ * Listado paginado de partidas para revisar la evidencia de directo.
+ *
+ * Solo partidas **terminadas** de aprobados y de la ventana del torneo activo: la
+ * pantalla es para revisar lo jugado, no el histórico de otra edición. El orden es de
+ * la más reciente a la más antigua, con `id` de desempate para que la paginación no
+ * repita ni pierda filas.
+ *
+ * No publica el número de páginas de cada filtro, sino el del filtro pedido: es el
+ * mismo contrato que el resto de listas del panel (`AdminPage`).
+ */
+export async function getAdminMatchStreams(
+  query: AdminMatchStreamQuery = {},
+): Promise<PublicRead<AdminPage<AdminMatchStreamRow, { filter: AdminMatchStreamFilter }>>> {
+  return readFromDatabase("admin/getAdminMatchStreams", async () => {
+    const page = readBoundedInt(query.page, { min: 1, max: 100_000, fallback: 1 });
+    const pageSize = readBoundedInt(query.pageSize, {
+      min: 1,
+      max: MAX_PAGE_SIZE,
+      fallback: DEFAULT_PAGE_SIZE,
+    });
+    const filter = readMatchStreamFilter(query.filter);
+    const { from, to } = windowBounds((await readRuleset()).window);
+
+    const where: Prisma.MatchWhereInput = {
+      finishedAt: { not: null },
+      startedAt: { gte: from, ...(to === null ? {} : { lt: to }) },
+      player: { status: PlayerStatus.APPROVED },
+      ...(filter === "missing" ? { streamVerified: false } : {}),
+      ...(filter === "verified" ? { streamVerified: true } : {}),
+      ...(filter === "unchecked"
+        ? { streamVerified: null, streamManualAt: null }
+        : {}),
+    };
+
+    return adminPage<AdminMatchStreamRow, { filter: AdminMatchStreamFilter }>(
+      async (wanted) => {
+        const skip = (wanted - 1) * pageSize;
+
+        const [total, rows] = await Promise.all([
+          db.match.count({ where }),
+          db.match.findMany({
+            where,
+            orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+            skip,
+            take: pageSize,
+            select: {
+              id: true,
+              gameId: true,
+              playerId: true,
+              opponentName: true,
+              opponentProfileId: true,
+              startedAt: true,
+              finishedAt: true,
+              result: true,
+              mode: true,
+              streamVerified: true,
+              streamEvidence: true,
+              streamManualUrl: true,
+              streamManualAt: true,
+              player: { select: { name: true, profileId: true } },
+            },
+          }),
+        ]);
+
+        return {
+          total,
+          rows: rows.map((row) => ({
+            matchId: row.id,
+            gameId: row.gameId,
+            playerId: row.playerId,
+            playerName: row.player.name,
+            playerProfileId: row.player.profileId,
+            opponentName: row.opponentName,
+            opponentProfileId: row.opponentProfileId,
+            startedAt: row.startedAt,
+            finishedAt: row.finishedAt,
+            result: row.result,
+            mode: row.mode,
+            streamVerified: row.streamVerified,
+            streamEvidence: readMatchStreamEvidence(row.streamEvidence),
+            streamManualUrl: row.streamManualUrl,
+            streamManualAt: row.streamManualAt,
+          })),
+        };
+      },
+      page,
+      pageSize,
+      { filter },
+    );
   });
 }

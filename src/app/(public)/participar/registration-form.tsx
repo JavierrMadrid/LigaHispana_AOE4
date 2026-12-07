@@ -8,6 +8,7 @@ import { TwitchIcon } from "@/components/twitch-icon";
 import { YoutubeIcon } from "@/components/youtube-icon";
 import type { DiscordStep } from "@/lib/discord/contract";
 import { CONTACT_EMAIL_MAX_LENGTH } from "@/lib/player-input";
+import { STREAM_CHANNEL_REQUIRED_REGISTRATION_MESSAGE } from "@/lib/stream-requirement";
 import { registerPlayer, type RegistrationFormState } from "./actions";
 import { TurnstileWidget, resetTurnstileWidget } from "./turnstile-widget";
 
@@ -42,11 +43,13 @@ const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "
  * enviar.
  *
  * Los campos se agrupan en dos `fieldset` con su `legend`: los datos del jugador
- * (con el Profile ID, el nombre, el correo y el país) y los canales de directo,
- * que son opcionales y lo dicen una sola vez en el propio rótulo del grupo. Cada
- * control lleva el icono que le identifica a la izquierda, decorativo
- * (`aria-hidden`): la etiqueta visible sigue siendo la que nombra el campo, así
- * que el icono no carga significado accesible.
+ * (con el Profile ID, el nombre, el correo y el país) y los canales de directo, cuyo
+ * carácter —obligatorio u opcional— lo dice una sola vez el rótulo del grupo. Con el
+ * **modo streamers** activo (`streamingRequired`) hay que declarar al menos uno de
+ * los tres, y el error del conjunto (`fieldErrors.streamChannel`) se pinta bajo el
+ * `legend`, no bajo un campo que no es el culpable. Cada control lleva el icono que
+ * le identifica a la izquierda, decorativo (`aria-hidden`): la etiqueta visible sigue
+ * siendo la que nombra el campo, así que el icono no carga significado accesible.
  *
  * Con el plazo cerrado (`registrationOpen` en `false`) el botón se desactiva y el
  * motivo se lee a su lado, enlazado con `aria-describedby`. El texto llega en
@@ -80,6 +83,7 @@ export function RegistrationForm({
   registrationOpen,
   closedMessage,
   discord,
+  streamingRequired,
 }: {
   countries: string[];
   /** Si el plazo está cerrado, el envío se desactiva y se explica por qué. */
@@ -87,12 +91,19 @@ export function RegistrationForm({
   /** El texto del plazo cerrado, elegido según el motivo (`registrationClosedMessage`). */
   closedMessage: string;
   discord: DiscordStep;
+  /**
+   * Modo streamers: la edición exige al menos un canal de directo. La página lo lee
+   * de `Setting["edition.config"]` y el servidor vuelve a comprobarlo al enviar; esto
+   * solo decide el rótulo, la ayuda y dónde se pinta el error del grupo.
+   */
+  streamingRequired: boolean;
 }) {
   const [state, formAction, pending] = useActionState(registerPlayer, initialState);
   // Referencias para llevar el foco al fallo tras un envío con error: al bloque
   // general si hay mensaje, o al primer control inválido si no lo hay.
   const formRef = useRef<HTMLFormElement>(null);
   const generalErrorRef = useRef<HTMLParagraphElement>(null);
+  const streamChannelErrorRef = useRef<HTMLParagraphElement>(null);
 
   // El token de Turnstile es de un solo uso: la Server Action lo canjea contra
   // Cloudflare antes de validar los campos, así que cualquier respuesta de error
@@ -117,6 +128,13 @@ export function RegistrationForm({
       return;
     }
 
+    // El error de los canales es del grupo entero: no hay un `input` inválido al que
+    // llevar el foco, así que se enfoca su aviso, que va bajo el rótulo.
+    if (state.fieldErrors.streamChannel) {
+      streamChannelErrorRef.current?.focus();
+      return;
+    }
+
     formRef.current
       ?.querySelector<HTMLElement>('[aria-invalid="true"]')
       ?.focus();
@@ -127,6 +145,7 @@ export function RegistrationForm({
   }
 
   const { fieldErrors } = state;
+  const streamChannelError = fieldErrors.streamChannel;
 
   // El plazo cerrado decide tres cosas de la misma línea: el botón, su
   // descripción accesible y el aviso. Se calcula una vez para que no puedan
@@ -146,9 +165,10 @@ export function RegistrationForm({
       <div className="registration-requirements">
         <p className="mt-4 max-w-[58ch] text-sm leading-relaxed text-muted">
           Necesitas tu identificador de perfil de AoE4World. El nombre, el correo, el
-          país y el Discord son obligatorios; los canales de directo (Twitch, YouTube
-          y Kick) son opcionales y solo sirven para señalar tu emisión cuando juegas
-          partidas de la liga.
+          país y el Discord son obligatorios.{" "}
+          {streamingRequired
+            ? "En esta edición la retransmisión también lo es: hay que declarar al menos un canal de Twitch, YouTube o Kick, y la organización comprueba la emisión durante las partidas."
+            : "Los canales de directo (Twitch, YouTube y Kick) son opcionales y solo sirven para señalar tu emisión cuando juegas partidas de la liga."}
         </p>
         {/* Requisito de participación (F11): se explica aquí, no como un campo
             aparte. No hay casilla de confirmación a propósito: no se pide un
@@ -252,8 +272,32 @@ export function RegistrationForm({
           </div>
         </fieldset>
 
-        <fieldset className="min-w-0">
-          <FieldLegend badge="Opcional">Canales de directo</FieldLegend>
+        <fieldset
+          className="min-w-0"
+          aria-describedby={
+            streamingRequired || streamChannelError ? "stream-channels-note" : undefined
+          }
+        >
+          <FieldLegend badge={streamingRequired ? "Obligatorio" : "Opcional"}>
+            Canales de directo
+          </FieldLegend>
+          {/* La ayuda y el error del grupo comparten sitio bajo el rótulo: el
+              problema es del conjunto de los tres campos, no de uno concreto. */}
+          {streamingRequired || streamChannelError ? (
+            <p
+              id="stream-channels-note"
+              ref={streamChannelError ? streamChannelErrorRef : undefined}
+              tabIndex={streamChannelError ? -1 : undefined}
+              role={streamChannelError ? "alert" : undefined}
+              className={
+                streamChannelError
+                  ? "mb-4 rounded-md border border-danger/40 bg-danger/5 px-3 py-2 text-sm leading-relaxed text-danger-soft"
+                  : "mb-4 max-w-[58ch] text-xs leading-relaxed text-muted"
+              }
+            >
+              {streamChannelError ?? STREAM_CHANNEL_REQUIRED_REGISTRATION_MESSAGE}
+            </p>
+          ) : null}
           <div className="registration-fields">
             <TextField
               id="twitchChannel"

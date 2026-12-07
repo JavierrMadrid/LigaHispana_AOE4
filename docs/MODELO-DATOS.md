@@ -48,9 +48,9 @@ van como texto suelto, igual que `AdminAction.targetId`.
 | `ObjectiveLeadKind` | `LOST`, `GAINED` (en ese orden, y no es decorativo: ver abajo) |
 | `ObjectiveProgressKind` | `CUMPLIDO`, `PERDIDO`, `PROGRESADO` (el orden no significa nada: el feed va por `at`) |
 | `ObjectKind` | `RELIQUIA`, `MONEDA`, `MONUMENTO` |
-| `AdminActionType` | `PLAYER_CREATED`, `PLAYER_REMOVED` (histórico), `MATCH_POINTS_REVERTED`, `MATCH_POINTS_RESTORED`, `PLAYER_EDITED`, `PLAYER_APPROVED`, `PLAYER_REJECTED`, `ADMIN_ADDED`, `ADMIN_DEACTIVATED`, `ADMIN_REACTIVATED`, `ACTION_REVERTED`, `CONFIG_CHANGED`, `PLAYERS_DEACTIVATED` |
+| `AdminActionType` | `PLAYER_CREATED`, `PLAYER_REMOVED` (histórico), `MATCH_POINTS_REVERTED`, `MATCH_POINTS_RESTORED`, `PLAYER_EDITED`, `PLAYER_APPROVED`, `PLAYER_REJECTED`, `ADMIN_ADDED`, `ADMIN_DEACTIVATED`, `ADMIN_REACTIVATED`, `ACTION_REVERTED`, `CONFIG_CHANGED`, `PLAYERS_DEACTIVATED`, `MATCH_STREAM_VERIFIED` |
 | `AdminActKind` | `BAN`, `MATCH_ANNULMENT`, `REVERSAL` |
-| `AlertRule` | `SHORT_MATCH_STREAK`, `SHORT_MATCH_TOTAL`, `REPEATED_OPPONENT_STREAK`, `REPEATED_OPPONENT_TOTAL`, `REPEATED_TEAMMATE_STREAK`, `REPEATED_TEAMMATE_TOTAL`, `TEAMMATE_ELO_GAP` (legado), `LOW_DIVISION_TEAM_GAME` (legado), `HISTORY_NOT_PUBLIC`, `MISSING_LADDER_MATCHES`, `DISCORD_NOT_IN_GUILD`, `NO_STREAM_CHANNEL` (solo si la edición exige retransmisión), `NO_VILLAGERS_FIRST_MINUTES`, `NO_MILITARY_GAP`, `NO_RESOURCES_GAP`, `SUMMARY_NOT_REVIEWED` |
+| `AlertRule` | `SHORT_MATCH_STREAK`, `SHORT_MATCH_TOTAL`, `REPEATED_OPPONENT_STREAK`, `REPEATED_OPPONENT_TOTAL`, `REPEATED_TEAMMATE_STREAK`, `REPEATED_TEAMMATE_TOTAL`, `TEAMMATE_ELO_GAP` (legado), `LOW_DIVISION_TEAM_GAME` (legado), `HISTORY_NOT_PUBLIC`, `MISSING_LADDER_MATCHES`, `DISCORD_NOT_IN_GUILD`, `NO_STREAM_CHANNEL` (solo si la edición exige retransmisión), `NO_VILLAGERS_FIRST_MINUTES`, `NO_MILITARY_GAP`, `NO_RESOURCES_GAP`, `SUMMARY_NOT_REVIEWED`, `MATCH_WITHOUT_STREAM_EVIDENCE` (solo si la edición exige retransmisión) |
 | `AlertKind` | `STREAK_CLOSED`, `STREAK_AT_TOURNAMENT_END`, `TOTAL_REACHED`, `STATE_DETECTED`, `MATCH_DETECTED` |
 
 Los valores nuevos de un enum se añaden **al final**: en Postgres `ALTER TYPE … ADD VALUE` solo
@@ -162,6 +162,9 @@ puntúa lo aplica el motor, no el importador.
 | `summaryCheckedAt` | `DateTime?` | Cuándo se obtuvo una respuesta **concluyente** del resumen (200 o 404). `null` = nunca. Saca la partida de la cola: ya se sabe si hay resumen o no. |
 | `summaryLastAttemptAt` | `DateTime?` | Cuándo se pidió el resumen por última vez, con **cualquier** desenlace (200, 404, fallo o 429). `null` = nunca se intentó. Sostiene el reintento de 1 h y detecta las partidas que se intentaron y nunca se resolvieron (`SUMMARY_NOT_REVIEWED`). |
 | `summaryAnomalies` | `Json?` | Evidencia compacta del resumen para las alertas. `null` = no hay resumen. Forma: `{ buildOrderReadable, firstVillagerSeconds, militaryNoGrowth: { fromSeconds, toSeconds }[], noResourceGain: { fromSeconds, toSeconds } \| null }`, con `null` en lo que no se pudo leer. `militaryNoGrowth` es una **lista** (todos los tramos sin máximo nuevo, los 10 más largos y de mayor a menor) porque la gracia inicial se descuenta después; `noResourceGain` es solo el más largo. Ver `src/lib/aoe4world/summary-anomalies.ts`. |
+| `streamVerified` | `Boolean?` | Evidencia de directo (issue 261). `null` = sin comprobar (no se muestreó: sin canal, sin credenciales o la partida empezó y acabó entre dos pasadas); `true` = se vio el canal en directo con Age of Empires IV, o el admin lo verificó a mano; `false` = se comprobó y no hubo evidencia válida. Solo `false` dispara `MATCH_WITHOUT_STREAM_EVIDENCE`; no bloquea puntos. |
+| `streamEvidence` | `Json?` | Muestras de directo de la partida. Forma: `{ status: "live_aoe4" \| "live_other" \| "offline" \| "unknown", lastCheckedAt, samples: [{ at, platform, live, gameName, title, startedAt }] }`. `samples` está acotado a 24 y conserva las de `live_aoe4`. `null` = sin comprobar. Ver `src/lib/streams/evidence.ts`. |
+| `streamManualUrl`, `streamManualAt` | `String?`, `DateTime?` | VOD e instante de la revisión manual del admin. Se escriben juntos desde `verifyMatchStream` y se limpian al deshacerla. El worker no los toca. |
 | `points` | `Int` (`0`) | Puntos que aporta según el ruleset: `pointsPerWin` en una victoria clasificatoria, 0 en el resto. Solo lo escribe el motor. |
 | `revertedAt` | `DateTime?` | Marca de "deja de puntuar" (reversible). `null` = puntúa. |
 | `excludedByAwardId` | `String?` | Marca de exclusión por una **desventaja de objeto** (`ObjectAward.id`): la partida la jugó el portador mientras el objeto estaba pendiente. `null` = no está excluida. La escribe `applyObjectBlocks()` y la quita `fulfillObject()`; el motor la lee como una condición más. Ver [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas). |
@@ -169,7 +172,8 @@ puntúa lo aplica el motor, no el importador.
 | `createdAt` | `DateTime` | |
 
 Índices: único `(playerId, gameId)` (dedupe del worker); `(playerId, startedAt)`,
-`(playerId, finishedAt)`, `(mode, startedAt)`, `(excludedByAwardId)`. Ver [Índices](#índices).
+`(playerId, finishedAt)`, `(mode, startedAt)`, `(excludedByAwardId)`, `(streamVerified)`.
+Ver [Índices](#índices).
 
 `mode` y `civRandomized` se rellenaron con `npm run backfill:model` en las filas anteriores; a
 partir de ahí las escribe el worker con cada partida.
@@ -187,6 +191,13 @@ si hubo respuesta concluyente y `summaryLastAttemptAt` cuándo se intentó por �
 `summaryAnomalies` no lo lee ningún objetivo: es la evidencia que consume el motor de alertas
 (`NO_VILLAGERS_FIRST_MINUTES`, `NO_MILITARY_GAP` y `NO_RESOURCES_GAP`), y `null` ahí es "no hay resumen
 o no se pudo leer", que no genera alerta.
+
+Las tres columnas de **evidencia de directo** (`streamVerified`, `streamEvidence`,
+`streamManualUrl`/`streamManualAt`) las escribe el worker mientras la partida está en
+curso y, al terminar, resuelve el tri-estado; la revisión manual la escribe el panel.
+`streamVerified = null` no es un hueco: es "no se llegó a comprobar" y es lo que evita
+que la alerta acuse a una partida que nunca se miró. El detalle operativo, en
+[`OPERACION.md`](./OPERACION.md#evidencia-de-directo-por-partida-modo-streamers).
 
 ## `PlayerScore`
 
@@ -431,8 +442,9 @@ altas y ediciones de participante, aprobaciones y rechazos de solicitud (aprobar
 jugador en la clasificación y rechazar lo deja fuera), los revert/restore de puntos de una partida,
 la gestión de admins, los cambios de configuración de la edición, la **desactivación masiva** de los
 participantes al empezar una edición nueva (`PLAYERS_DEACTIVATED`, con los recuentos de `APPROVED` y
-`PENDING` y la ventana nueva en `details`) y la **reversión** de una acción
-anterior (`ACTION_REVERTED`). `PLAYER_REMOVED` queda para las filas **históricas**: la baja destructiva
+`PENDING` y la ventana nueva en `details`), la **verificación manual de un directo**
+(`MATCH_STREAM_VERIFIED`, con el VOD y el `streamVerified` anterior en `details`) y la
+**reversión** de una acción anterior (`ACTION_REVERTED`). `PLAYER_REMOVED` queda para las filas **históricas**: la baja destructiva
 dejó de ofrecerse en el panel (issue 167; retirar a un aprobado es una actuación de expulsión). La
 única escritura sobre una fila ya existente es la marca de revertida
 (`revertedAt`/`revertedByEmail`): el rastro de lo hecho sobrevive a que se deshaga, y lo único que
@@ -689,6 +701,7 @@ aparece en una consulta, no se crea.**
 | `Match` | `(playerId, finishedAt)` | Partidas en curso y orden de hitos. |
 | `Match` | `(mode, startedAt)` | Clasificatorias dentro de la ventana (igualdad + rango). |
 | `Match` | `(excludedByAwardId)` | El motor pregunta `is null` en cada barrido y `fulfillObject()` busca por la marca al desbloquear. |
+| `Match` | `(streamVerified)` | La revisión de directos y el worker filtran por `null` / `false` / `true` sobre las partidas del torneo. |
 | `PlayerScore` | pk `(playerId, ruleSetVersion)` | Ficha del jugador; de paso indexa la FK para el `Cascade`. |
 | `PlayerScore` | `(ruleSetVersion, rank)` | **La consulta más caliente**: la clasificación, ordenada por `rank` y, dentro del puesto compartido, por `Player.profileId`. |
 | `ObjectiveEvent` | `(objectiveId, playerId)` (único), `(achievedAt, objectiveId)`, `(playerId, achievedAt)` | Reconciliación; feed paginado por ventanas (fecha y desempate por objetivo); filtro por jugador y cascada. |

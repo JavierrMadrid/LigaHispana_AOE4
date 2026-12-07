@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import Link from "next/link";
 import { CONTACT_EMAIL_MAX_LENGTH, DISCORD_USERNAME_FIELD_MAX_LENGTH } from "@/lib/player-input";
+import { STREAM_CHANNEL_REQUIRED_CREATE_MESSAGE } from "@/lib/stream-requirement";
 import { createPlayer, type PlayerFormState } from "./actions";
 
 const initialState: PlayerFormState = { error: null, message: null };
@@ -32,10 +33,16 @@ export function PlayerForm({
   countries,
   disabled = false,
   discordVerificationEnabled = false,
+  streamingRequired = false,
 }: {
   countries: string[];
   /** El plazo cerrado bloquea el alta; el servidor lo rechaza igualmente. */
   disabled?: boolean;
+  /**
+   * Modo streamers: el alta exige al menos un canal. Lo decide la edición y lo
+   * comprueba el servidor; aquí solo se anuncia antes de que falle el envío.
+   */
+  streamingRequired?: boolean;
   /**
    * Si la verificación del alta por privado está configurada, leído en el servidor
    * (`missingDiscordVerificationEnv()`). Decide **qué** dice la pista del campo de
@@ -60,6 +67,12 @@ export function PlayerForm({
             Ábrelas en Inscripciones
           </Link>{" "}
           para poder añadir jugadores.
+        </p>
+      ) : null}
+
+      {streamingRequired ? (
+        <p className="mb-4 rounded-sm border border-accent/40 bg-accent/5 px-3 py-2 text-sm leading-relaxed text-foreground">
+          {STREAM_CHANNEL_REQUIRED_CREATE_MESSAGE}
         </p>
       ) : null}
 
@@ -153,7 +166,9 @@ export function PlayerForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted">Canal de Twitch (opcional)</span>
+          <span className="text-muted">
+            {streamingRequired ? "Canal de Twitch" : "Canal de Twitch (opcional)"}
+          </span>
           <input
             name="twitchChannel"
             placeholder="beastyqt"
@@ -164,7 +179,9 @@ export function PlayerForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted">Canal de YouTube (opcional)</span>
+          <span className="text-muted">
+            {streamingRequired ? "Canal de YouTube" : "Canal de YouTube (opcional)"}
+          </span>
           <input
             name="youtubeChannel"
             placeholder="@canal"
@@ -175,7 +192,9 @@ export function PlayerForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="text-muted">Canal de Kick (opcional)</span>
+          <span className="text-muted">
+            {streamingRequired ? "Canal de Kick" : "Canal de Kick (opcional)"}
+          </span>
           <input
             name="kickChannel"
             placeholder="canal"
@@ -184,6 +203,13 @@ export function PlayerForm({
             className="h-11 rounded-sm border border-line bg-background px-3 text-foreground placeholder:text-muted"
           />
         </label>
+
+        {streamingRequired ? (
+          <p className="text-xs leading-relaxed text-muted sm:col-span-2">
+            Basta con uno de los tres canales. Un valor escrito que no sea un canal
+            válido se rechaza al guardar.
+          </p>
+        ) : null}
 
         <div className="flex flex-col gap-1 text-sm">
           <label htmlFor="alta-estado" className="text-muted">

@@ -22,6 +22,30 @@ export type TwitchStreamsRead = {
   streams: TwitchStreamCard[];
 };
 
+/**
+ * Lo que se necesita de un canal para la **evidencia por partida** (issue 261):
+ * si está emitiendo, con qué categoría y desde cuándo.
+ *
+ * No es la tarjeta de la portada: esta consulta pregunta por canales que pueden no
+ * estar en directo, y necesita la respuesta de los que sí (juego y título) para
+ * clasificar la muestra. `gameName` es el `game_name` de Helix, que en Twitch suele
+ * ser "Age of Empires IV".
+ */
+export type TwitchStreamDetail = {
+  login: string;
+  live: boolean;
+  gameName: string | null;
+  title: string | null;
+  /** `started_at` ISO-8601, o `null` si no está en directo o no vino. */
+  startedAt: string | null;
+};
+
+export type TwitchStreamDetailsRead = {
+  status: "ok" | "unavailable";
+  /** Una entrada por login pedido, en el orden en que se pidió. */
+  details: TwitchStreamDetail[];
+};
+
 export type TwitchCredentials = { clientId: string; clientSecret: string };
 type TwitchStream = Pick<TwitchStreamCard, "login" | "displayName" | "thumbnailUrl" | "viewerCount">;
 type Candidate = TwitchLeagueParticipant & { login: string };
@@ -102,6 +126,53 @@ export function parseTwitchStreams(payload: unknown): TwitchStream[] | null {
   return [...streams.values()];
 }
 
+/**
+ * `GET /helix/streams?type=live` → los canales que están emitiendo, con su categoría
+ * y su título.
+ *
+ * Es la lectura de la **evidencia**, no la de la portada: no filtra por
+ * `twitchIsLive` (el worker pregunta por las partidas en curso, no por lo que diga la
+ * ladder) y no ordena por audiencia. Un envelope roto devuelve `null` para que quien
+ * llama distinga "Twitch no respondió" de "ninguno está en directo", que son dos
+ * cosas distintas.
+ */
+export function parseTwitchStreamDetails(payload: unknown): TwitchStreamDetail[] | null {
+  if (!isRecord(payload) || !Array.isArray(payload.data) || payload.data.length > MAX_CHANNELS) {
+    return null;
+  }
+
+  const details: TwitchStreamDetail[] = [];
+
+  for (const entry of payload.data) {
+    if (!isRecord(entry) || typeof entry.type !== "string" || entry.type !== "live") {
+      continue;
+    }
+
+    if (typeof entry.user_login !== "string" || !/^[a-z0-9_]{3,25}$/i.test(entry.user_login)) {
+      continue;
+    }
+
+    details.push({
+      login: entry.user_login.toLowerCase(),
+      live: true,
+      gameName:
+        typeof entry.game_name === "string" && entry.game_name.trim() !== ""
+          ? entry.game_name.trim()
+          : null,
+      title:
+        typeof entry.title === "string" && entry.title.trim() !== ""
+          ? entry.title.trim()
+          : null,
+      startedAt:
+        typeof entry.started_at === "string" && !Number.isNaN(Date.parse(entry.started_at))
+          ? entry.started_at
+          : null,
+    });
+  }
+
+  return details;
+}
+
 function cards(streams: readonly TwitchStream[], roster: readonly Candidate[]): TwitchStreamCard[] {
   const byLogin = new Map(roster.map((row) => [row.login, row]));
   return streams.flatMap((stream): TwitchStreamCard[] => {
@@ -160,11 +231,8 @@ export function createTwitchStreamReader({ request, now }: { request: Request; n
     return scope.token.value;
   }
 
-  return async function read(
-    rows: readonly TwitchLeagueParticipant[], credentials: TwitchCredentials | null, signal?: AbortSignal,
-  ): Promise<TwitchStreamsRead> {
-    const roster = candidates(rows);
-    if (!roster.length || credentials === null) return fallbackLeagueTwitchStreams(rows);
+  /** El `Scope` de unas credenciales, con su token y su caché de tarjetas. */
+  function scopeFor(credentials: TwitchCredentials): Scope {
     const credentialKey = JSON.stringify([credentials.clientId, credentials.clientSecret]);
     let scope = scopes.get(credentialKey);
     if (!scope) {
@@ -172,6 +240,15 @@ export function createTwitchStreamReader({ request, now }: { request: Request; n
       scope = { token: null, results: new Map() };
       scopes.set(credentialKey, scope);
     }
+    return scope;
+  }
+
+  const read = async function read(
+    rows: readonly TwitchLeagueParticipant[], credentials: TwitchCredentials | null, signal?: AbortSignal,
+  ): Promise<TwitchStreamsRead> {
+    const roster = candidates(rows);
+    if (!roster.length || credentials === null) return fallbackLeagueTwitchStreams(rows);
+    const scope = scopeFor(credentials);
     const key = roster.map((row) => row.login).sort().join(",");
     const cached = scope.results.get(key);
     if (cached && cached.expiresAt > now()) {
@@ -199,4 +276,99 @@ export function createTwitchStreamReader({ request, now }: { request: Request; n
     scope.results.set(key, { expiresAt: now() + CACHE_MS, streams });
     return streams === null ? fallbackLeagueTwitchStreams(rows) : { status: "ok", streams: cards(streams, roster) };
   };
+
+  /**
+   * La consulta de **evidencia**: por cada login pedido, si está en directo y con qué
+   * categoría y título.
+   *
+   * Reutiliza el mismo OAuth que la portada (`scopeFor`), así que una pasada del
+   * worker no pide dos tokens. Va en **lotes de 100**, que es el máximo que acepta
+   * Helix por petición, y no deja caché de resultados: cada pasada quiere una muestra
+   * nueva. Si Twitch no responde o el envelope no se entiende, devuelve
+   * `unavailable` sin detalles, y quien llama **no escribe muestra**: un fallo no
+   * puede convertirse en "no estaba en directo".
+   */
+  async function readDetails(
+    logins: readonly string[],
+    credentials: TwitchCredentials | null,
+    signal?: AbortSignal,
+  ): Promise<TwitchStreamDetailsRead> {
+    const pedidos = [
+      ...new Set(
+        logins
+          .map((login) => login.trim().toLowerCase())
+          .filter((login) => /^[a-z0-9_]{3,25}$/.test(login)),
+      ),
+    ];
+
+    if (pedidos.length === 0 || credentials === null) {
+      return { status: "unavailable", details: [] };
+    }
+
+    const scope = scopeFor(credentials);
+
+    try {
+      const encontrados = new Map<string, TwitchStreamDetail>();
+
+      for (let start = 0; start < pedidos.length; start += MAX_CHANNELS) {
+        const lote = pedidos.slice(start, start + MAX_CHANNELS);
+        const url = new URL(STREAMS_URL);
+        url.searchParams.set("type", "live");
+        url.searchParams.set("first", String(MAX_CHANNELS));
+
+        for (const login of lote) {
+          url.searchParams.append("user_login", login);
+        }
+
+        const fetchStreams = async () =>
+          request(url.toString(), {
+            headers: {
+              Authorization: `Bearer ${await tokenFor(scope, credentials, signal)}`,
+              "Client-Id": credentials.clientId,
+            },
+            signal,
+          });
+
+        let response = await fetchStreams();
+
+        if (response.status === 401) {
+          scope.token = null;
+          response = await fetchStreams();
+        }
+
+        if (response.status !== 200) {
+          return { status: "unavailable", details: [] };
+        }
+
+        const parseadas = parseTwitchStreamDetails(response.body);
+
+        if (parseadas === null) {
+          return { status: "unavailable", details: [] };
+        }
+
+        for (const detalle of parseadas) {
+          encontrados.set(detalle.login, detalle);
+        }
+      }
+
+      return {
+        status: "ok",
+        details: pedidos.map(
+          (login): TwitchStreamDetail =>
+            encontrados.get(login) ?? {
+              login,
+              live: false,
+              gameName: null,
+              title: null,
+              startedAt: null,
+            },
+        ),
+      };
+    } catch {
+      // Un fallo de red o de autorización es "no se sabe", nunca "no está".
+      return { status: "unavailable", details: [] };
+    }
+  }
+
+  return Object.assign(read, { readDetails });
 }
