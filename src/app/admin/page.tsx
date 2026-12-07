@@ -309,13 +309,11 @@ export default async function AdminPage() {
                         kickChannel: player.kickChannel,
                         twitchUrl: null,
                       }) ? (
-                        <p className="mt-1 w-fit rounded-full border border-loss/40 px-2 py-0.5 text-xs text-loss">
-                          <span
-                            title="La edición exige al menos un canal de Twitch, YouTube o Kick para aprobar. El canal de Twitch que publica AoE4World también cuenta como respaldo."
-                            className="cursor-help"
-                          >
-                            Sin canal declarado
-                          </span>
+                        <p
+                          title="La edición exige al menos un canal de Twitch, YouTube o Kick para aprobar. El canal de Twitch que publica AoE4World también cuenta como respaldo."
+                          className="mt-1 w-fit cursor-help rounded-full border border-loss/40 px-2 py-0.5 text-xs text-loss"
+                        >
+                          Sin canal declarado
                         </p>
                       ) : null}
                     </div>

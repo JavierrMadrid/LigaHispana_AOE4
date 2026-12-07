@@ -14,6 +14,7 @@ type AdminTab = {
 const TABS: readonly AdminTab[] = [
   { href: "/admin", label: "Participantes", exact: true },
   { href: "/admin/historial", label: "Historial de puntos" },
+  { href: "/admin/directos", label: "Directos" },
   { href: "/admin/alertas", label: "Alertas" },
   { href: "/admin/actuaciones", label: "Actuaciones" },
   { href: "/admin/objetos", label: "Objetos" },
@@ -69,7 +70,7 @@ export function AdminTabs({ showAdministration }: { showAdministration: boolean 
   return (
     <>
       <nav aria-label="Secciones del panel" className="hidden lg:block">
-        <ul className="flex items-center gap-1">
+        <ul className="flex items-center gap-0.5 xl:gap-1">
           {tabs.map((tab, index) => {
             const active = isActive(tab, pathname);
             const separated = showAdministration && index === separatorAt;
@@ -86,7 +87,7 @@ export function AdminTabs({ showAdministration }: { showAdministration: boolean 
                   <Link
                     href={tab.href}
                     aria-current={active ? "page" : undefined}
-                    className={`-mb-px block whitespace-nowrap border-b-2 px-3 py-2.5 text-sm transition-colors ${
+                    className={`-mb-px block whitespace-nowrap border-b-2 px-2 py-2.5 text-sm transition-colors xl:px-3 ${
                       active
                         ? "border-accent font-semibold text-accent"
                         : "border-transparent text-muted hover:border-line-strong hover:text-foreground"
