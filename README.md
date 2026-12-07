@@ -47,7 +47,7 @@ mismo y quién está en directo.
 | **Historial de puntos** (`/historial`) | El historial de puntos del torneo: cada victoria clasificatoria y cada logro cumplido, más los cambios de liderazgo de las competiciones —«ahora lidera» y «ya no lidera»—, de lo más reciente a lo más antiguo, paginados en servidor. Se filtra por participante y por rango de fechas (el día final entra completo), y se llega desde Puntuación. Cada participante tiene además su propio historial en su detalle. El bono de los eventos puntuales no sale en el historial: se suma al total de la clasificación. Una ganancia revertida por la organización sale tachada y marcada con texto, y no suma. Los liderazgos de las competiciones se registran en vivo durante el torneo; los logros, que se resuelven en caliente, se apuntan cuando el torneo termina. |
 | **Objetos** (`/objetos`) | El feed público de los objetos utilizables de la edición activa: el premio del día, cada lanzamiento, las devoluciones y las desventajas dadas por cumplidas, de lo más reciente a lo más antiguo y paginados en servidor. Se filtra por participante y por rango de fechas (el día final entra completo), y el filtro encuentra también los lanzamientos recibidos. Solo aparece gente aprobada; si el contrario de un lanzamiento no lo está, el evento se conserva sin nombrarlo. No se publican tiradas ni probabilidades. Es la sexta pestaña de la navegación principal, por delante de Noticias, y se lee con la identidad de la portada; la vieja `/historial-objetos` redirige aquí conservando los filtros. |
 | **Reglas** (`/reglas`) | Lectura con la identidad de la portada, índice lateral de secciones activo y desplegable en móvil. Las normas del torneo: formato, premio, participación, eventos puntuales con su calendario y su multiplicador, normas de obligado cumplimiento y organización. La retransmisión en directo se lista solo cuando la edición la exige, y la sección de premio anuncia el premio base y las donaciones cuando la edición los publica. |
-| **Participar** (`/participar`) | La inscripción pública al torneo, con la identidad de portada, requisitos y Discord, datos del jugador y canales opcionales. Mantiene los estados de revisión, envío, error y cierre de inscripciones. |
+| **Participar** (`/participar`) | La inscripción pública al torneo, con la identidad de portada, requisitos y Discord, datos del jugador y canales de directo. Cuando la edición exige retransmisión, los canales pasan a ser obligatorios (al menos uno). Mantiene los estados de revisión, envío, error y cierre de inscripciones. |
 | **Noticias** (`/noticias`) | La última entrada de la navegación. Las noticias del torneo que publica el superadministrador desde el panel, leídas con la identidad de la portada: listado de las publicadas —la más reciente destacada y las anteriores en un archivo— y página propia por dirección (`/noticias/<slug>`), con vuelta a Noticias, fecha, entradilla y cuerpo en Markdown básico pintado saneado. |
 
 La portada ofrece hasta cinco participantes en directo debajo de las partidas en juego, con una
@@ -187,6 +187,14 @@ expulsión deja al participante en estado **Expulsado** y solo se levanta revirt
 marca partidas ganadas que dejan de sumar; la reversión deshace una o varias actuaciones vigentes y
 es **final**. Todo se anuncia en el canal de avisos y por privado al participante, sin la
 información privada.
+
+La pestaña **Directos** (`/admin/directos`) revisa la evidencia de emisión de las partidas. Con el
+modo streamers activo, el motor guarda por partida si el canal estaba en directo y, en Twitch y Kick, con
+categoría de Age of Empires IV. El listado separa **sin comprobar** (`null`), **sin evidencia**
+(`false`, la cola de revisión) y **verificada** (`true`), y cada fila permite pegar el VOD y marcar la
+partida como emitida; la revisión queda en el historial de acciones y se puede deshacer. La evidencia
+automática no prueba que se viera la partida concreta: la prueba es el VOD o la revisión manual. La
+falta de evidencia no resta puntos ni bloquea la clasificación.
 
 La pestaña **Objetos** (`/admin/objetos`) es la operación de los objetos utilizables del POC: cada
 objeto pendiente se lanza a otro participante y su desventaja se da por cumplida sobre una partida

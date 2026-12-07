@@ -663,7 +663,7 @@ describe("nextBackfillWatchdog", () => {
     expect(estado.bulkIncompleteStreak).toBe(0);
   });
 
-  it("un mínimo nuevo actualiza count y fecha; uno peor los deja intactos", () => {
+  it("un valor nuevo actualiza count y fecha; el mismo valor los deja intactos", () => {
     const inicial = {
       bulkIncompleteStreak: 2,
       pendingBestCount: 10,
@@ -675,14 +675,21 @@ describe("nextBackfillWatchdog", () => {
       pendingBestCount: 7,
       pendingBestAt: AHORA.toISOString(),
     });
+    // La cola creció por aprobaciones nuevas: se absorbe como baseline, no se
+    // deja el mínimo antiguo (si no, se congelaría por encima de él sin avisar).
     expect(nextBackfillWatchdog(inicial, 11, 1, AHORA)).toEqual({
+      bulkIncompleteStreak: 3,
+      pendingBestCount: 11,
+      pendingBestAt: AHORA.toISOString(),
+    });
+    expect(nextBackfillWatchdog(inicial, 10, 1, AHORA)).toEqual({
       bulkIncompleteStreak: 3,
       pendingBestCount: 10,
       pendingBestAt: "2026-10-20T10:00:00.000Z",
     });
   });
 
-  it("con `pending` a null no toca el mínimo", () => {
+  it("con `pending` a null no toca el baseline", () => {
     const inicial = {
       bulkIncompleteStreak: 2,
       pendingBestCount: 10,
@@ -704,31 +711,54 @@ describe("backfillProgressStalled", () => {
   it("la racha 6 no alarma y la 7 sí", () => {
     expect(
       backfillProgressStalled(
-        { bulkIncompleteStreak: 6, pendingBestAt: reciente },
+        { bulkIncompleteStreak: 6, pendingBestCount: 5, pendingBestAt: reciente },
         5,
         AHORA,
       ),
     ).toBe(false);
     expect(
       backfillProgressStalled(
-        { bulkIncompleteStreak: 7, pendingBestAt: reciente },
+        { bulkIncompleteStreak: 7, pendingBestCount: 5, pendingBestAt: reciente },
         5,
         AHORA,
       ),
     ).toBe(true);
   });
 
+  it("el ciclo completo: la cola crece, se absorbe y, si se queda ahí 25 h, alarma", () => {
+    const inicial = {
+      bulkIncompleteStreak: 0,
+      pendingBestCount: 2,
+      pendingBestAt: viejo,
+    };
+
+    // Justo después de aprobar a dos: 4 supera el baseline de 2 y todavía no hay
+    // veredicto, aunque el baseline sea de hace más de 24 h.
+    expect(backfillProgressStalled(inicial, 4, AHORA)).toBe(false);
+
+    const absorbido = nextBackfillWatchdog(inicial, 4, 0, AHORA);
+
+    expect(absorbido.pendingBestCount).toBe(4);
+    expect(absorbido.pendingBestAt).toBe(AHORA.toISOString());
+    expect(backfillProgressStalled(absorbido, 4, AHORA)).toBe(false);
+
+    // La cola no se ha movido en 25 h desde esa medición: ahora sí es un atasco.
+    const despues = new Date(AHORA.getTime() + 25 * 60 * 60 * 1000);
+
+    expect(backfillProgressStalled(absorbido, 4, despues)).toBe(true);
+  });
+
   it("un mínimo de 25 h alarma, y uno reciente no", () => {
     expect(
       backfillProgressStalled(
-        { bulkIncompleteStreak: 0, pendingBestAt: viejo },
+        { bulkIncompleteStreak: 0, pendingBestCount: 5, pendingBestAt: viejo },
         5,
         AHORA,
       ),
     ).toBe(true);
     expect(
       backfillProgressStalled(
-        { bulkIncompleteStreak: 0, pendingBestAt: reciente },
+        { bulkIncompleteStreak: 0, pendingBestCount: 5, pendingBestAt: reciente },
         5,
         AHORA,
       ),
@@ -738,22 +768,44 @@ describe("backfillProgressStalled", () => {
   it("sin mínimo medido o con el relleno a cero no hay atasco", () => {
     expect(
       backfillProgressStalled(
-        { bulkIncompleteStreak: 0, pendingBestAt: null },
+        { bulkIncompleteStreak: 0, pendingBestCount: 5, pendingBestAt: null },
         5,
         AHORA,
       ),
     ).toBe(false);
     expect(
       backfillProgressStalled(
-        { bulkIncompleteStreak: 7, pendingBestAt: viejo },
+        { bulkIncompleteStreak: 7, pendingBestCount: 0, pendingBestAt: viejo },
         0,
         AHORA,
       ),
     ).toBe(false);
     expect(
       backfillProgressStalled(
-        { bulkIncompleteStreak: 7, pendingBestAt: viejo },
+        { bulkIncompleteStreak: 7, pendingBestCount: 0, pendingBestAt: viejo },
         null,
+        AHORA,
+      ),
+    ).toBe(false);
+  });
+
+  it("una cola que ha crecido por aprobaciones nuevas no es un atasco", () => {
+    // El mínimo de hace días sigue siendo el histórico: las dos filas de más
+    // llegaron después, al aprobar a dos participantes.
+    expect(
+      backfillProgressStalled(
+        { bulkIncompleteStreak: 0, pendingBestCount: 2, pendingBestAt: viejo },
+        4,
+        AHORA,
+      ),
+    ).toBe(false);
+  });
+
+  it("crecer tampoco alarma aunque la racha de truncación esté alta", () => {
+    expect(
+      backfillProgressStalled(
+        { bulkIncompleteStreak: 7, pendingBestCount: 2, pendingBestAt: viejo },
+        4,
         AHORA,
       ),
     ).toBe(false);
@@ -762,7 +814,7 @@ describe("backfillProgressStalled", () => {
   it("acepta umbrales cortos para probar la regla", () => {
     expect(
       backfillProgressStalled(
-        { bulkIncompleteStreak: 1, pendingBestAt: reciente },
+        { bulkIncompleteStreak: 1, pendingBestCount: 5, pendingBestAt: reciente },
         5,
         AHORA,
         { maxIncompleteStreak: 1 },
@@ -770,7 +822,7 @@ describe("backfillProgressStalled", () => {
     ).toBe(true);
     expect(
       backfillProgressStalled(
-        { bulkIncompleteStreak: 0, pendingBestAt: reciente },
+        { bulkIncompleteStreak: 0, pendingBestCount: 5, pendingBestAt: reciente },
         5,
         AHORA,
         { pendingStaleMs: 30_000 },

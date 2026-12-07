@@ -4,6 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { PlayerStatus } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import { logDatabaseFailure, uniqueViolationOn } from "@/lib/db-errors";
+import { dispatchParticipantApprovedNotice } from "@/lib/participant-notice";
 import {
   resolveVerificationClick,
   verificationLinksDiscord,
@@ -246,6 +247,12 @@ export async function handleVerificationClick(input: {
   } else {
     console.info(`${LOG_PREFIX} ${player.name} ha confirmado el alta desde su cuenta.`);
   }
+
+  // Aviso de inscripción aceptada (issue 263): solo se llega aquí con el
+  // `updateMany` condicionado satisfecho, así que la fila acaba de pasar a `APPROVED`
+  // y el listado que se publica ya la incluye. Un reintento de Discord sobre una
+  // confirmación ya aplicada no actualiza nada y no llega hasta aquí.
+  dispatchParticipantApprovedNotice({ playerName: player.name, playerId: player.id });
 
   return { outcome: "approve", text: base + conflictoTexto };
 }

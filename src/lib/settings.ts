@@ -383,9 +383,13 @@ export type GamesCursorState = {
   seededFrom: GamesCursorSeedSource;
   /** Pasadas seguidas con algún lote sin terminar su ventana. */
   bulkIncompleteStreak: number;
-  /** El `backfillPending` más bajo visto; 0 mientras no haya ninguno. */
+  /**
+   * Baseline de `backfillPending`: la última medición distinta de la cola, suba o
+   * baje (el nombre de la clave se conserva por compatibilidad). 0 mientras no se
+   * haya medido ningún valor.
+   */
   pendingBestCount: number;
-  /** Cuándo se vio ese mínimo; `null` = nunca se ha medido ninguno. */
+  /** Cuándo se midió ese baseline; `null` = nunca se ha medido ninguno. */
   pendingBestAt: string | null;
 };
 

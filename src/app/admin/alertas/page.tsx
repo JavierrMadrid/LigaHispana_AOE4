@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { AlertKind, AlertRule } from "@/generated/prisma/enums";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { EmptyState } from "@/components/empty-state";
@@ -427,6 +428,18 @@ function AlertRow({ alert }: { alert: AdminAlertRow }) {
         </div>
 
         <p className="text-foreground">{alert.summary}</p>
+
+        {/* La alerta de partida sin evidencia se resuelve en la pantalla de Directos,
+            que abre directamente la cola de revisión. Las demás reglas no tienen una
+            pantalla propia desde la que actuar. */}
+        {alert.rule === AlertRule.MATCH_WITHOUT_STREAM_EVIDENCE ? (
+          <Link
+            href="/admin/directos?filter=missing"
+            className="mt-1 inline-block text-xs text-accent underline underline-offset-4 transition-colors hover:text-accent-strong"
+          >
+            Revisar en Directos
+          </Link>
+        ) : null}
 
         <div className="mt-1 lg:hidden">
           <KindBadge kind={alert.kind} />

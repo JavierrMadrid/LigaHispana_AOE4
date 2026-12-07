@@ -5,7 +5,7 @@ import { AdminActionType, AlertKind, AlertRule, MatchResult, ObjectiveLeadKind, 
 import { ALERT_RULE_LABELS, alertEditionWhere, anchorInstant, readAlertsRuleset, type AlertsThresholds } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { readFromDatabase, type PublicRead } from "@/lib/db-errors";
-import { describeTeamSize, formatRelativeTime, teamSizesFromRawJson } from "@/lib/format";
+import { describeTeamSize, teamSizesFromRawJson } from "@/lib/format";
 import {
   compareFeedInstants,
   historyFeedPage,
@@ -40,6 +40,7 @@ import {
   type MatchStreamEvidence,
 } from "@/lib/streams/evidence";
 import { backfillProgressStalled } from "@/lib/aoe4world/sync";
+import { syncHeadline } from "@/lib/sync-headline";
 
 /**
  * Capa de lectura del panel de administración.
@@ -677,11 +678,18 @@ export type SyncHealth = {
    * en el que la web pública puede estar enseñando una clasificación vieja.
    */
   degraded: boolean;
-  /** Aprobados con la ventana del torneo todavía incompleta. */
+  /**
+   * Número **vivo** de participantes en `APPROVED`. No sale del rastro: el rastro
+   * es la foto de la última pasada y después se pueden aprobar más.
+   */
+  approvedPlayers: number;
+  /** Aprobados con la ventana del torneo todavía incompleta, ahora mismo. */
   backfillPending: number;
   /**
-   * `true` si el relleno lleva 7 pasadas truncando o su mínimo lleva 24 h sin
-   * bajar. `null` = sin medir (rastro viejo, rastro ausente o sin cursor).
+   * `true` si el relleno lleva 7 pasadas truncando o su baseline lleva 24 h sin
+   * moverse. Un relleno que solo ha **crecido** por aprobaciones nuevas no cuenta:
+   * el crecimiento se absorbe como baseline en la pasada siguiente.
+   * `null` = sin medir (rastro viejo, rastro ausente o sin cursor).
    */
   backfillStalled: boolean | null;
   /** Errores de lote del último rastro, con su número y su rango de ids. */
@@ -708,12 +716,16 @@ export type SyncHealth = {
  */
 export async function getSyncHealth(): Promise<PublicRead<SyncHealth>> {
   return readFromDatabase("admin/getSyncHealth", async () => {
-    const [trace, cursor] = await Promise.all([readSyncRunTrace(), readGamesCursor()]);
+    // Los dos contadores son **vivos** y se leen a la vez que el rastro: el rastro
+    // es la foto de la última pasada y una aprobación posterior no aparece en él.
+    const [trace, cursor, approvedPlayers, backfillPending] = await Promise.all([
+      readSyncRunTrace(),
+      readGamesCursor(),
+      db.player.count({ where: { status: "APPROVED" } }),
+      db.player.count({ where: { status: "APPROVED", windowComplete: false } }),
+    ]);
     const stale = isSyncTraceStale(trace);
     const now = new Date();
-    const backfillPending = await db.player.count({
-      where: { status: "APPROVED", windowComplete: false },
-    });
     const backfillStalled =
       trace !== null && !stale && cursor !== null
         ? backfillProgressStalled(cursor, backfillPending, now)
@@ -732,67 +744,15 @@ export async function getSyncHealth(): Promise<PublicRead<SyncHealth>> {
       lastSuccessAt: trace?.lastSuccessAt ?? null,
       stale,
       degraded,
+      approvedPlayers,
       backfillPending,
       backfillStalled,
       gamesBatchErrors: trace?.gamesBatchErrors ?? [],
       apiNotice: trace?.apiNotice ?? null,
       gamesCursor: trace?.gamesCursor ?? null,
-      headline: syncHeadline(trace, stale, backfillPending),
+      headline: syncHeadline(trace, { stale, backfillPending, approvedPlayers }),
     };
   });
-}
-
-/**
- * La frase del estado, en un solo sitio.
- *
- * El orden no es arbitrario: primero «nunca ha corrido» y «no ha corrido hace
- * rato», que son los dos estados en los que no hay nada que mirar, y después si la
- * última pasada salió bien. Un fallo de la última pasada solo se cuenta junto a una
- * pasada que sí ocurrió, así que los dos casos van juntos.
- */
-function syncHeadline(
-  trace: SyncRunTrace | null,
-  stale: boolean,
-  backfillPending: number,
-): string {
-  if (trace === null) {
-    return "El sincronizador todavía no ha escrito ninguna pasada.";
-  }
-
-  if (stale) {
-    return `La última pasada es de ${formatRelativeTime(new Date(trace.finishedAt))} y no se ha escrito ninguna desde entonces.`;
-  }
-
-  // El contador vive en la línea de detalle del panel (`backfillPending`), no
-  // aquí: si se repitiera en el titular, la misma tarjeta diría dos veces el
-  // mismo número con dos redacciones distintas.
-  const relleno =
-    trace.gamesBatchesIncomplete > 0 || backfillPending > 0
-      ? " El relleno de la ventana sigue en curso."
-      : "";
-  const fallidos = trace.playersFailed + trace.playersCancelled;
-
-  if (fallidos === 0 && trace.ladderError === null && trace.scoringError === null) {
-    return `La última pasada salió bien: ${trace.playersOk} de ${trace.playersTotal} jugadores y ${trace.newMatches} partidas nuevas.${relleno}`;
-  }
-
-  const partes: string[] = [];
-
-  if (fallidos > 0) {
-    partes.push(
-      `${fallidos} de ${trace.playersTotal} jugadores no se han podido sincronizar`,
-    );
-  }
-
-  if (trace.ladderError !== null) {
-    partes.push("la ladder no se ha refrescado");
-  }
-
-  if (trace.scoringError !== null) {
-    partes.push("no se ha podido recalcular la clasificación");
-  }
-
-  return `La última pasada salió a medias: ${partes.join(", ")}.${relleno}`;
 }
 
 /* -------------------------------------------------------------------------- */
