@@ -14,7 +14,7 @@ import { startAnnouncementMessages } from "@/lib/edition-event-announcements";
 import { readEditionEvents } from "@/lib/edition-events";
 import { formatTournamentWindow, formatUtcDay } from "@/lib/format";
 import { isRecord } from "@/lib/json";
-import { windowBounds, type ScoringWindow } from "@/lib/ranked-match";
+import { editionEnded, windowBounds, type ScoringWindow } from "@/lib/ranked-match";
 import { readRuleset } from "@/lib/scoring";
 import { readRegistrationState } from "@/lib/settings";
 
@@ -195,6 +195,15 @@ const REMINDER_DAYS = [7, 3, 1] as const;
 
 const DAY_MS = 86_400_000;
 
+/**
+ * Cuánto sigue teniendo sentido el aviso de final.
+ *
+ * Pasada la carencia ya no es un aviso, es un mensaje atrasado de una edición que
+ * nadie sigue: una memoria vacía (canal nuevo, base nueva) no debe resucitar el
+ * final de un torneo cerrado hace semanas.
+ */
+const END_NOTICE_GRACE_MS = 3 * DAY_MS;
+
 /** ¿Ya se ha avisado este hito? Las dos marcas de siempre van aparte. */
 function isAnnouncementSent(
   memory: EditionAnnouncementsMemory,
@@ -288,12 +297,21 @@ export function dueAnnouncements(input: DueAnnouncementsInput): AnnouncementMile
   const bounds = windowBounds(window);
   const due: AnnouncementMilestone[] = [];
 
-  // Los de siempre: el comienzo y el final, al cruzar cada extremo.
-  if (memory.startedAt === null && now.getTime() >= bounds.from.getTime()) {
+  // Los de siempre: el comienzo y el final, al cruzar cada extremo, pero solo con
+  // la edición en su sitio. El comienzo no se anuncia si la edición ya terminó, y
+  // el final solo dentro de su carencia.
+  const ended = editionEnded(window, now);
+
+  if (!ended && memory.startedAt === null && now.getTime() >= bounds.from.getTime()) {
     due.push("start");
   }
 
-  if (bounds.to !== null && memory.finishedAt === null && now.getTime() >= bounds.to.getTime()) {
+  if (
+    bounds.to !== null &&
+    memory.finishedAt === null &&
+    now.getTime() >= bounds.to.getTime() &&
+    now.getTime() < bounds.to.getTime() + END_NOTICE_GRACE_MS
+  ) {
     due.push("end");
   }
 

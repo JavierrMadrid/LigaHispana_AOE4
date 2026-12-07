@@ -46,6 +46,16 @@ function dueEn(now: string, extra: Partial<DueAnnouncementsInput> = {}) {
 }
 
 describe("dueAnnouncements: comienzo y final (los de siempre)", () => {
+  it("no anuncia el comienzo de una edición que ya terminó", () => {
+    expect(dueEn("2030-01-01T00:00:00.000Z")).toEqual([]);
+  });
+
+  it("el aviso de final solo sale dentro de su carencia", () => {
+    // Un día después del cierre todavía es un aviso; ocho días después, no.
+    expect(dueEn("2026-10-16T00:00:00.000Z")).toEqual(["end"]);
+    expect(dueEn("2026-10-23T00:00:00.000Z")).toEqual([]);
+  });
+
   it("antes de la ventana no toca nada", () => {
     // Antes del primer recordatorio (7 días): ni hitos ni recordatorios.
     expect(dueEn("2026-09-07T23:59:59.000Z")).toEqual([]);
@@ -57,7 +67,7 @@ describe("dueAnnouncements: comienzo y final (los de siempre)", () => {
   });
 
   it("al cruzar el final toca el de final", () => {
-    expect(dueEn(WINDOW.to)).toEqual(["start", "end"]);
+    expect(dueEn(WINDOW.to)).toEqual(["end"]);
     expect(
       dueEn(WINDOW.to, {
         memory: { ...NADA, startedAt: "2026-09-15T00:00:00.000Z" },
@@ -419,6 +429,6 @@ describe("la clave y el documento por defecto", () => {
         memory: NADA,
         now: new Date("2030-01-01T00:00:00.000Z"),
       }),
-    ).toEqual(["start", "end"]);
+    ).toEqual([]);
   });
 });

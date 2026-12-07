@@ -14,7 +14,7 @@ import { readEditionConfig } from "@/lib/edition";
 import { postChannelMessage } from "@/lib/edition-announcements";
 import { isRecord } from "@/lib/json";
 import { getStandings } from "@/lib/public";
-import { editionEnded, type ScoringWindow } from "@/lib/ranked-match";
+import { editionActive, type ScoringWindow } from "@/lib/ranked-match";
 import { readRuleset } from "@/lib/scoring";
 import { readPublicOrigin } from "@/lib/site-url";
 
@@ -248,18 +248,20 @@ export function reportMayRunToday(
 /**
  * ¿Deja la edición que el informe salga **hoy**?
  *
- * Es la regla del informe sobre la ventana del torneo: se manda una vez al día mientras la
- * edición siga viva, y a partir de `window.to` (`editionEnded()`) deja de salir. El corte
- * lo pone el predicado canónico del proyecto, no una comparación propia, para que "edición
- * terminada" signifique lo mismo aquí que en el panel o en la puntuación.
+ * Es la regla del informe sobre la ventana del torneo: se manda una vez al día solo
+ * mientras la edición esté **activa** (`editionActive()`: ya empezada y todavía no
+ * terminada). El corte lo pone el predicado canónico del proyecto, no una comparación
+ * propia, para que "edición activa" signifique lo mismo aquí que en el panel o en la
+ * puntuación.
  *
- * Una ventana abierta (`to: null`) permite siempre; un `to` ilegible también (el fallo cae
- * hacia "sigue en marcha"). Se prueba aparte de `editionEnded()` porque lo que aquí se fija
- * es la **regla del informe**, no el predicado: si algún día el informe tuviera que
- * sobrevivir al final de la edición, cambiaría esta función y no la del torneo.
+ * Una ventana abierta (`to: null`) sigue activa una vez empezada; un `to` ilegible
+ * también (el fallo cae hacia "sigue en marcha"). Se prueba aparte del predicado porque
+ * lo que aquí se fija es la **regla del informe**, no la del torneo: si algún día el
+ * informe tuviera que sobrevivir al final de la edición, cambiaría esta función y no
+ * `editionActive()`.
  */
 export function reportEditionAllowsToday(window: ScoringWindow, now: Date): boolean {
-  return !editionEnded(window, now);
+  return editionActive(window, now);
 }
 
 /**

@@ -197,6 +197,16 @@ describe("reportEditionAllowsToday", () => {
     to: "2026-10-15T00:00:00.000Z",
   };
 
+  it("antes de la ventana la edición no está activa y el informe no sale", () => {
+    expect(reportEditionAllowsToday(VENTANA, new Date("2026-09-14T23:59:59.999Z"))).toBe(false);
+  });
+
+  it("con la ventana abierta pero sin empezar, el informe tampoco sale", () => {
+    const abierta: ScoringWindow = { from: VENTANA.from, to: null };
+
+    expect(reportEditionAllowsToday(abierta, new Date("2026-09-14T23:59:59.999Z"))).toBe(false);
+  });
+
   it("un milisegundo antes de `window.to` la edición sigue viva y el informe puede salir", () => {
     expect(reportEditionAllowsToday(VENTANA, new Date("2026-10-14T23:59:59.999Z"))).toBe(true);
   });
