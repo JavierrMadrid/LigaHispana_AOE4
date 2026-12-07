@@ -31,6 +31,7 @@ import {
   type CamposEditables,
 } from "@/lib/player-fields";
 import { parseProfileId } from "@/lib/player-input";
+import { dispatchParticipantApprovedNotice } from "@/lib/participant-notice";
 import { parseMadridLocalInstant } from "@/lib/ranked-match";
 import { registrationClosedMessage } from "@/lib/registration-open";
 import {
@@ -516,6 +517,13 @@ export async function createPlayer(
   }
 
   revalidatePath("/admin");
+
+  // Aviso de inscripción aceptada (issue 263): solo si la fila nace aprobada de
+  // verdad. Con la verificación configurada, un alta pedida aprobada queda `PENDING`
+  // y el aviso sale cuando la persona confirme desde su Discord.
+  if (finalStatus === PlayerStatus.APPROVED) {
+    dispatchParticipantApprovedNotice({ playerName: name, playerId: createdId });
+  }
 
   // La verificación (issue 119): el privado se manda **después del commit**, cuando
   // la fila ya está escrita. Si Discord falla, el alta no se deshace —la fila existe y
@@ -1203,6 +1211,13 @@ async function setPlayerStatus(
 
   revalidatePath("/admin");
 
+  // Aviso de inscripción aceptada (issue 263), después del commit y solo si esto es
+  // una aprobación de verdad: `fila.status` es el estado anterior, y la rama de
+  // "ya estaba así" ha salido antes de escribir.
+  if (status === PlayerStatus.APPROVED && fila.status !== PlayerStatus.APPROVED) {
+    dispatchParticipantApprovedNotice({ playerName: fila.name, playerId: fila.id });
+  }
+
   if (status === PlayerStatus.REJECTED) {
     return {
       status: "success",
@@ -1482,6 +1497,10 @@ export async function approvePlayerWithoutVerification(
   }
 
   revalidatePath("/admin");
+
+  // Aviso de inscripción aceptada (issue 263). La comprobación de arriba garantiza que
+  // la fila venía de `PENDING`, así que esta es la única vez que se avisa.
+  dispatchParticipantApprovedNotice({ playerName: fila.name, playerId: fila.id });
 
   return {
     status: "success",

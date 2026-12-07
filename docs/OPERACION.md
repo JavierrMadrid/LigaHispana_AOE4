@@ -783,7 +783,7 @@ credenciales el paso no existe** (no falla): el formulario no pinta el botón y 
 | `DISCORD_API_BASE`, `DISCORD_TIMEOUT_MS`, `DISCORD_USER_AGENT` | Cliente de Discord; el `User-Agent` debe ser **ASCII** (sin tildes) | No (valores por defecto) |
 | `DISCORD_CHECK_MAX_PER_RUN` | Tope de cuentas comprobadas por pasada (10) | No |
 | `DISCORD_ROSTER_MAX_PAGES`, `DISCORD_ROSTER_TTL_HOURS` | Páginas de la lista de miembros por refresco (20) y horas de caché (12) | No |
-| `DISCORD_ANNOUNCE_CHANNEL_ID` | Canal donde el bot avisa de los **hitos de la edición** (comienzo, final, recordatorios y cierre de inscripciones), de los **eventos puntuales** (recordatorios, inicio y fin) y manda el **informe diario de clasificación** | Sí, para avisar |
+| `DISCORD_ANNOUNCE_CHANNEL_ID` | Canal donde el bot avisa de los **hitos de la edición** (comienzo, final, recordatorios y cierre de inscripciones), de los **eventos puntuales** (recordatorios, inicio y fin), manda el **informe diario de clasificación** y avisa de cada **inscripción aceptada** con el listado de inscritos | Sí, para avisar |
 | `DISCORD_OBJECTS_CHANNEL_ID` | Canal **`#objetos`**: premio nuevo, lanzamiento y cumplimiento de los objetos utilizables (issue 228). Sin él no se avisa de objetos; el resto de avisos no se toca | Sí, para avisar de objetos |
 | `DISCORD_PARTICIPANT_ROLE_ID` | Rol que el bot pone a los **participantes aprobados** y quita a quien deja de estarlo | Sí, para el rol |
 | `DISCORD_ROLE_MAX_PER_RUN` | Tope de operaciones con el rol por pasada (10) | No |
@@ -1291,10 +1291,11 @@ cuentas**: `discordUserId`, o el `@usuario` resuelto por la lista de miembros.
 
 ## Avisos del torneo en Discord
 
-El bot manda mensajes a un canal (`DISCORD_ANNOUNCE_CHANNEL_ID`). Son de cinco clases: los **hitos de
+El bot manda mensajes a un canal (`DISCORD_ANNOUNCE_CHANNEL_ID`). Son de seis clases: los **hitos de
 la edición** (esta sección), los **avisos de los eventos puntuales** (recordatorios, inicio y fin; ver
 [Eventos puntuales](#eventos-puntuales)), el **informe diario de clasificación**, los **avisos de las
-acciones de administración** (las dos subsecciones de abajo) y los **avisos de las actuaciones
+acciones de administración** (las dos subsecciones de abajo), el **aviso de inscripción aceptada** (ver
+[Aviso de inscripción aceptada](#aviso-de-inscripción-aceptada)) y los **avisos de las actuaciones
 administrativas** (ver [Actuaciones administrativas](#avisos-de-las-actuaciones)). Los hitos los manda el
 worker en su pasada (`announceEditionWindow()`): mira la ventana del ruleset
 (`Setting["scoring.ruleset"].window`) y la fecha de cierre de inscripciones
@@ -1358,16 +1359,47 @@ hace el worker en su pasada (`announceDailyStandings()`, en `src/lib/standings-r
 
 ### Avisos de las acciones de administración
 
-Desde la issue 167 el bot **no anuncia acciones sobre participantes**: solo anuncia las **actuaciones
-administrativas** (expulsiones, anulaciones y reversiones), que llevan razón pública y sin información
-privada; ver [la sección de actuaciones](#avisos-de-las-actuaciones).
+Desde la issue 167 el bot **no anuncia acciones sobre participantes** (aprobar, rechazar o editar una
+ficha): solo anuncia las **actuaciones administrativas** (expulsiones, anulaciones y reversiones), que
+llevan razón pública y sin información privada; ver [la sección de actuaciones](#avisos-de-las-actuaciones).
+La **inscripción aceptada** tiene su propio aviso, aparte (ver
+[Aviso de inscripción aceptada](#aviso-de-inscripción-aceptada)).
 
 - **Retirar a un participante aprobado es una expulsión**, no una baja: se anuncia como actuación y
   conserva sus datos.
 - La **baja destructiva** del panel ya no existe y con ella se retiró su aviso (`[admin-notice]`,
   `src/lib/admin-notice-send.ts`). `AdminActionType.PLAYER_REMOVED` se queda solo para leer las filas
   históricas del historial de acciones.
-- No avisan **deshacer** una acción ni aprobar o rechazar: no quitan nada ni son noticia.
+- No avisan **deshacer** una acción ni aprobar o rechazar. Una aprobación **sí** produce un mensaje,
+  pero no es un aviso de acción: es el [aviso de inscripción aceptada](#aviso-de-inscripción-aceptada).
+
+### Aviso de inscripción aceptada
+
+Cuando un participante pasa a `APPROVED`, el bot manda **un** mensaje al canal de avisos que lo
+presenta y publica el **listado de participantes inscritos** con un enlace a la portada
+(`src/lib/participant-notice.ts`). No es el aviso de una actuación ni deja rastro en `AdminAction`: es
+la noticia de que alguien se ha inscrito y ya está dentro del torneo.
+
+| Qué | Dónde |
+|---|---|
+| Canal | `DISCORD_ANNOUNCE_CHANNEL_ID` (y el token del bot), el mismo `#avisos` |
+| Cuándo | al **entrar** en `APPROVED`: alta que nace aprobada (`createPlayer`), aprobación del panel (`setPlayerStatus`), aprobación sin verificación del superadministrador (`approvePlayerWithoutVerification`) y confirmación del privado (`handleVerificationClick`) |
+| Texto | `participantApprovedNotice()`: nombre de la edición, nombre del participante, «se ha inscrito y ya está dentro del torneo» y el listado de aprobados |
+| Listado | `Player` en `APPROVED`, por `registeredAt` ascendente y luego por nombre; las filas sin fecha van al final |
+| Enlace | `readPublicOrigin()` (`src/lib/site-url.ts`); sin dominio configurado, el mensaje sale sin enlace |
+| Dónde mirar | el log con el prefijo `[participant-notice]` |
+
+- **Una sola vez, y solo al entrar**: repetir la aprobación no duplica el mensaje. No avisa al deshacer
+  un rechazo, al revertir una expulsión ni al editar una ficha ya aprobada. Con la verificación activa,
+  un alta pedida aprobada queda `PENDING` y el aviso sale cuando la persona confirma desde su Discord.
+- **El listado se recorta, nunca se rechaza**: si no cabe en **2000 caracteres** se corta por nombres y
+  se cierra con «y N más»; la cabecera sigue diciendo el total real de aprobados.
+- **Sin menciones**: se envía con `suppressMentions: true`, así que un `@` escrito en un nombre de
+  participante o en el de la edición sale literal y no pingea a nadie.
+- **Best-effort después del commit**: se lanza con `ctx.waitUntil()` (o se deja correr fuera del
+  Worker) y **un fallo de Discord no cambia el resultado de la aprobación**; el listado se lee después
+  de escribir, así que ya incluye a quien acaba de entrar. Sin token o sin canal no se envía nada y no
+  es un error.
 
 ## Eventos puntuales
 
