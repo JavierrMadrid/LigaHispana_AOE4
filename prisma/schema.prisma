@@ -94,6 +94,13 @@ enum AdminActionType {
   /// `PENDING` porque son justo lo que se viene a mirar. Va al final por la regla de
   /// `ALTER TYPE … ADD VALUE`.
   PLAYERS_DEACTIVATED
+  /// Verificación **manual** de la emisión de una partida: el admin revisó el VOD y
+  /// marcó la partida como emitida (issue 261).
+  ///
+  /// Deja rastro del enlace y del valor anterior de `Match.streamVerified` en
+  /// `details`, así que se puede deshacer y devolver la partida a "sin comprobar"
+  /// o a "sin evidencia". Va al final por la regla de `ALTER TYPE … ADD VALUE`.
+  MATCH_STREAM_VERIFIED
 }
 
 /// Qué hizo una **actuación administrativa** (`AdminAct`).
@@ -194,6 +201,18 @@ enum AlertRule {
   /// caso de perfil privado **confirmado** sigue siendo `HISTORY_NOT_PUBLIC`; este
   /// es el respaldo de lo que no se pudo confirmar.
   SUMMARY_NOT_REVIEWED
+  /// Una partida elegible del torneo se comprobó **sin ver el canal en directo con
+  /// Age of Empires** durante la partida (issue 261).
+  ///
+  /// Es una regla **condicional**, como `NO_STREAM_CHANNEL`: solo se evalúa si
+  /// `Setting["edition.config"].streamingRequired` está activo, y solo para
+  /// jugadores aprobados **con canal** (sin canal, el aviso es el otro). Es el
+  /// hallazgo de **una partida concreta**, así que su `kind` es `MATCH_DETECTED`,
+  /// lleva `anchorGameId` y su `dedupeKey` incluye el `gameId`: una fila por
+  /// partida y regla. No bloquea puntos ni clasificación.
+  ///
+  /// Va al final por la regla de `ALTER TYPE … ADD VALUE`.
+  MATCH_WITHOUT_STREAM_EVIDENCE
 }
 
 /// Cuándo se ha detectado la alerta.
@@ -653,6 +672,46 @@ model Match {
   // y no el payload entero porque lo que el motor necesita son cuatro datos, y
   // `rawJson` no lleva el summary.
   summaryAnomalies       Json?
+  // --- Evidencia de directo por partida (issue 261) ---
+  //
+  // Mientras la edición exige retransmisión, el worker muestrea el canal declarado
+  // por el jugador durante las partidas **en curso** y guarda aquí lo que vio. Al
+  // terminar, la partida queda verificada o sin evidencia; el admin puede revisarla
+  // a mano con un VOD.
+  //
+  // `null` = **sin comprobar** (no se muestreó durante la partida: no había canal,
+  // no había credenciales para esa plataforma, o la partida empezó y acabó entre dos
+  // pasadas). `true` = hubo al menos una muestra del canal en directo con Age of
+  // Empires IV, o el admin lo verificó a mano. `false` = se comprobó alguna vez y no
+  // hubo ninguna muestra válida. La distinción importa: `false` es lo único que
+  // genera la alerta `MATCH_WITHOUT_STREAM_EVIDENCE`, y no se puede afirmar de una
+  // partida que no se llegó a mirar.
+  streamVerified         Boolean?
+  // Muestras de directo de la partida. Forma (`MatchStreamEvidence` en
+  // `src/lib/streams/evidence.ts`):
+  //
+  // ```json
+  // {
+  //   "status": "live_aoe4" | "live_other" | "offline" | "unknown",
+  //   "lastCheckedAt": "2026-10-05T18:03:00.000Z",
+  //   "samples": [
+  //     { "at": "2026-10-05T18:03:00.000Z", "platform": "twitch",
+  //       "live": true, "gameName": "Age of Empires IV", "title": "Ranked 1v1",
+  //       "startedAt": "2026-10-05T17:12:00.000Z" }
+  //   ]
+  // }
+  // ```
+  //
+  // Se guarda el **resumen** de lo observado (plataforma, juego, título y estado) y
+  // no el payload de cada API: lo que el admin necesita es cuándo se miró y qué se
+  // vio, y el array está acotado (24 muestras, conservando las de `live_aoe4`). La
+  // forma se documenta en `docs/MODELO-DATOS.md`.
+  streamEvidence         Json?
+  // VOD con el que el admin verificó la emisión a mano. `null` = no hay revisión
+  // manual. Los dos se escriben juntos desde `verifyMatchStream` y se limpian al
+  // deshacer esa acción. No los toca el worker.
+  streamManualUrl        String?
+  streamManualAt         DateTime?
   // Puntos que esta partida aporta según el ruleset activo: hoy
   // `DEFAULT_RULESET.pointsPerWin` en cada victoria clasificatoria resuelta y 0 en
   // el resto. El motor es el único que lo escribe, y solo en las filas cuyo valor
@@ -704,6 +763,11 @@ model Match {
   // La exclusión por objeto: el motor pregunta `is null` en cada barrido y el
   // desbloqueo de una ventana busca por esta marca.
   @@index([excludedByAwardId])
+  // La revisión de directos (issue 261) filtra por `streamVerified` (sin comprobar,
+  // verificadas y sin evidencia) sobre las partidas del torneo. El panel y el
+  // worker preguntan por esa marca en cada barrido, y el índice evita recorrer
+  // `Match` entera para las tres listas.
+  @@index([streamVerified])
 }
 
 /// Puntuación de un jugador con una versión concreta de las reglas.

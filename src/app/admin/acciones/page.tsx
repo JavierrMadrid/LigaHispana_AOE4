@@ -37,6 +37,7 @@ const ACTION_LABELS: Record<AdminActionType, string> = {
   ACTION_REVERTED: "Acción revertida",
   CONFIG_CHANGED: "Cambio de configuración",
   PLAYERS_DEACTIVATED: "Participantes desactivados",
+  MATCH_STREAM_VERIFIED: "Emisión verificada a mano",
 };
 
 /**
@@ -81,6 +82,7 @@ const ACTION_STYLES: Record<AdminActionType, string> = {
   ACTION_REVERTED: "border-accent/40 text-accent",
   CONFIG_CHANGED: "border-line-strong text-foreground",
   PLAYERS_DEACTIVATED: "border-line-strong text-muted",
+  MATCH_STREAM_VERIFIED: "border-win/40 text-win",
 };
 
 /** Un valor de `searchParams` reducido a texto, para los enlaces de paginación. */

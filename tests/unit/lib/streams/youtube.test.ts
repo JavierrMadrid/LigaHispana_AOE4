@@ -4,6 +4,7 @@ import { StreamsError } from "@/lib/streams/http";
 import {
   anyVideoIsLive,
   readChannelIds,
+  readLiveVideoDetails,
   readUploadedVideoIds,
 } from "@/lib/streams/youtube";
 
@@ -268,5 +269,32 @@ describe("anyVideoIsLive: videos.list", () => {
     for (const roto of [{ error: "nada" }, {}, null, { items: 0 }]) {
       expect(() => anyVideoIsLive(roto)).toThrow(StreamsError);
     }
+  });
+});
+
+describe("readLiveVideoDetails: el título de la muestra", () => {
+  it("devuelve el título del directo en curso", () => {
+    const payload = {
+      items: [
+        {
+          id: "v1",
+          snippet: { title: "  Liga Hispana AoE4  ", liveBroadcastContent: "live" },
+          liveStreamingDetails: { actualStartTime: "2026-10-05T18:00:00Z" },
+        },
+      ],
+    };
+
+    expect(readLiveVideoDetails(payload)).toEqual({ live: true, title: "Liga Hispana AoE4" });
+  });
+
+  it("sin directo no hay título", () => {
+    expect(readLiveVideoDetails({ items: [] })).toEqual({ live: false, title: null });
+    expect(
+      readLiveVideoDetails({ items: [{ snippet: { title: "un vídeo" } }] }),
+    ).toEqual({ live: false, title: null });
+  });
+
+  it("un payload sin items sigue siendo un fallo, no un no-directo", () => {
+    expect(() => readLiveVideoDetails({})).toThrow(StreamsError);
   });
 });

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   createTwitchStreamReader,
   fallbackLeagueTwitchStreams,
+  parseTwitchStreamDetails,
   parseTwitchStreams,
   type TwitchLeagueParticipant,
 } from "@/lib/streams/twitch-data";
@@ -168,5 +169,47 @@ describe("tarjetas Twitch de participantes en directo", () => {
     expect(result.status).toBe("unavailable");
     expect(result.streams).toHaveLength(5);
     expect(new URL(calls[2].url).searchParams.getAll("user_login")).toHaveLength(100);
+  });
+});
+
+describe("parseTwitchStreamDetails: la muestra de evidencia", () => {
+  it("saca categoría, título y arranque de los canales en directo", () => {
+    const details = parseTwitchStreamDetails({
+      data: [
+        {
+          user_login: "CanalUno",
+          type: "live",
+          game_name: "Age of Empires IV",
+          title: "  Ranked 1v1  ",
+          started_at: "2026-10-05T18:00:00Z",
+        },
+      ],
+    });
+
+    expect(details).toEqual([
+      {
+        login: "canaluno",
+        live: true,
+        gameName: "Age of Empires IV",
+        title: "Ranked 1v1",
+        startedAt: "2026-10-05T18:00:00Z",
+      },
+    ]);
+  });
+
+  it("un envelope roto es null, no una lista vacía", () => {
+    expect(parseTwitchStreamDetails({ data: "nada" })).toBeNull();
+    expect(parseTwitchStreamDetails(null)).toBeNull();
+  });
+
+  it("descarta las entradas sin login válido y las que no están en directo", () => {
+    expect(
+      parseTwitchStreamDetails({
+        data: [
+          { user_login: "no vale", type: "live" },
+          { user_login: "canal", type: "" },
+        ],
+      }),
+    ).toEqual([]);
   });
 });

@@ -25,6 +25,7 @@ describe("isRevertibleActionType", () => {
       AdminActionType.PLAYER_REJECTED,
       AdminActionType.MATCH_POINTS_REVERTED,
       AdminActionType.MATCH_POINTS_RESTORED,
+      AdminActionType.MATCH_STREAM_VERIFIED,
     ]) {
       expect(isRevertibleActionType(type), type).toBe(true);
     }

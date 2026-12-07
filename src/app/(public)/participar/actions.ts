@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { findCountryIsoConflict, readCountries, type CountryIsoConflict } from "@/lib/countries";
 import { db } from "@/lib/db";
+import { readEditionConfig } from "@/lib/edition";
 import { logDatabaseFailure, uniqueViolationOn } from "@/lib/db-errors";
 import { DISCORD_LINK_TTL_SECONDS, getDiscordConfig, isDiscordOAuthConfigured } from "@/lib/discord/env";
 import { DISCORD_LINK_COOKIE, verifyDiscordLink, type DiscordLink } from "@/lib/discord/link";
@@ -25,6 +26,11 @@ import {
   canResubmitRegistration,
   resubmissionResetsRegisteredAt,
 } from "@/lib/player-status";
+import {
+  STREAM_CHANNEL_REQUIRED_FIELD_ERROR,
+  STREAM_CHANNEL_REQUIRED_REGISTRATION_MESSAGE,
+  requiresStreamChannel,
+} from "@/lib/stream-requirement";
 import { consumePublicFormAttempt } from "@/lib/rate-limit";
 import { checkAoe4WorldProfile } from "@/lib/registration";
 import { registrationClosedMessage } from "@/lib/registration-open";
@@ -48,8 +54,9 @@ import { readTurnstileToken, verifyTurnstile } from "@/lib/turnstile";
  * es obligatorio desde F6 (está en `Player.contactEmail`) y el país también (está en
  * `Player.country` y es uno de los datos con los que la organización organiza el
  * torneo), así que el formulario tiene que mandar esos dos `input` con esos nombres
- * exactos. Los tres canales son **opcionales**: quien no emite puede dejarlos vacíos
- * y no pierde nada por ello.
+ * exactos. Los tres canales son **opcionales salvo en el modo streamers** (issue
+ * 261): con `Setting["edition.config"].streamingRequired` activo hay que declarar al
+ * menos uno, y el formulario lo pinta como un aviso del grupo (`streamChannel`).
  *
  * Desde F12 hay una clave más, `discord`, y **no corresponde a ningún `input`**: es el
  * paso de OAuth2, y su valor no lo escribe el formulario sino la cookie firmada
@@ -90,6 +97,15 @@ export type RegistrationFormState = {
     terms?: string;
     /** Paso de Discord (F12). No hay `input`: lo aporta la cookie `discord_link`. */
     discord?: string;
+    /**
+     * Modo streamers (issue 261): ningún canal de Twitch, YouTube ni Kick.
+     *
+     * No corresponde a un `input` concreto sino a **los tres**: el formulario lo pinta
+     * como un aviso del grupo de canales cuando `streamingRequired` está activo. Se
+     * deja en su propia clave para no repetir el mismo error tres veces debajo de tres
+     * campos que el problema es del conjunto.
+     */
+    streamChannel?: string;
   };
 };
 
@@ -790,9 +806,16 @@ export async function registerPlayer(
   // la acción: primero lo gratis, y ninguna escritura ni ninguna llamada a la API
   // hasta que todo lo que se puede comprobar gratis está comprobado.
   let countries: string[];
+  // La configuración de la edición decide si los canales son obligatorios. Se lee aquí,
+  // junto a la lista de países: las dos son lecturas de `Setting` y no tienen sentido
+  // por separado para un envío que ya va a escribir.
+  let streamingRequired = false;
 
   try {
-    countries = await readCountries();
+    [countries, { streamingRequired }] = await Promise.all([
+      readCountries(),
+      readEditionConfig(),
+    ]);
   } catch (error) {
     // Sin lista no hay contra qué validar, y validar contra `DEFAULT_COUNTRIES` en
     // silencio escribiría el país de una lista que la organización puede haber
@@ -801,7 +824,7 @@ export async function registerPlayer(
     // antes de sembrar); "no se ha podido leer" no la tiene, y no se puede
     // distinguir una cosa de otra con un `null`. Se pide reintentar y el motivo se
     // queda en el log del servidor.
-    logDatabaseFailure("participar/paises", error);
+    logDatabaseFailure("participar/configuracion", error);
 
     return { status: "error", message: DATABASE_UNAVAILABLE_MESSAGE, fieldErrors: {} };
   }
@@ -819,6 +842,23 @@ export async function registerPlayer(
       fieldErrors: {
         country: countryRaw ? COUNTRY_UNKNOWN_ERROR : COUNTRY_REQUIRED_ERROR,
       },
+    };
+  }
+
+  // Modo streamers (issue 261): con la retransmisión obligatoria, la solicitud no se
+  // crea sin al menos un canal. Se comprueban los valores **ya parseados**: un canal
+  // mal escrito no cuenta, y su error de campo ya se habría visto antes. El aviso va
+  // en una clave propia porque es del conjunto de los tres, no de uno.
+  if (
+    requiresStreamChannel({ streamingRequired }) &&
+    twitchChannel === null &&
+    youtubeChannel === null &&
+    kickChannel === null
+  ) {
+    return {
+      status: "error",
+      message: STREAM_CHANNEL_REQUIRED_REGISTRATION_MESSAGE,
+      fieldErrors: { streamChannel: STREAM_CHANNEL_REQUIRED_FIELD_ERROR },
     };
   }
 

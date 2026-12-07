@@ -978,11 +978,12 @@ from "Player" where discordUsername is not null group by 1 having count(*) > 1;
 
 ## Alertas de comportamiento
 
-El motor vigila **14 reglas**: **6 de patrón** sobre las clasificatorias (partidas cortas, rival
+El motor vigila **15 reglas**: **6 de patrón** sobre las clasificatorias (partidas cortas, rival
 repetido y compañero repetido, cada uno en racha y en total), **4 de estado** (historial no público,
 partidas de ladder que no llegan, Discord fuera del servidor y partidas sin resumen que revisar), **3 de
-partida desde el resumen** (sin aldeanos en el arranque, sin crecimiento militar y sin obtener recursos)
-y **1 condicional** (participante sin canal de directo, solo si la edición exige retransmisión).
+partida desde el resumen** (sin aldeanos en el arranque, sin crecimiento militar y sin obtener
+recursos) y **2 condicionales** (participante sin canal de directo y partida comprobada sin evidencia,
+las dos solo si la edición exige retransmisión).
 
 ```bash
 npm test                       # el motor, con secuencias sintéticas y SIN base de datos
@@ -1031,6 +1032,13 @@ npm run alerts:cutoffs -- --show
   cada pasada no inserta nada. Apagar el interruptor no borra las alertas ya escritas. Al **encenderlo**,
   los avisos aparecen en la siguiente evaluación que cubra a cada jugador: una pasada sin partidas
   nuevas evalúa a todos los aprobados, y el informe de alertas fuerza una completa.
+- **`MATCH_WITHOUT_STREAM_EVIDENCE`** es la otra condicional y es **por partida**: con la
+  retransmisión obligatoria, un aprobado **con canal** cuya partida se comprobó y quedó
+  `Match.streamVerified = false`. Lleva `anchorGameId`, `count: 0`, `threshold: 1` y en `details` el
+  `matchId`, el rival y las plataformas muestreadas. No se crea si el jugador no tiene canal (esa es
+  `NO_STREAM_CHANNEL`) ni si la partida quedó `null` (sin comprobar). Su dedupe incluye el `gameId`, así
+  que hay una fila por partida. Al deshacer una verificación manual que vuelve a `false`, la alerta se
+  reevalúa para el jugador.
 - **Solo se publica la edición activa**: la pestaña y el informe filtran
   `Alert.createdAt >= window.from` de la ventana del ruleset de puntos, sin cota superior. Las filas
   anteriores se conservan en `Alert` (*append-only*) pero dejan de mostrarse al avanzar la ventana, así
@@ -1138,6 +1146,47 @@ de audiencia, descrita abajo, sin modificar ese campo.
 - La caché es local al proceso/isolate; un arranque en frío vuelve a consultar. Las miniaturas
   pueden tener la antigüedad propia del CDN de Twitch. Configuración en
   [`DESPLIEGUE.md`](./DESPLIEGUE.md#previews-base-desarrollo).
+
+## Evidencia de directo por partida (modo streamers)
+
+La issue 261 añade, **con el interruptor `Setting["edition.config"].streamingRequired` activo**, una
+puerta de entrada y una evidencia por partida. Apagado no cambia nada: ni valida canales, ni muestrea,
+ni avisa.
+
+- **Puerta de entrada.** La inscripción pública (`registerPlayer`) exige al menos uno de los tres
+  canales; el alta de admin (`createPlayer`) y las dos vías de aprobación (`setPlayerStatus` y
+  `approvePlayerWithoutVerification`) exigen al menos un canal, con `twitchUrl` como respaldo en la
+  aprobación. Los textos viven en `src/lib/stream-requirement.ts`. Editar a un aprobado **no** se
+  bloquea: la regla es para entrar, no para corregir una ficha.
+- **Muestreo.** En cada pasada del worker, por cada partida en curso (`finishedAt = null`) de un
+  aprobado con canal:
+  - **Twitch**: una petición Helix `/streams` por lote de hasta 100 logins, reutilizando el OAuth de
+    la portada. **En cada pasada** (1-3 minutos) y **sin gastar Helix** si no hay partidas en curso o
+    no hay credenciales.
+  - **YouTube/Kick**: se reutiliza `refreshStreamLiveStatus()`, con su reloj de **10 minutos** y su
+    tope de **24 comprobaciones**; no se hacen peticiones nuevas ni se sube la cadencia.
+  - Cada muestra guarda instante, plataforma, si estaba en directo, categoría/título, desde cuándo
+    emitía (si la plataforma lo da) y una clasificación: `live_aoe4` (Twitch/Kick con categoría de Age of Empires; YouTube con el título),
+    `live_other` (en directo sin señal del juego) u `offline`. El array se acota a **24** y conserva
+    las de `live_aoe4`.
+- **Resolución al terminar.** `true` si hubo una muestra `live_aoe4`; `false` si se comprobó y no la
+  hubo; `null` si no hay ninguna muestra (no se llegó a mirar). **Solo `false` genera la alerta**
+  `MATCH_WITHOUT_STREAM_EVIDENCE`; una partida sin comprobar no acusa a nadie. Esto evita además que
+  el primer despliegue marque de golpe todo el histórico. La alerta es `MATCH_DETECTED` y una por
+  partida, no bloquea puntos ni clasificación y no se crea si el jugador no tiene canal (para eso está
+  `NO_STREAM_CHANNEL`).
+- **Revisión manual.** El admin puede marcar una partida como emitida con un VOD desde la Server
+  Action `verifyMatchStream` (enlace `http(s)`): escribe `streamVerified = true`, el enlace y el
+  instante, y deja `MATCH_STREAM_VERIFIED` en `AdminAction`. La acción es **reversible**: deshacerla
+  devuelve `streamVerified` al valor anterior y limpia el VOD. La evidencia automática nunca pisa una
+  verificación manual.
+- **Rastro.** `SyncRunTrace` y el resumen de la pasada llevan `streamEvidenceChecked`,
+  `streamEvidenceSamples`, `streamEvidenceVerified`, `streamEvidenceWithout` y
+  `streamEvidenceError`. Un fallo **no** mueve `lastSuccessAt`: no poder comprobar un directo no ha
+  parado ninguna partida.
+- **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo y,
+  en Twitch/Kick, con la categoría del juego), no sanciona, no bloquea puntos y no publica la evidencia
+  en la web pública. La prueba real es el VOD o la revisión manual.
 
 ## Pool de mapas
 

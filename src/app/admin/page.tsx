@@ -13,6 +13,8 @@ import { getAdminParticipants, getSyncHealth } from "@/lib/admin";
 import { getAdminAccess, requireAdmin } from "@/lib/auth";
 import { DEFAULT_COUNTRIES, readCountries } from "@/lib/countries";
 import { db } from "@/lib/db";
+import { readEditionConfig } from "@/lib/edition";
+import { hasDeclaredStreamChannel } from "@/lib/stream-requirement";
 import { missingDiscordVerificationEnv } from "@/lib/discord/env";
 import { DEFAULT_REGISTRATION_OPEN } from "@/lib/registration-open";
 import { RULESET_VERSION } from "@/lib/scoring";
@@ -86,14 +88,18 @@ export default async function AdminPage() {
   const participants = participantsRead.status === "ok" ? participantsRead.data : [];
   const pending = participants.filter((player) => player.status === "PENDING");
 
-  // La lista de países y el estado del plazo se leen de Setting, y las dos
-  // lecturas degradan a su valor de respaldo en vez de tumbar el panel: la lista,
-  // a la de por defecto; el plazo, a cerrado. El servidor vuelve a comprobar
-  // ambas al guardar, así que una lectura degradada aquí no abre nada.
-  const [countries, registrationOpen] = await Promise.all([
+  // La lista de países, el estado del plazo y la configuración de la edición se
+  // leen de Setting, y las tres lecturas degradan a su valor de respaldo en vez de
+  // tumbar el panel: la lista, a la de por defecto; el plazo, a cerrado; la edición,
+  // a "retransmisión opcional". El servidor vuelve a comprobar las tres al guardar,
+  // así que una lectura degradada aquí no abre ni exige nada de más.
+  const [countries, registrationOpen, edition] = await Promise.all([
     readCountries().catch(() => [...DEFAULT_COUNTRIES]),
     readRegistrationOpen().catch(() => DEFAULT_REGISTRATION_OPEN),
+    readEditionConfig().catch(() => null),
   ]);
+
+  const streamingRequired = edition?.streamingRequired ?? false;
 
   // La verificación del alta por privado se apaga sola si falta cualquiera de sus
   // cuatro credenciales, y sin aviso eso solo se nota por lo que no pasa: el alta
@@ -290,6 +296,28 @@ export default async function AdminPage() {
                         {player.twitchChannel !== null ? ` · Twitch ${player.twitchChannel}` : ""}
                       </p>
                       <VerificationBadge player={player} className="mt-1" />
+                      {/* Con el modo streamers, la aprobación se rechaza si la ficha no
+                          tiene canal. Se avisa en la propia cola para que el botón de
+                          aprobar no falle sin explicación. Los tres canales del
+                          formulario no incluyen el `twitchUrl` de AoE4World, que
+                          también vale al aprobar; por eso el aviso dice "sin canal
+                          declarado" y no "no se puede aprobar". */}
+                      {streamingRequired &&
+                      !hasDeclaredStreamChannel({
+                        twitchChannel: player.twitchChannel,
+                        youtubeChannel: player.youtubeChannel,
+                        kickChannel: player.kickChannel,
+                        twitchUrl: null,
+                      }) ? (
+                        <p className="mt-1 w-fit rounded-full border border-loss/40 px-2 py-0.5 text-xs text-loss">
+                          <span
+                            title="La edición exige al menos un canal de Twitch, YouTube o Kick para aprobar. El canal de Twitch que publica AoE4World también cuenta como respaldo."
+                            className="cursor-help"
+                          >
+                            Sin canal declarado
+                          </span>
+                        </p>
+                      ) : null}
                     </div>
 
                     <PlayerStatusActions
@@ -334,6 +362,7 @@ export default async function AdminPage() {
               countries={countries}
               disabled={!registrationOpen}
               discordVerificationEnabled={discordVerificationEnabled}
+              streamingRequired={streamingRequired}
             />
           </div>
         </details>

@@ -371,8 +371,12 @@ export default async function RulesPage() {
                   <strong className="font-semibold text-foreground">
                     Retransmisión en directo.
                   </strong>{" "}
-                  Las partidas del torneo deben emitirse en directo en Twitch,
-                  YouTube o Kick.
+                  Es obligatorio declarar al menos un canal de Twitch, YouTube o
+                  Kick y emitir las partidas del torneo en directo por alguno de
+                  ellos. La organización comprueba que el canal esté emitiendo
+                  durante las partidas, con Age of Empires IV cuando la plataforma
+                  publica la categoría, y revisa el VOD en los casos sin evidencia
+                  automática.
                 </li>
               ) : null}
               <li id="historial" className="league-doc-section">
@@ -406,7 +410,7 @@ export default async function RulesPage() {
               recogidos en este reglamento (manipulación del elo, rivales
               repetidos, historial no público, partidas que no llegan y{" "}
               {streamingRequired
-                ? "ausencia del Discord o falta de canal de directo"
+                ? "ausencia del Discord, falta de canal de directo o partidas sin evidencia de emisión"
                 : "ausencia del Discord"}
               ). Las alertas son avisos para
               que la organización revise cada caso: no son sanciones automáticas y

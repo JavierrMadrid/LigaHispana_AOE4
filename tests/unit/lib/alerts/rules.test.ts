@@ -49,18 +49,19 @@ function disparo(overrides: Partial<AlertTriggerInput> = {}): AlertTriggerInput 
 }
 
 describe("etiquetas", () => {
-  it("las dieciséis reglas y los cinco tipos tienen su rótulo en español", () => {
+  it("las diecisiete reglas y los cinco tipos tienen su rótulo en español", () => {
     // El `satisfies Record<...>` del módulo obliga a decidir la etiqueta al añadir
     // una regla; aquí se comprueba que ninguna se quedó sin él ni con el mismo
-    // texto que otra. Las dieciséis etiquetas son las **seis** reglas de
+    // texto que otra. Las diecisiete etiquetas son las **seis** reglas de
     // comportamiento que se calculan por racha o acumulado, las **dos retiradas**
     // (R4 y R5, que se quedan por las filas históricas), las **cinco de estado**
     // (historial, ladder, Discord, canal de directo y resumen sin revisar) y las
-    // **tres de partida** que salen del resumen; los cinco tipos son las tres
-    // rachas/acumulados, `STATE_DETECTED` y `MATCH_DETECTED`.
+    // **cuatro de partida**: las tres que salen del resumen y la de evidencia de
+    // directo; los cinco tipos son las tres rachas/acumulados, `STATE_DETECTED` y
+    // `MATCH_DETECTED`.
     const etiquetas = Object.values(ALERT_RULE_LABELS);
 
-    expect(Object.keys(ALERT_RULE_LABELS)).toHaveLength(16);
+    expect(Object.keys(ALERT_RULE_LABELS)).toHaveLength(17);
     expect(Object.keys(ALERT_KIND_LABELS)).toHaveLength(5);
     expect(new Set(etiquetas).size).toBe(etiquetas.length);
     for (const etiqueta of [...etiquetas, ...Object.values(ALERT_KIND_LABELS)]) {
@@ -458,6 +459,50 @@ describe("NO_STREAM_CHANNEL: la regla condicional de la edición", () => {
     );
 
     expect(buildTriggeredAlert(disparoSinCanal()).dedupeKey).not.toBe(historial.dedupeKey);
+  });
+});
+
+describe("MATCH_WITHOUT_STREAM_EVIDENCE: la partida comprobada sin directo", () => {
+  function disparoSinEvidencia(overrides: Partial<AlertTriggerInput> = {}): AlertTriggerInput {
+    return disparo({
+      rule: "MATCH_WITHOUT_STREAM_EVIDENCE",
+      kind: "MATCH_DETECTED",
+      subject: { key: "92000004", profileId: 9_200_004, name: "Rival Externo" },
+      count: 0,
+      threshold: 1,
+      anchorGameId: "800-004",
+      anchorStartedAt: new Date("2026-10-05T18:00:00.000Z"),
+      window: VENTANA,
+      detail: {
+        matchId: "match-1",
+        opponentName: "Rival Externo",
+        streamPlatforms: ["twitch", "kick"],
+      },
+      ...overrides,
+    });
+  }
+
+  it("dice el rival y la fecha, y no el nombre del jugador", () => {
+    const frase = alertSummary(disparoSinEvidencia());
+
+    expect(frase).toContain("Rival Externo");
+    expect(frase).toContain("5 de octubre de 2026");
+    expect(frase).toContain("sin evidencia de directo");
+  });
+
+  it("sin rival conocido, la frase sigue siendo una frase", () => {
+    expect(
+      alertSummary(disparoSinEvidencia({ subject: SELF_SUBJECT })),
+    ).toBe("Partida del 5 de octubre de 2026 sin evidencia de directo");
+  });
+
+  it("es una alerta por partida: la clave lleva el gameId", () => {
+    const primera = buildTriggeredAlert(disparoSinEvidencia()).dedupeKey;
+    const otra = buildTriggeredAlert(disparoSinEvidencia({ anchorGameId: "800-005" })).dedupeKey;
+
+    expect(primera).toContain("MATCH_WITHOUT_STREAM_EVIDENCE|MATCH_DETECTED");
+    expect(primera).toContain("partida:800-004");
+    expect(otra).not.toBe(primera);
   });
 });
 

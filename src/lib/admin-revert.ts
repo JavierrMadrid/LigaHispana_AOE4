@@ -92,6 +92,7 @@ import { deletePlayerSyncState } from "@/lib/settings";
  * | `ACTION_REVERTED` | No | Una reversión no se revierte: para volver atrás está la acción que se deshizo. |
  * | `CONFIG_CHANGED` | No | La configuración se cambia publicando otra, que es otra acción con su propio rastro. |
  * | `PLAYERS_DEACTIVATED` | No | La desactivación de una edición nueva se deshace por participante, reinscribiéndose y aprobándolo: eso deja su propio rastro. |
+ * | `MATCH_STREAM_VERIFIED` | Sí | Devuelve `Match.streamVerified` a su valor anterior y limpia el VOD. No toca puntos. |
  */
 const REVERTIBLE: Record<AdminActionType, boolean> = {
   PLAYER_CREATED: true,
@@ -107,6 +108,9 @@ const REVERTIBLE: Record<AdminActionType, boolean> = {
   ACTION_REVERTED: false,
   CONFIG_CHANGED: false,
   PLAYERS_DEACTIVATED: false,
+  // La revisión manual de una partida se deshace devolviendo `streamVerified` a su
+  // valor anterior y limpiando el VOD. No reescribe la partida ni los puntos.
+  MATCH_STREAM_VERIFIED: true,
 };
 
 /**
@@ -385,6 +389,8 @@ async function revertByType(
     case AdminActionType.MATCH_POINTS_REVERTED:
     case AdminActionType.MATCH_POINTS_RESTORED:
       return revertMatchPoints(action, action.targetId, actorEmail);
+    case AdminActionType.MATCH_STREAM_VERIFIED:
+      return revertMatchStreamVerified(action, action.targetId, actorEmail);
     default:
       // Los tipos no revertibles ya se han descartado con `isRevertibleActionType()`,
       // así que aquí no se llega: el `default` existe para que el `switch` cubra el
@@ -615,6 +621,71 @@ async function revertPlayerCreated(
     ok: true,
     consequence: "El jugador y todo lo suyo se han borrado, y esto no se puede deshacer.",
     recompute: true,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Revisión manual de directos                                                 */
+/* -------------------------------------------------------------------------- */
+
+/** El tri-estado tal y como lo guardó la acción, o `null` si no se puede leer. */
+function readStreamVerifiedBefore(value: unknown): boolean | null {
+  return typeof value === "boolean" ? value : null;
+}
+
+/**
+ * Deshace la verificación manual de una partida (issue 261).
+ *
+ * Devuelve `Match.streamVerified` al valor que tenía antes (`null`, `true` o `false`)
+ * y limpia el VOD. **No recalcula puntos**: la verificación no toca la clasificación.
+ * Sí se reevalúan las alertas del jugador, porque volver a `false` puede hacer falta
+ * para que `MATCH_WITHOUT_STREAM_EVIDENCE` quede escrita; `Alert` es *append-only* y
+ * no se borra ninguna.
+ *
+ * Si la partida ya no está, la acción no se puede deshacer: no hay fila a la que
+ * volver.
+ */
+async function revertMatchStreamVerified(
+  action: RevertibleAction,
+  targetId: string,
+  actorEmail: string,
+): Promise<BranchResult> {
+  const details = readDetails(action.details);
+  const before = readStreamVerifiedBefore(details["streamVerifiedBefore"]);
+
+  const match = await db.match.findUnique({
+    where: { id: targetId },
+    select: { id: true, gameId: true, playerId: true },
+  });
+
+  if (match === null) {
+    return { ok: false, message: "Esa partida ya no está en el panel." };
+  }
+
+  await db.$transaction(async (tx) => {
+    await markReverted(tx, action, actorEmail);
+    await tx.match.update({
+      where: { id: match.id },
+      data: {
+        streamVerified: before,
+        streamManualUrl: null,
+        streamManualAt: null,
+      },
+    });
+  });
+
+  const estado =
+    before === null
+      ? "sin comprobar"
+      : before
+        ? "verificada"
+        : "sin evidencia";
+
+  return {
+    ok: true,
+    consequence: `La partida ${match.gameId} vuelve a quedar ${estado} y se ha quitado el enlace del VOD.`,
+    recompute: false,
+    reevaluatePlayerId: match.playerId,
   };
 }
 

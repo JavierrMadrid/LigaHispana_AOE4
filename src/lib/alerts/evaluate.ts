@@ -15,6 +15,7 @@ import {
   type AlertsRuleset,
   type TriggeredAlert,
 } from "./rules";
+import { readMatchStreamEvidence, streamEvidencePlatforms } from "@/lib/streams/evidence";
 import {
   ensureAlertsRuleset,
   readDivisionCutoffs,
@@ -53,7 +54,7 @@ import {
  * `ranked-match.ts` es parte de lo que decide eso. Sin cortes, las partidas de
  * equipo cuentan (como en el motor de puntos) y la evaluación sigue.
  *
- * ## La única regla que no mira partidas
+ * ## Las dos reglas condicionales del modo streamers (issue 261)
  *
  * `NO_STREAM_CHANNEL` (un aprobado sin ningún canal de directo) se decide con las
  * columnas de canal de `Player` y solo si la edición exige retransmisión
@@ -62,6 +63,11 @@ import {
  * motor ya lee a todos los aprobados en cada pasada y la condición es una columna
  * que ya tiene delante; lo que la hace distinta es que solo se evalúa cuando la
  * edición la pide.
+ *
+ * `MATCH_WITHOUT_STREAM_EVIDENCE` es su pareja por partida: con la retransmisión
+ * obligatoria, un aprobado **con canal** cuya partida se comprobó y quedó
+ * `Match.streamVerified === false`. Es `MATCH_DETECTED` y va anclada al `gameId`,
+ * así que hay una alerta por partida y no una por jugador. No bloquea puntos.
  */
 
 export type EvaluateAlertsOptions = {
@@ -141,6 +147,7 @@ type PlayerPass = {
 
 /** Fila de `Match` tal y como la necesita el motor puro. */
 type MatchRow = {
+  id: string;
   playerId: string;
   gameId: string;
   mode: string | null;
@@ -154,6 +161,10 @@ type MatchRow = {
   summaryCheckedAt: Date | null;
   summaryLastAttemptAt: Date | null;
   summaryAnomalies: unknown;
+  /** Resultado de la evidencia de directo (issue 261): `false` es lo que alerta. */
+  streamVerified: boolean | null;
+  /** Muestras de directo de la partida, para el `platform` del `details`. */
+  streamEvidence: unknown;
 };
 
 function toErrorMessage(error: unknown): string {
@@ -240,6 +251,7 @@ async function evaluatePlayers(
       ...rankedMatchWhere(context.scoring.modes, context.scoring.window, null),
     },
     select: {
+      id: true,
       playerId: true,
       gameId: true,
       mode: true,
@@ -256,6 +268,10 @@ async function evaluatePlayers(
       summaryCheckedAt: true,
       summaryLastAttemptAt: true,
       summaryAnomalies: true,
+      // La evidencia de directo: `streamVerified === false` es lo único que dispara
+      // `MATCH_WITHOUT_STREAM_EVIDENCE`, y las muestras dan la plataforma del informe.
+      streamVerified: true,
+      streamEvidence: true,
     },
     // El desempate por `gameId` es lo que hace determinista la secuencia: dos
     // jugadores de la liga que juegan la misma partida tienen el mismo
@@ -291,8 +307,19 @@ async function evaluatePlayers(
   pass.matchesRead = clasificatorias.length;
 
   const porJugador = new Map<string, AlertMatch[]>();
+  // Las filas completas de las clasificatorias, para la alerta de evidencia de
+  // directo: necesita `id`, `streamVerified` y las muestras, que `AlertMatch` no lleva.
+  const filasPorJugador = new Map<string, MatchRow[]>();
 
   for (const row of clasificatorias) {
+    const filas = filasPorJugador.get(row.playerId);
+
+    if (filas === undefined) {
+      filasPorJugador.set(row.playerId, [row]);
+    } else {
+      filas.push(row);
+    }
+
     const match: AlertMatch = {
       gameId: row.gameId,
       mode: row.mode,
@@ -365,6 +392,52 @@ async function evaluatePlayers(
           anchorStartedAt: null,
         }),
       );
+    }
+
+    // La alerta **por partida** de la evidencia de directo. Solo con la retransmisión
+    // obligatoria, solo para un aprobado **con canal** (sin canal ya avisa
+    // `NO_STREAM_CHANNEL`) y solo si la partida se comprobó y quedó sin evidencia
+    // (`false`). Una partida `null` no se mira: no se llegó a comprobar.
+    if (context.streamingRequired && hasStreamChannel(row)) {
+      for (const match of filasPorJugador.get(row.id) ?? []) {
+        if (match.streamVerified !== false) {
+          continue;
+        }
+
+        const evidence = readMatchStreamEvidence(match.streamEvidence);
+
+        pass.triggered.push(
+          buildTriggeredAlert({
+            rule: "MATCH_WITHOUT_STREAM_EVIDENCE",
+            kind: "MATCH_DETECTED",
+            playerId: row.id,
+            playerProfileId: row.profileId,
+            subject:
+              match.opponentName === null && match.opponentProfileId === null
+                ? SELF_SUBJECT
+                : {
+                    key:
+                      match.opponentProfileId === null
+                        ? `partida:${match.gameId}`
+                        : String(match.opponentProfileId),
+                    profileId: match.opponentProfileId,
+                    name: match.opponentName,
+                  },
+            count: 0,
+            threshold: 1,
+            anchorGameId: match.gameId,
+            anchorStartedAt: match.startedAt,
+            anchorLadder: match.mode,
+            window: context.scoring.window,
+            detail: {
+              matchId: match.id,
+              playerId: row.id,
+              opponentName: match.opponentName,
+              streamPlatforms: streamEvidencePlatforms(evidence),
+            },
+          }),
+        );
+      }
     }
   }
 

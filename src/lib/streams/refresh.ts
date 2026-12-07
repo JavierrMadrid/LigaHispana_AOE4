@@ -4,8 +4,8 @@ import { db } from "@/lib/db";
 import { normalizeKickChannel, normalizeYoutubeChannel } from "@/lib/stream-channels";
 import { getStreamsConfig, isYoutubeConfigured, type StreamsConfig } from "./env";
 import { createStreamsHttpClient, StreamsError, type StreamsHttpClient } from "./http";
-import { isKickChannelLive } from "./kick";
-import { isYoutubeChannelLive } from "./youtube";
+import { getKickStreamDetails } from "./kick";
+import { getYoutubeChannelDetails } from "./youtube";
 
 /**
  * Refresco del estado de directo de YouTube y Kick para los participantes que
@@ -58,6 +58,25 @@ export type StreamCandidate = {
   kickIsLive: boolean;
 };
 
+/**
+ * El detalle de una comprobación, para la **evidencia por partida** (issue 261).
+ *
+ * Se publica desde aquí porque es el único sitio que ya habla con YouTube y Kick, y
+ * así la captura de evidencia **no repite** esas peticiones: reutiliza lo que esta
+ * pasada acaba de preguntar. `live` nunca es `null`: si no se pudo saber, no hay
+ * entrada.
+ */
+export type StreamCheckDetail = {
+  profileId: number;
+  platform: "youtube" | "kick";
+  channel: string;
+  live: boolean;
+  /** Categoría de Kick; YouTube no publica una, así que va `null`. */
+  gameName: string | null;
+  /** Título de la emisión de YouTube; en Kick va el título del directo. */
+  title: string | null;
+};
+
 export type StreamRefreshResult = {
   /** Participantes con al menos un canal, después de normalizar los que son válidos. */
   candidates: number;
@@ -75,6 +94,11 @@ export type StreamRefreshResult = {
   warnings: string[];
   /** `true` si no hay `YOUTUBE_API_KEY` y la detección de YouTube está apagada. */
   youtubeDisabled: boolean;
+  /**
+   * Una entrada por comprobación que llegó a un valor (`true`/`false`), para que la
+   * captura de evidencia clasifique la muestra sin volver a pedir nada.
+   */
+  details: StreamCheckDetail[];
   durationMs: number;
 };
 
@@ -199,6 +223,7 @@ export async function refreshStreamLiveStatus(
     skipped: 0,
     warnings: [],
     youtubeDisabled: !youtubeEnabled,
+    details: [],
     durationMs: 0,
   };
 
@@ -240,6 +265,8 @@ export async function refreshStreamLiveStatus(
 
     let youtube: boolean | null = null;
     let kick: boolean | null = null;
+    let youtubeDetail: StreamCheckDetail | null = null;
+    let kickDetail: StreamCheckDetail | null = null;
 
     // Cada plataforma se mira por su cuenta, y con el mismo criterio: si ya se sabe
     // que va a fallar (plazo agotado) o que se ha apartado, no se intenta. Lo que no
@@ -256,13 +283,25 @@ export async function refreshStreamLiveStatus(
         result.checks += 1;
 
         try {
-          youtube = await isYoutubeChannelLive(
+          const detalle = await getYoutubeChannelDetails(
             candidate.youtubeChannel,
             http,
             config,
             { signal: options.signal },
             now,
           );
+
+          if (detalle !== null) {
+            youtube = detalle.live;
+            youtubeDetail = {
+              profileId: candidate.profileId,
+              platform: "youtube",
+              channel: candidate.youtubeChannel,
+              live: detalle.live,
+              gameName: null,
+              title: detalle.title,
+            };
+          }
         } catch (error) {
           result.failures += 1;
           result.warnings.push(`YouTube de ${candidate.name}: ${toErrorMessage(error)}`);
@@ -284,9 +323,21 @@ export async function refreshStreamLiveStatus(
         result.checks += 1;
 
         try {
-          kick = await isKickChannelLive(candidate.kickChannel, http, config, {
+          const detalle = await getKickStreamDetails(candidate.kickChannel, http, config, {
             signal: options.signal,
           });
+
+          if (detalle.live !== null) {
+            kick = detalle.live;
+            kickDetail = {
+              profileId: candidate.profileId,
+              platform: "kick",
+              channel: candidate.kickChannel,
+              live: detalle.live,
+              gameName: detalle.gameName,
+              title: detalle.title,
+            };
+          }
         } catch (error) {
           result.failures += 1;
           result.warnings.push(`Kick de ${candidate.name}: ${toErrorMessage(error)}`);
@@ -303,6 +354,16 @@ export async function refreshStreamLiveStatus(
 
     if (youtube === true || kick === true) {
       result.live += (youtube === true ? 1 : 0) + (kick === true ? 1 : 0);
+    }
+
+    // El detalle se publica aunque el valor no cambie en `Player`: la evidencia
+    // necesita saber qué se vio en esta pasada, no solo si el icono cambió.
+    if (youtubeDetail !== null) {
+      result.details.push(youtubeDetail);
+    }
+
+    if (kickDetail !== null) {
+      result.details.push(kickDetail);
     }
 
     const data = diffPlayer(candidate, youtube, kick);
