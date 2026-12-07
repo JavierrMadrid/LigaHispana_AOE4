@@ -1302,7 +1302,7 @@ worker en su pasada (`announceEditionWindow()`): mira la ventana del ruleset
 
 | Hito | Cuándo |
 |---|---|
-| Comienzo / final | al cruzar `window.from` / `window.to` |
+| Comienzo / final | al cruzar `window.from` / `window.to`, con la edición en su sitio (ver abajo) |
 | Recordatorios 7/3/1 días | antes del inicio, antes del final y antes del cierre de inscripciones |
 | Inscripciones cerradas | cuando el plazo pasa a cerrado (por la fecha o por el interruptor), si antes estuvo abierto |
 
@@ -1315,6 +1315,9 @@ worker en su pasada (`announceEditionWindow()`): mira la ventana del ruleset
 
 - **Un hito, un mensaje, y nunca se repite**: la marca de un aviso dado no se quita, aunque la ventana
   se mueva. Con la ventana **abierta** (`to: null`) el aviso de final no existe.
+- **Una edición cerrada no resucita sus hitos**: el comienzo no se anuncia si la edición ya terminó, y
+  el final solo sale dentro de las **72 horas** siguientes a `window.to`. Pasada la carencia, una
+  memoria vacía (canal nuevo, base nueva) no manda avisos atrasados.
 - **Nada de ráfagas**: un recordatorio solo sale dentro de **su tramo** (el de 7 días, entre «faltan 7»
   y «faltan 3»; el de 1, entre «falta 1» y el cierre). Configurar el sistema a mitad de edición no
   dispara los hitos cuyo momento ya pasó: solo sale el del tramo en el que estamos y los siguientes
@@ -1346,9 +1349,10 @@ hace el worker en su pasada (`announceDailyStandings()`, en `src/lib/standings-r
 - **Una vez por día de Madrid, y nada de ráfagas**: si la pasada de las 21:00 no ocurre (caída,
   despliegue), el informe de ese día **no se manda atrasado**; se salta y se informa del siguiente cuando
   llegue su hora.
-- **Con la edición terminada (`window.to`) el informe deja de salir**: se comprueba `editionEnded()` antes
-  de leer la clasificación, y no se manda un informe atrasado de una liga acabada. Con la ventana abierta
-  (`to: null`) no hay corte. Si `readRuleset()` falla, el motivo va a `announceError` como el resto.
+- **Solo con la edición activa**: el informe deja de salir antes de `window.from` y a partir de
+  `window.to`. Se comprueba `editionActive()` antes de leer la clasificación, así que no se manda ni
+  un informe adelantado ni uno atrasado. Con la ventana abierta (`to: null`) sigue activa una vez
+  empezada. Si `readRuleset()` falla, el motivo va a `announceError` como el resto.
 - **La clasificación puede no caber en un mensaje**: se parte en varios de **2000 caracteres** como
   máximo, **por líneas** (sin cortar ninguna por la mitad). Si un trozo falla, la pasada siguiente retoma
   desde donde se quedó **sin repetir** lo ya enviado, y el día queda cerrado cuando sale el último.

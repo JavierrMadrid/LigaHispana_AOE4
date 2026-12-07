@@ -286,6 +286,18 @@ export function editionEnded(window: ScoringWindow, now: Date): boolean {
 }
 
 /**
+ * ¿Está la edición **activa** ahora mismo?
+ *
+ * Es la conjunción de los dos extremos: ya empezó y todavía no ha terminado. Los
+ * otros dos estados no son "activa": una ventana futura no ha empezado y una pasada
+ * ha terminado. Es el predicado que deben usar los avisos y los informes que solo
+ * tienen sentido con el torneo en marcha.
+ */
+export function editionActive(window: ScoringWindow, now: Date): boolean {
+  return editionStarted(window, now) && !editionEnded(window, now);
+}
+
+/**
  * Un instante escrito con zona explícita.
  *
  * Se rechaza a propósito lo que `Date.parse` admitiría sin más: `"2026-09-15"` lo
