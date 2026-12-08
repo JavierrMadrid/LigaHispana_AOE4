@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Cinzel, Geist } from "next/font/google";
 import { BackToTop } from "@/components/back-to-top";
+import { WebAnalytics } from "@/components/web-analytics";
 import { readSiteUrl } from "@/lib/site-url";
 import "./globals.css";
 
@@ -24,6 +25,15 @@ const cinzel = Cinzel({
 // diario del bot para el enlace a la web: dos dominios se verían en cuanto uno
 // de los dos se tocara.
 const siteUrl = readSiteUrl();
+
+/**
+ * Token del beacon de Cloudflare Web Analytics: build variable **pública** —viaja en
+ * el HTML, no es un secreto—, así que se lee con el nombre literal; Next solo sustituye
+ * `process.env.NEXT_PUBLIC_*` cuando el acceso es estático. Vacío deja el beacon sin
+ * pintar (ver `WebAnalytics`).
+ */
+const cfAnalyticsToken =
+  process.env.NEXT_PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN?.trim() ?? "";
 
 export const metadata: Metadata = {
   metadataBase: siteUrl,
@@ -58,6 +68,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="relative min-h-full flex flex-col">
         {children}
         <BackToTop />
+        <WebAnalytics token={cfAnalyticsToken} />
       </body>
     </html>
   );

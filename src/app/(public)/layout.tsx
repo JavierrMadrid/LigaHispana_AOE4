@@ -11,7 +11,6 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteNav, SiteTabBar } from "@/components/site-nav";
 import { SponsorBanner } from "@/components/sponsor-banner";
 import { SPONSOR_NAME, SponsorLogo } from "@/components/sponsor";
-import { WebAnalytics } from "@/components/web-analytics";
 import {
   getEditionConfig,
   getEditionEvents,
@@ -23,15 +22,6 @@ const inter = Inter({
   variable: "--font-home-inter",
   display: "swap",
 });
-
-/**
- * Token del beacon de Cloudflare Web Analytics: build variable **pública** —viaja en
- * el HTML, no es un secreto—, así que se lee con el nombre literal; Next solo sustituye
- * `process.env.NEXT_PUBLIC_*` cuando el acceso es estático. Vacío deja el beacon sin
- * pintar (ver `WebAnalytics`).
- */
-const cfAnalyticsToken =
-  process.env.NEXT_PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN?.trim() ?? "";
 
 export default async function PublicLayout({
   children,
@@ -242,35 +232,32 @@ export default async function PublicLayout({
     </div>
   );
   return (
-    <>
-      <WebAnalytics token={cfAnalyticsToken} />
-      <HomeShell
-        legacy={legacy}
-        modal={modal}
-        fonts={inter.variable}
-        accentStyle={accentStyle}
-        editionName={editionName}
-        editionEmblem={editionEmblem}
-        sponsorBanner={<SponsorBanner />}
-        sponsorCredit={
-          <div className="home-sponsor-credit">
-            <SponsorLogo size={72} />
-            <span>Con el apoyo de {SPONSOR_NAME}</span>
-          </div>
-        }
-        banner={
-          <>
-            {eventsRead.status === "ok" ? (
-              <EventBanner events={eventsRead.data} />
-            ) : null}
-            {donationsRead.status === "ok" ? (
-              <DonationBanner donations={donationsRead.data} />
-            ) : null}
-          </>
-        }
-      >
-        {children}
-      </HomeShell>
-    </>
+    <HomeShell
+      legacy={legacy}
+      modal={modal}
+      fonts={inter.variable}
+      accentStyle={accentStyle}
+      editionName={editionName}
+      editionEmblem={editionEmblem}
+      sponsorBanner={<SponsorBanner />}
+      sponsorCredit={
+        <div className="home-sponsor-credit">
+          <SponsorLogo size={72} />
+          <span>Con el apoyo de {SPONSOR_NAME}</span>
+        </div>
+      }
+      banner={
+        <>
+          {eventsRead.status === "ok" ? (
+            <EventBanner events={eventsRead.data} />
+          ) : null}
+          {donationsRead.status === "ok" ? (
+            <DonationBanner donations={donationsRead.data} />
+          ) : null}
+        </>
+      }
+    >
+      {children}
+    </HomeShell>
   );
 }
