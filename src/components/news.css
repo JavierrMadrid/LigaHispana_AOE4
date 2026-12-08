@@ -298,8 +298,21 @@
 /* Esqueletos de carga                                               */
 /* ---------------------------------------------------------------- */
 
+/* El artículo reserva una pantalla entera. El esqueleto y el artículo no pueden
+   igualarse —uno tiene seis líneas de relleno y el otro, el texto completo—, y el
+   pie llega con el resto del armazón: si la reserva se queda corta, el pie se pinta
+   dentro del primer pantallazo y baja en cuanto entra el texto, que es el 0,82 de
+   CLS que medía el artículo. Con una pantalla de reserva el pie nace por debajo del
+   pliegue y su bajada no se ve. El sobrante, si lo hay, cae fuera de la ventana y no
+   deja hueco: el fondo del armazón lo tapa. Se aplica solo a la noticia, no al
+   listado: su contenido real puede ser más corto que la pantalla, y entonces bajar
+   el pie sería empeorarlo. `dvh`, como el armazón, y no `svh`: mide la ventana que
+   hay en ese instante, también cuando el navegador de móvil esconde su barra. */
 .league-news .news-skeleton {
   animation: news-pulse 1.8s ease-in-out infinite;
+}
+.league-news .news-skeleton-article {
+  min-height: 100dvh;
 }
 .league-news .news-skeleton-rail {
   display: flex;

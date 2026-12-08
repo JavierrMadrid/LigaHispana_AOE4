@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { Inter } from "next/font/google";
 import { HomeShell } from "@/components/home-shell";
+import { PanoramaPreload } from "@/components/panorama-preload";
 import Link from "next/link";
 import { AdminAccess } from "@/components/admin-access";
 import { DonationBanner } from "@/components/donation-banner";
@@ -232,32 +233,35 @@ export default async function PublicLayout({
     </div>
   );
   return (
-    <HomeShell
-      legacy={legacy}
-      modal={modal}
-      fonts={inter.variable}
-      accentStyle={accentStyle}
-      editionName={editionName}
-      editionEmblem={editionEmblem}
-      sponsorBanner={<SponsorBanner />}
-      sponsorCredit={
-        <div className="home-sponsor-credit">
-          <SponsorLogo size={72} />
-          <span>Con el apoyo de {SPONSOR_NAME}</span>
-        </div>
-      }
-      banner={
-        <>
-          {eventsRead.status === "ok" ? (
-            <EventBanner events={eventsRead.data} />
-          ) : null}
-          {donationsRead.status === "ok" ? (
-            <DonationBanner donations={donationsRead.data} />
-          ) : null}
-        </>
-      }
-    >
-      {children}
-    </HomeShell>
+    <>
+      <PanoramaPreload />
+      <HomeShell
+        legacy={legacy}
+        modal={modal}
+        fonts={inter.variable}
+        accentStyle={accentStyle}
+        editionName={editionName}
+        editionEmblem={editionEmblem}
+        sponsorBanner={<SponsorBanner />}
+        sponsorCredit={
+          <div className="home-sponsor-credit">
+            <SponsorLogo size={72} />
+            <span>Con el apoyo de {SPONSOR_NAME}</span>
+          </div>
+        }
+        banner={
+          <>
+            {eventsRead.status === "ok" ? (
+              <EventBanner events={eventsRead.data} />
+            ) : null}
+            {donationsRead.status === "ok" ? (
+              <DonationBanner donations={donationsRead.data} />
+            ) : null}
+          </>
+        }
+      >
+        {children}
+      </HomeShell>
+    </>
   );
 }
