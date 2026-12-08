@@ -148,7 +148,7 @@ export default async function StandingsPage({
             width={960}
             height={804}
             preload
-            sizes="(min-width: 1440px) 88px, 64px"
+            sizes="(min-width: 1440px) 176px, (min-width: 1100px) 96px, 64px"
             className="home-hero-emblem"
           />
           <div className="home-hero-copy">
