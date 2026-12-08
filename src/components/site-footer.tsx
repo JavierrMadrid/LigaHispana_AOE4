@@ -89,7 +89,11 @@ export function SiteFooter({ name, emblemUrl }: SiteFooterProps) {
             >
               Noticias
             </Link>
+            {/* El configurador queda fuera de la analítica y del índice: en
+                pestaña nueva, el beacon ya cargado no registra la vista. */}
             <Link
+              target="_blank"
+              rel="noopener noreferrer"
               href="/overlay"
               className="text-xs text-muted transition-colors hover:text-accent"
             >
