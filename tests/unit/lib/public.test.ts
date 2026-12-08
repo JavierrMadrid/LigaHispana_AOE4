@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { ObjectiveLeadKind } from "@/generated/prisma/enums";
 import {
+  PUBLIC_CACHE_TTL_MS,
   comparePointHistory,
   earnedObjectives,
+  isCacheablePublicRead,
   participantObjective,
   readPointHistoryFilters,
   readProfileIdFilter,
@@ -942,5 +944,25 @@ describe("readPointHistoryFilters", () => {
 
     expect(filtros.profileId).toBeNull();
     expect(filtros.rango.gte?.toISOString()).toBe("2026-09-01T00:00:00.000Z");
+  });
+});
+
+/**
+ * Qué se guarda en la caché de 30 s del Worker.
+ *
+ * La regla es una sola y es pura: se cachea lo que se ha podido leer. Un
+ * `degraded` es una caída de la base, y guardarlo alargaría el aviso de error 30 s
+ * después de que la base ya esté bien. La ventana se publica como constante para
+ * que la documentación y la prueba no puedan contar cosas distintas.
+ */
+describe("isCacheablePublicRead", () => {
+  it("cachea la lectura buena y no el fallo", () => {
+    expect(isCacheablePublicRead({ status: "ok", data: [] })).toBe(true);
+    expect(isCacheablePublicRead({ status: "ok", data: null })).toBe(true);
+    expect(isCacheablePublicRead({ status: "degraded", data: null })).toBe(false);
+  });
+
+  it("la ventana de la caché pública son 30 s, por debajo del sync", () => {
+    expect(PUBLIC_CACHE_TTL_MS).toBe(30_000);
   });
 });

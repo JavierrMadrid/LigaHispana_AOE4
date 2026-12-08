@@ -7,7 +7,11 @@
  */
 export default function Loading() {
   return (
-    <div className="league-doc news-skeleton" role="status" aria-live="polite">
+    <div
+      className="league-doc news-skeleton news-skeleton-article"
+      role="status"
+      aria-live="polite"
+    >
       <span className="sr-only">Cargando la noticia</span>
 
       <span aria-hidden="true" className="news-skeleton-back" />

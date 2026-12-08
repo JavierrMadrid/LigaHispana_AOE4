@@ -5,7 +5,8 @@ import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { NewsArchiveIndex } from "@/components/news-archive-index";
 import { NewsDate } from "@/components/news-date";
 import { newsExcerpt } from "@/lib/news";
-import { listPublishedPosts, type NewsPost } from "@/lib/news-store";
+import { type NewsPost } from "@/lib/news-store";
+import { listPublishedPostsPublic } from "@/lib/public-news";
 
 export const metadata: Metadata = {
   title: "Noticias",
@@ -15,7 +16,8 @@ export const metadata: Metadata = {
 
 // Las noticias se publican sin desplegar, desde el panel: una página generada en el
 // build seguiría enseñando la lista anterior. Se lee en cada petición, como las
-// páginas que dependen de Setting.
+// páginas que dependen de Setting, con los 30 s de caché del Worker que pone
+// `listPublishedPostsPublic()` (el panel lee sin esa caché).
 export const dynamic = "force-dynamic";
 
 /**
@@ -30,7 +32,7 @@ export const dynamic = "force-dynamic";
  * de marcharse creyendo que no hay nada.
  */
 export default async function NewsPage() {
-  const posts = await listPublishedPosts().catch(() => null);
+  const posts = await listPublishedPostsPublic().catch(() => null);
 
   if (posts === null) {
     return (
