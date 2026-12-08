@@ -16,6 +16,7 @@ import {
   parseProfileId,
   parseTwitchChannel,
   parseYoutubeChannel,
+  PROFILE_ID_MAX,
 } from "@/lib/player-input";
 
 /**
@@ -39,6 +40,17 @@ describe("parseProfileId", () => {
     for (const valor of ["0", "-1", "12.5", "12a", "", "  ", null, "١٢٣٤"]) {
       expect(parseProfileId(valor), String(valor)).toBeNull();
     }
+  });
+
+  it("un número que no cabe en `int4` no es un perfil", () => {
+    // Un SteamID64 pegado por error: 17 dígitos, fuera del rango de
+    // `Player.profileId`. Si pasara, Prisma lo rechazaría con `P2020` y la acción
+    // lo confundiría con una caída de la base de datos.
+    expect(parseProfileId("76561198077494200")).toBeNull();
+    expect(parseProfileId(String(PROFILE_ID_MAX))).toBe(PROFILE_ID_MAX);
+    expect(parseProfileId(String(PROFILE_ID_MAX + 1))).toBeNull();
+    // Ni siquiera un entero seguro de JavaScript: no cabe en la columna.
+    expect(parseProfileId("9".repeat(30))).toBeNull();
   });
 });
 
