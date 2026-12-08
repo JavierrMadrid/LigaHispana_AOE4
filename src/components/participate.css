@@ -25,15 +25,6 @@
   padding: 0;
   font: 600 21px/1.4 var(--font-home-inter), sans-serif;
 }
-.league-participate .registration-requirements {
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
-}
-.league-participate .registration-requirements p {
-  max-width: 72ch;
-  font-size: 13px;
-  line-height: 1.75;
-}
 .league-participate .registration-closed {
   margin-top: 14px;
   padding-block: 12px;

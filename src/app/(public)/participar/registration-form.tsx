@@ -8,7 +8,7 @@ import { TwitchIcon } from "@/components/twitch-icon";
 import { YoutubeIcon } from "@/components/youtube-icon";
 import type { DiscordStep } from "@/lib/discord/contract";
 import { CONTACT_EMAIL_MAX_LENGTH } from "@/lib/player-input";
-import { STREAM_CHANNEL_REQUIRED_REGISTRATION_MESSAGE } from "@/lib/stream-requirement";
+import { STREAM_CHANNEL_REQUIRED_FIELD_HELP } from "@/lib/stream-requirement";
 import { registerPlayer, type RegistrationFormState } from "./actions";
 import { TurnstileWidget, resetTurnstileWidget } from "./turnstile-widget";
 
@@ -162,40 +162,6 @@ export function RegistrationForm({
           {closedMessage}
         </p>
       ) : null}
-      <div className="registration-requirements">
-        <p className="mt-4 max-w-[58ch] text-sm leading-relaxed text-muted">
-          Necesitas tu identificador de perfil de AoE4World. El nombre, el correo, el
-          país y el Discord son obligatorios.{" "}
-          {streamingRequired
-            ? "En esta edición la retransmisión también lo es: hay que declarar al menos un canal de Twitch, YouTube o Kick, y la organización comprueba la emisión durante las partidas."
-            : "Los canales de directo (Twitch, YouTube y Kick) son opcionales y solo sirven para señalar tu emisión cuando juegas partidas de la liga."}
-        </p>
-        {/* Requisito de participación (F11): se explica aquí, no como un campo
-            aparte. No hay casilla de confirmación a propósito: no se pide un
-            compromiso, se informa de una condición para poder inscribirse. */}
-        <p className="mt-3 max-w-[58ch] text-sm leading-relaxed text-muted">
-          Tu perfil de AoE4World tiene que tener el historial de partidas en público.
-          La organización lo consulta para poder revisar las partidas del torneo, así
-          que es un requisito de participación. Está detallado en{" "}
-          <Link
-            href="/reglas#historial"
-            className="text-accent underline underline-offset-4 hover:text-accent-strong"
-          >
-            las reglas
-          </Link>
-          .
-        </p>
-        {/* La edición nueva deja inactivas las fichas de la anterior (issue 183). Se
-            dice aquí, junto a lo que hace falta para entrar, y no en un aviso aparte:
-            la acción ya responde lo mismo al enviar y no hay nada que prometer de más. */}
-        <p className="mt-3 max-w-[58ch] text-sm leading-relaxed text-muted">
-          Quien participó en la edición anterior y quedó inactivo puede volver a
-          inscribirse con el mismo Profile ID: la solicitud entra otra vez en la cola de
-          revisión.
-        </p>
-
-      </div>
-
       {discord.configured ? (
         <DiscordStepPanel step={discord} error={fieldErrors.discord} />
       ) : null}
@@ -219,7 +185,20 @@ export function RegistrationForm({
               id="profileId"
               name="profileId"
               label="Profile ID de AoE4World"
-              hint="El número de tu perfil, visible en la URL de aoe4world.com/players."
+              hint={
+                <>
+                  El número de tu perfil, visible en aoe4world.com/players. Su
+                  historial de partidas tiene que ser público: está en{" "}
+                  <Link
+                    href="/reglas#historial"
+                    className="text-accent underline underline-offset-4 hover:text-accent-strong"
+                  >
+                    las reglas
+                  </Link>
+                  . Si participaste antes y quedaste inactivo, vuelve con el mismo
+                  Profile ID.
+                </>
+              }
               placeholder="1234567"
               inputMode="numeric"
               autoComplete="off"
@@ -282,7 +261,9 @@ export function RegistrationForm({
             Canales de directo
           </FieldLegend>
           {/* La ayuda y el error del grupo comparten sitio bajo el rótulo: el
-              problema es del conjunto de los tres campos, no de uno concreto. */}
+              problema es del conjunto de los tres campos, no de uno concreto. La
+              ayuda dice lo que la leyenda no cabe a explicar: cuántos canales
+              hacen falta y que la emisión se comprueba. */}
           {streamingRequired || streamChannelError ? (
             <p
               id="stream-channels-note"
@@ -295,9 +276,14 @@ export function RegistrationForm({
                   : "mb-4 max-w-[58ch] text-xs leading-relaxed text-muted"
               }
             >
-              {streamChannelError ?? STREAM_CHANNEL_REQUIRED_REGISTRATION_MESSAGE}
+              {streamChannelError ?? STREAM_CHANNEL_REQUIRED_FIELD_HELP}
             </p>
-          ) : null}
+          ) : (
+            <p className="mb-4 max-w-[58ch] text-xs leading-relaxed text-muted">
+              Solo señalan tu emisión cuando juegas partidas de la liga; no hacen
+              falta para inscribirte.
+            </p>
+          )}
           <div className="registration-fields">
             <TextField
               id="twitchChannel"
@@ -537,7 +523,8 @@ type TextFieldProps = {
   id: string;
   name: string;
   label: string;
-  hint?: string;
+  /** Pista del campo; admite un enlace cuando la ayuda remite al reglamento. */
+  hint?: ReactNode;
   error?: string;
   /** Glifo decorativo a la izquierda del control (`aria-hidden`). */
   icon?: ReactNode;

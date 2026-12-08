@@ -1,5 +1,4 @@
 import Image from "next/image";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { Broadcast } from "@phosphor-icons/react/dist/csr/Broadcast";
 import { Clock } from "@phosphor-icons/react/dist/csr/Clock";
 import { MapTrifold } from "@phosphor-icons/react/dist/csr/MapTrifold";
@@ -138,7 +137,6 @@ export function LiveMatchCard({
             >
               <SquaresFour size={17} aria-hidden="true" />
               Ver directos a la vez
-              <ArrowUpRight size={15} aria-hidden="true" />
             </a>
           </footer>
         ) : null}

@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
-import { Users } from "@phosphor-icons/react/dist/ssr/Users";
 import { LiveDot } from "@/components/live-dot";
 import { HomeLiveStreams } from "@/components/home-live-streams";
 import {
@@ -25,6 +23,7 @@ import {
   getStandings,
   getTournamentWindow,
 } from "@/lib/public";
+import { formatShortMadridDate } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Clasificación general",
@@ -130,6 +129,14 @@ export default async function StandingsPage({
       : statusWindow.to && nowMs >= new Date(statusWindow.to).getTime()
         ? "Liga finalizada"
         : "Liga en marcha";
+  const nowDate = new Date(now);
+  const startsAt = statusWindow
+    ? formatShortMadridDate(statusWindow.from, nowDate)
+    : null;
+  const endsAt =
+    statusWindow !== null && statusWindow.to !== null
+      ? formatShortMadridDate(statusWindow.to, nowDate)
+      : null;
 
   return (
     <div className="home-layout">
@@ -141,7 +148,7 @@ export default async function StandingsPage({
             width={960}
             height={804}
             preload
-            sizes="(min-width: 1440px) 176px, 64px"
+            sizes="(min-width: 1440px) 176px, (min-width: 1100px) 96px, 64px"
             className="home-hero-emblem"
           />
           <div className="home-hero-copy">
@@ -149,15 +156,58 @@ export default async function StandingsPage({
             <p>Age of Empires IV</p>
           </div>
         </div>
+        {phase ? <p className="home-tournament-phase">{phase}</p> : null}
         <div className="home-tournament-status">
-          {phase ? <p className="home-tournament-phase">{phase}</p> : null}
-          {!degraded ? (
-            <span className="home-participants">
-              <Users size={15} aria-hidden="true" />
-              <strong>{rows.length.toLocaleString("es-ES")}</strong>{" "}
-              {rows.length === 1 ? "participante" : "participantes"}
-            </span>
+          {statusWindow ? (
+            <TournamentCountdown
+              from={statusWindow.from}
+              to={statusWindow.to}
+              serverNow={now}
+            />
           ) : null}
+          {!degraded || statusWindow ? (
+            <dl className="home-status-facts">
+              {!degraded ? (
+                <div>
+                  <dt>Participantes</dt>
+                  <dd>{rows.length.toLocaleString("es-ES")}</dd>
+                </div>
+              ) : null}
+              {statusWindow && startsAt ? (
+                <div>
+                  <dt>Inicio</dt>
+                  <dd>
+                    <time dateTime={statusWindow.from}>{startsAt}</time>
+                  </dd>
+                </div>
+              ) : null}
+              {statusWindow ? (
+                <div>
+                  <dt>Cierre</dt>
+                  <dd>
+                    {statusWindow.to && endsAt ? (
+                      <time dateTime={statusWindow.to}>{endsAt}</time>
+                    ) : (
+                      "Sin cierre"
+                    )}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+          ) : null}
+          <LiveRefresh
+            showStatus
+            dataUpdatedAt={statusUpdatedAt}
+            className="home-status-updated"
+          />
+          <nav className="home-status-links" aria-label="Más de la liga">
+            <Link href="/puntuacion" target="_blank" rel="noopener noreferrer">
+              Puntuación
+            </Link>
+            <Link href="/objetivos" target="_blank" rel="noopener noreferrer">
+              Objetivos
+            </Link>
+          </nav>
         </div>
       </section>
       {degraded ? (
@@ -198,7 +248,6 @@ export default async function StandingsPage({
           )}
           <Link href="/partidas" target="_blank" rel="noopener noreferrer">
             Ver partidas
-            <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
         </section>
         <HomeLiveStreams
@@ -206,40 +255,6 @@ export default async function StandingsPage({
           preview={mocked}
           unavailable={degraded || twitchRead.status === "unavailable"}
         />
-      </aside>
-      <div className="home-tournament-timing">
-        {statusWindow ? (
-          <TournamentCountdown
-            from={statusWindow.from}
-            to={statusWindow.to}
-            serverNow={now}
-          />
-        ) : null}
-        <LiveRefresh showStatus dataUpdatedAt={statusUpdatedAt} />
-      </div>
-      <aside className="home-scoring" aria-labelledby="home-scoring-heading">
-        <h2 id="home-scoring-heading">Cómo sumar puntos</h2>
-        <dl>
-          <div>
-            <dt>Por victorias</dt>
-            <dd>
-              Suma puntos con cada victoria clasificatoria y los bonos de los
-              eventos activos.
-            </dd>
-          </div>
-          <div>
-            <dt>Por objetivos</dt>
-            <dd>Completa logros o lidera retos para sumar puntos extra.</dd>
-          </div>
-        </dl>
-        <Link href="/puntuacion" target="_blank" rel="noopener noreferrer">
-          Ver puntuación
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </Link>
-        <Link href="/objetivos" target="_blank" rel="noopener noreferrer">
-          Explorar objetivos
-          <ArrowUpRight size={14} aria-hidden="true" />
-        </Link>
       </aside>
     </div>
   );

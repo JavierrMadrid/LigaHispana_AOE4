@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { TwitchIcon } from "@/components/twitch-icon";
 import { twitchChannelUrl } from "@/lib/format";
 
@@ -101,7 +100,6 @@ export function MatchTwitchPreview({
         <span className="matches-twitch-badge">
           <TwitchIcon className="size-3.5" />
           Twitch
-          <ArrowUpRight size={13} aria-hidden="true" />
         </span>
       ) : null}
     </a>

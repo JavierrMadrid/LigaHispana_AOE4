@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import { HistoryTabs } from "@/components/history-tabs";
@@ -91,7 +90,6 @@ export default async function PointHistoryPage({ searchParams }: PageProps<"/his
           <div className="history-guide">
             <Link href="/puntuacion">
               Cómo se puntúa
-              <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </div>
         </aside>
@@ -131,7 +129,7 @@ export default async function PointHistoryPage({ searchParams }: PageProps<"/his
                   body={
                     hasFilters
                       ? "Prueba con otro participante o amplía el rango de fechas. El filtro incluye el día final completo."
-                      : "Aquí aparecerán las victorias clasificatorias, los logros cumplidos y los cambios de poseedor de las competiciones, de lo más reciente a lo más antiguo. Las victorias y los cambios de poseedor salen en cuanto la sincronización los registra; los logros se apuntan cuando termina el torneo."
+                      : "Aquí aparecerán las victorias clasificatorias, los logros y los cambios de poseedor, de lo más reciente a lo más antiguo."
                   }
                 />
               ) : (

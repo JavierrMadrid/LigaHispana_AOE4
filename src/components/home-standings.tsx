@@ -6,7 +6,6 @@ import Image from "next/image";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown";
 import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
 import { Target } from "@phosphor-icons/react/dist/csr/Target";
@@ -848,7 +847,6 @@ export function HomeStandings({
                 className="home-primary"
               >
                 Inscríbete
-                <ArrowUpRight size={16} aria-hidden="true" />
               </Link>
             </>
           )}
@@ -981,7 +979,6 @@ export function HomeReload() {
       onClick={() => window.location.reload()}
     >
       Volver a cargar
-      <ArrowUpRight size={16} aria-hidden="true" />
     </button>
   );
 }
