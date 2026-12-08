@@ -175,25 +175,28 @@ function LiveEntry({
         audience={audience}
         preview={preview}
       />
+      {/* El nombre y los iconos comparten fila para que el canal no caiga en una
+          línea propia; la audiencia, que puede no existir, va detrás y solo se
+          pinta cuando hay dato. */}
       <span className="home-live-copy">
-        <span className="home-live-name" title={entry.name}>
-          {entry.name}
+        <span className="home-live-title">
+          <span className="home-live-name" title={entry.name}>
+            {entry.name}
+          </span>
+          <ChannelLinks
+            name={entry.name}
+            className="home-live-channels"
+            twitch={liveChannel(entry.channels.twitch)}
+            youtube={liveChannel(entry.channels.youtube)}
+            kick={liveChannel(entry.channels.kick)}
+          />
         </span>
-        <span className="home-live-audience">
-          {audience !== null ? (
-            <>
-              <Eye size={13} aria-hidden="true" />
-              {audience}
-            </>
-          ) : null}
-        </span>
-        <ChannelLinks
-          name={entry.name}
-          className="home-live-channels"
-          twitch={liveChannel(entry.channels.twitch)}
-          youtube={liveChannel(entry.channels.youtube)}
-          kick={liveChannel(entry.channels.kick)}
-        />
+        {audience !== null ? (
+          <span className="home-live-audience">
+            <Eye size={13} aria-hidden="true" />
+            {audience}
+          </span>
+        ) : null}
       </span>
     </li>
   );

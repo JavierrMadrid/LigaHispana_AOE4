@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useId, useState, useTransition } from "react";
+import { useActionState, useId, useState, useTransition, type ReactNode } from "react";
 import {
   approvePlayerWithoutVerification,
   resendPlayerVerification,
@@ -13,7 +13,8 @@ import type { AdminParticipant } from "@/lib/admin";
 import { useActionFeedback } from "@/components/action-feedback";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Modal } from "@/components/modal";
-import { formatMadridDateTime } from "@/lib/format";
+import { formatMadridDateTime, twitchChannelUrl } from "@/lib/format";
+import { resolveTwitchChannel } from "@/lib/stream-channels";
 import {
   VerificationBadge,
   canApproveWithoutVerification,
@@ -235,6 +236,10 @@ export function PlayerEditDialog({
 
   const verification = describeVerification(player);
   const verificationEvents = verificationFacts(player);
+  // El canal que la web usa de verdad: el declarado y, si no hay, el que publica
+  // AoE4World. Se lee, no se edita: el campo de arriba sigue siendo lo declarado y
+  // este valor no viaja en el formulario.
+  const twitch = resolveTwitchChannel(player.twitchChannel, player.twitchUrl);
   const canResend = canResendVerification(player);
   const canSkip = canApproveWithoutVerification(player, canReverse);
 
@@ -455,7 +460,34 @@ export function PlayerEditDialog({
                 id={`${titleId}-twitch`}
                 name="twitchChannel"
                 label="Twitch (opcional)"
-                hint="Solo el nombre del canal, sin la arroba."
+                hint={
+                  <>
+                    <span className="block">
+                      Solo el nombre del canal, sin la arroba.
+                    </span>
+                    <span className="mt-1 block">
+                      {twitch === null ? (
+                        "Si lo dejas vacío, la web usará el Twitch que publica AoE4World si existe."
+                      ) : (
+                        <>
+                          La web usa el canal de Twitch{" "}
+                          <a
+                            href={twitchChannelUrl(twitch.channel)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Abre twitch.tv/${twitch.channel} en una pestaña nueva`}
+                            className="text-accent underline underline-offset-4 transition-colors hover:text-accent-strong"
+                          >
+                            @{twitch.channel}
+                          </a>
+                          {twitch.source === "aoe4world"
+                            ? ", vía AoE4World."
+                            : ". El declarado manda: el de AoE4World solo se usa si este queda vacío."}
+                        </>
+                      )}
+                    </span>
+                  </>
+                }
                 placeholder="tu_canal"
                 value={fields.twitchChannel}
                 onChange={(value) => setField("twitchChannel", value)}
@@ -562,7 +594,8 @@ type TextFieldProps = {
   id: string;
   name: string;
   label: string;
-  hint?: string;
+  /** Pista del campo; admite marcado porque hay pistas con enlaces. */
+  hint?: ReactNode;
   placeholder?: string;
   value: string;
   onChange: (value: string) => void;

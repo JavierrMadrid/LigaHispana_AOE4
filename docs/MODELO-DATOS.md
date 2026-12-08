@@ -92,7 +92,7 @@ Un participante. `status` decide quién puntúa: solo `APPROVED` entra en la cla
 | `name` | `String` | Nombre de display: lo escribe quien se inscribe o el admin; el worker no lo toca. |
 | `aoe4WorldName` | `String?` | Nombre oficial de AoE4World, en columna aparte. Lo escriben la ladder y, si falta o la caché ha caducado, `GET /players/:profile_id`. `null` = sin sincronizar. |
 | `twitchChannel`, `youtubeChannel`, `kickChannel` | `String?` | Canales de la persona (los escribe quien se inscribe o el admin). YouTube sin arroba, Kick como slug. |
-| `twitchUrl` | `String?` | Respaldo: el canal que declara AoE4World. |
+| `twitchUrl` | `String?` | Respaldo: el canal que declara AoE4World. La ladder lo escribe siempre. |
 | `contactEmail` | `String?` | Correo de contacto (nullable: el panel lo pide opcional y las filas antiguas no lo tienen). El motor no lo lee. |
 | `country` | `String?` | País con el rótulo canónico de `registration.countries`. El motor no lo lee. |
 | `discordUserId` | `String?` **único** | Identidad de Discord. La firma Discord (OAuth o worker); el panel no la edita. |
@@ -110,7 +110,7 @@ Un participante. `status` decide quién puntúa: solo `APPROVED` entra en la cla
 | `elo`, `rankLevel`, `streak`, `ladderGamesCount` | `Int`/`String`/`Int`/`Int?` | De la ladder (`GET /leaderboards/rm_solo`). `rankLevel` es el literal (`gold_2`), no la división resuelta. `streak` con signo. |
 | `ladderLastGameAt` | `DateTime?` | `last_game_at` de la ladder. Va por delante de lo que importamos: solo sirve para la alerta `MISSING_LADDER_MATCHES`. |
 | `ladderUpdatedAt` | `DateTime?` | Última lectura de la ladder. Distingue "sin ladder" de "sin sync". |
-| `twitchIsLive`, `youtubeIsLive`, `kickIsLive` | `Boolean` | `false` = "no comprobado o no en directo". Los tres son degradables. |
+| `twitchIsLive`, `youtubeIsLive`, `kickIsLive` | `Boolean` | `false` = "no comprobado o no en directo". Los tres son degradables. El worker de directos es el dueño de los tres: pregunta a Helix por el canal de Twitch resuelto (`twitchChannel ?? twitchUrl`) y a YouTube/Kick por su canal. La ladder **solo** escribe `twitchIsLive` como respaldo cuando no hay credenciales de Twitch. |
 | `avatarUrl` | `String?` | `avatars.full` de AoE4World; `null` indica que no hay avatar disponible. |
 | `profileCheckedAt` | `DateTime?` | Sello de la caché de perfil: cuándo se refrescaron el nombre oficial y el avatar. `null` = sin comprobar. Lo escriben la ladder y `GET /players/:profile_id`; con menos de 1 h no se pide el perfil. |
 | `historyPublic` | `Boolean?` | Historial de partidas público. `null` = sin comprobar (un fallo no escribe "cerrado"). |

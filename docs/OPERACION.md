@@ -408,7 +408,7 @@ pestaña es para comportamientos de jugadores, no para salud de procesos). Tres 
 |---|---|
 | Sin rastro | Nunca se ha escrito una pasada. No es "todo bien". |
 | `degraded` (a medias) | Algo falló; la web puede estar enseñando una clasificación vieja. |
-| `stale` (vieja) | No se escribe ninguna desde hace más de `SYNC_STALE_MINUTES` (20). |
+| `stale` (vieja) | No se escribe ninguna desde hace más de `SYNC_STALE_MINUTES` (5). |
 
 El rastro lleva `lastSuccessAt`, que **no avanza si la pasada sale a medias**: responde "¿desde cuándo
 está roto?". No hay histórico de pasadas: solo la última y el marcador de la última buena.
@@ -430,6 +430,20 @@ La portada pinta **«Actualizado a las …»** con `getLastSyncFinishedAt()` (`s
 publica el `finishedAt` de la última pasada **registrada, aunque haya salido a medias** —no
 `lastSuccessAt`—: la frase mide cuándo se tocaron los datos por última vez, no si esa pasada salió
 bien. Es una lectura ligera de `Setting["sync.lastRun"]`, sin el rastro de salud de `/admin`.
+
+**Si ese texto solo avanza de 10 en 10 minutos, el cron primario no está disparando.** La única vía
+que queda es el workflow de GitHub, que corre cada 10 minutos; el job de Supabase (`ligahispana-sync`,
+`* * * * *`) debería moverlo cada 1-3. Se comprueba y se reprograma con:
+
+```bash
+SITE_URL=https://laligahispana.es DATABASE_URL=<producción> npm run db:cron -- --check
+SITE_URL=https://laligahispana.es DATABASE_URL=<producción> npm run db:cron
+```
+
+Si el job existe pero no dispara, se revisa `cron.job_run_details` y se reprograma con
+`cron.alter_job`. Con `SYNC_STALE_MINUTES` en 5 minutos, `/admin` marca `stale` en cuanto solo está
+funcionando el workflow de GitHub. La corrección del reloj de producción es **operativa**, no de
+código.
 
 ## El límite de CPU del plan Free
 
@@ -1086,17 +1100,22 @@ de cada bloque.
 - Unos cortes nuevos **no cambian la clasificación por sí solos**: hay que recalcular (`npm run score`,
   o la siguiente pasada del cron), que es cuando el motor los aplica.
 
-## Directos (YouTube y Kick)
+## Directos (Twitch, YouTube y Kick)
 
-La detección de YouTube y Kick **cuelga del worker**, no de la web: se ejecuta como mucho **una vez
-cada 10 minutos** (`STREAMS_MIN_INTERVAL_MINUTES`), para los aprobados con canal, aunque el sync de
-partidas corra cada 1-3 minutos. Preguntar a dos plataformas en cada visita gastaría la cuota de
-YouTube y ataría la web a dos APIs externas. El DAL solo lee lo que el worker escribió.
-`twitchIsLive` sigue saliendo de la ladder; las tarjetas de la portada añaden una consulta opcional
-de audiencia, descrita abajo, sin modificar ese campo.
+La detección **cuelga del worker**, no de la web: se ejecuta como mucho **una vez cada 10 minutos**
+(`STREAMS_MIN_INTERVAL_MINUTES`), para los aprobados con canal, aunque el sync de partidas corra
+cada 1-3 minutos. Preguntar a tres plataformas en cada visita gastaría la cuota de YouTube y ataría la
+web a tres APIs externas. El DAL solo lee lo que el worker escribió.
+
+Twitch se comprueba con **Helix sobre el canal resuelto** (`twitchChannel` declarado o `twitchUrl`
+de AoE4World) de **todos los aprobados con canal**, no solo de los que la base marca en directo: la
+ladder de AoE4World no conoce el vínculo de Twitch de quien emite en un canal declarado en el panel.
+Con credenciales, el worker es el dueño de `twitchIsLive` y la ladder deja de escribirlo; sin ellas no
+hay nada que preguntar y la ladder sigue siendo el respaldo. La ladder escribe siempre `twitchUrl`.
 
 | Variable | Uso |
 |---|---|
+| `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Credenciales de aplicación de Twitch. **Opcionales**: sin ellas no se pregunta a Helix (ni una petición), la ladder sigue escribiendo `twitchIsLive` y la portada solo repite esa señal |
 | `YOUTUBE_API_KEY` | Clave de la Data API v3. **Opcional**: sin ella la detección de YouTube no se hace (ni una petición) y el estado queda en `false` con un aviso |
 | `STREAMS_MIN_INTERVAL_MINUTES` | Minutos mínimos entre dos comprobaciones del estado de directo (**10**). Es el reloj propio del paso, independiente del sync |
 | `STREAMS_MAX_CHECKS_PER_RUN` | Tope de comprobaciones por pasada (24 = 12 participantes con las dos plataformas) |
@@ -1106,6 +1125,9 @@ de audiencia, descrita abajo, sin modificar ese campo.
 - Kick **no necesita clave**; si su endpoint no responde, el estado se queda en `false` con un aviso.
 - Solo se escribe lo que cambia, y **lo que no se ha podido comprobar no se escribe**: un `false` por
   un fallo publicaría "no está en directo", que no se sabe.
+- El lote de Twitch (hasta 100 canales por llamada) **no consume `STREAMS_MAX_CHECKS_PER_RUN`**: ese
+  tope mide peticiones a YouTube/Kick. Si el lote falla, no se escribe ningún `twitchIsLive` en la
+  pasada y el estado anterior se conserva; el motivo sale en `streamsError`.
 - **YouTube no usa `search.list`**: ese endpoint tiene su **propia cuota de 100 llamadas al día**, aparte
   del fondo de 10 000 unidades/día del resto de la API, y con una pasada cada 10 minutos se agotaba
   **todos los días**. Desde que se agotaba hasta la medianoche del Pacífico (07:00 UTC) cada
@@ -1126,15 +1148,23 @@ de audiencia, descrita abajo, sin modificar ese campo.
 
 ### Directos en la portada
 
-- Hasta **5 participantes** que la clasificación marca en directo, una entrada por jugador: quien
-  emite en varias plataformas aparece una sola vez. El bloque media enlaza a la plataforma principal
-  (Twitch, después Kick y YouTube): con Twitch enseña su miniatura y su audiencia; sin Twitch, el
-  mismo panel con el glifo de la plataforma viva. Sin credenciales, miniatura pública del CDN de
-  Twitch, usuario canónico y espectadores desconocidos.
+- Hasta **5 participantes**, una entrada por jugador: quien emite en varias plataformas aparece una
+  sola vez. El bloque media enlaza a la plataforma principal (Twitch, después Kick y YouTube): con
+  Twitch enseña su miniatura y su audiencia; sin Twitch, el mismo panel con el glifo de la plataforma
+  viva. Sin credenciales, miniatura pública del CDN de Twitch, usuario canónico y espectadores
+  desconocidos.
 - Con `TWITCH_CLIENT_ID` y `TWITCH_CLIENT_SECRET`, se consulta
   [Helix Get Streams](https://dev.twitch.tv/docs/api/reference/streams) para los primeros **100**
-  canales candidatos, en un lote. Se conservan solo los canales de la liga que Twitch devuelve
-  como `live`, ordenados por espectadores. Una respuesta vacía correcta retira la señal antigua.
+  canales candidatos (todos los aprobados con canal resuelto), en un lote. Se conservan solo los
+  canales de la liga que Twitch devuelve como `live`, ordenados por espectadores. Con
+  `status === "ok"` una tarjeta **añade** el directo, pero no retira la señal de la base: si Helix no
+  devuelve a alguien que la fila marca como `twitchIsLive = true`, el participante sigue en la lista
+  (sin tarjeta, sin miniatura y sin audiencia) y es el worker quien actualizará el flag en su
+  siguiente pasada.
+- Una **tarjeta de Helix cuenta como directo** aunque `twitchIsLive` de la fila sea `false`: es el
+  caso de quien emite en un canal declarado que AoE4World no tiene vinculado. La portada añade ese
+  `true` a la fila que pasa a la tabla y al filtro «En directo», solo cuando la consulta salió bien
+  (`ok`); si está `unavailable`, manda la señal de la base y no se inventa nada.
 - Solo se publica `viewer_count` si es un entero no negativo; `null` nunca se convierte en cero.
   El nombre y la miniatura enriquecidos salen de Twitch. No se extrae HTML de AoE4World.
 - Caché de resultados y fallos: **60 s** por lista de canales e instancia, hasta 20 listas por

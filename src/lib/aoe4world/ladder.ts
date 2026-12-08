@@ -1,6 +1,7 @@
 import "server-only";
 
 import { db } from "@/lib/db";
+import { hasTwitchCredentials } from "@/lib/streams/twitch";
 import { LEADERBOARD_MAX_PROFILE_IDS, type Aoe4WorldClient } from "./client";
 import { DEFAULT_LEADERBOARD, type Aoe4WorldLeaderboardEntry } from "./types";
 
@@ -9,9 +10,18 @@ import { DEFAULT_LEADERBOARD, type Aoe4WorldLeaderboardEntry } from "./types";
  *
  * Un único `GET /leaderboards/rm_solo?profile_id=…` (ids separados por comas,
  * hasta 50 por llamada) trae de golpe elo, `rank_level`, racha, número de partidas,
- * fecha de la última, canal y estado de directo de Twitch de todos los aprobados.
+ * fecha de la última y el canal de Twitch del perfil de todos los aprobados.
  * Pedirlo jugador a jugador multiplicaría el consumo de la API por el número de
  * participantes para traer exactamente los mismos datos.
+ *
+ * ## El directo de Twitch no siempre es suyo
+ *
+ * `twitchUrl` se escribe siempre: es el respaldo con el que la web resuelve el
+ * canal de quien no lo declaró en el panel. `twitchIsLive`, en cambio, solo lo
+ * escribe la ladder **cuando no hay credenciales de Twitch**: con
+ * `TWITCH_CLIENT_ID`/`TWITCH_CLIENT_SECRET` el dueño es el worker de directos, que
+ * pregunta a Helix por el canal resuelto —incluido el declarado— y la ladder no
+ * puede pisarlo con lo que AoE4World sepa (o no sepa) del vínculo del jugador.
  *
  * Reglas:
  *
@@ -19,8 +29,9 @@ import { DEFAULT_LEADERBOARD, type Aoe4WorldLeaderboardEntry } from "./types";
  *   borra su elo ni su racha. Ocurre con perfiles sin partidas en la ladder y
  *   con la API devolviendo una página incompleta.
  * - Un jugador que aparece **con los campos vacíos** sí se guarda así (`null`
- *   en `elo`/`rankLevel`/`streak`, `twitchIsLive = false`): eso significa "no
- *   está clasificado ahora mismo", que es información y no un hueco.
+ *   en `elo`/`rankLevel`/`streak`, y `twitchIsLive = false` si la ladder es quien
+ *   lo escribe): eso significa "no está clasificado ahora mismo", que es
+ *   información y no un hueco.
  * - **Excepción `avatarUrl`**: un `avatars.full` vacío no dice nada (el retrato
  *   sigue existiendo en AoE4World), así que no pisa el último guardado; solo se
  *   actualiza cuando llega URL nueva. Borrar un avatar bueno degradaría la
@@ -120,6 +131,9 @@ export async function syncLadderSnapshot(
 
   const byProfileId = new Map(players.map((player) => [player.profileId, player]));
   const fetchedAt = new Date();
+  // Se decide una vez por pasada y no por fila: las credenciales del Worker no
+  // cambian entre dos jugadores.
+  const workerOwnsTwitchLive = hasTwitchCredentials();
 
   // Un solo `try`: si un lote falla (rate limit agotado, red caída) no se
   // siguen lanzando llamadas justo después, que es cuando más duele un 429.
@@ -168,7 +182,9 @@ export async function syncLadderSnapshot(
             // juegos lleva en la temporada.
             ladderGamesCount: entry.gamesCount,
             ladderLastGameAt: entry.lastGameAt,
-            twitchIsLive: entry.twitchIsLive,
+            // Sin credenciales, la ladder es el único que puede saberlo. Con ellas,
+            // el campo es del worker de directos y aquí ni se toca.
+            ...(workerOwnsTwitchLive ? {} : { twitchIsLive: entry.twitchIsLive }),
             twitchUrl: entry.twitchUrl,
             // La ladder ya trae el nombre oficial. No se escribe una cadena
             // vacía: eso borraría el que ya había y no aporta nada.
