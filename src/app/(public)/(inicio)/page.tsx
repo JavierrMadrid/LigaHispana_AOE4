@@ -9,7 +9,11 @@ import {
   fallbackLeagueTwitchStreams,
   getLeagueTwitchStreams,
 } from "@/lib/streams/twitch";
-import { mergeLiveStreams, type LiveParticipant } from "@/lib/streams/live";
+import {
+  applyTwitchLiveStatus,
+  mergeLiveStreams,
+  type LiveParticipant,
+} from "@/lib/streams/live";
 import { HomeStandings, HomeReload } from "@/components/home-standings";
 import { LiveRefresh } from "@/components/live-refresh";
 import { TournamentCountdown } from "@/components/tournament-countdown";
@@ -100,7 +104,11 @@ export default async function StandingsPage({
     : mocked
       ? fallbackLeagueTwitchStreams(rows)
       : await getLeagueTwitchStreams(rows);
-  const liveParticipants: LiveParticipant[] = rows.map((row) => ({
+  // Helix es más fresco que el worker de directos (cada 10 min) y, con la consulta
+  // `ok`, autoritativo: una tarjeta marca el directo y su ausencia en una fila con
+  // canal lo desmarca, para que la tabla y el filtro se corrijan en esta carga.
+  const displayRows = applyTwitchLiveStatus(rows, twitchRead);
+  const liveParticipants: LiveParticipant[] = displayRows.map((row) => ({
     profileId: row.profileId,
     name: row.name,
     profileUrl: row.profileUrl,
@@ -164,7 +172,7 @@ export default async function StandingsPage({
         </section>
       ) : (
         <HomeStandings
-          rows={rows}
+          rows={displayRows}
           pendingRuleSetVersion={pendingRuleSetVersion}
         />
       )}

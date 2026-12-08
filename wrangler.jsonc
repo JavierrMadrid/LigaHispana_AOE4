@@ -73,7 +73,11 @@
   // por fecha). Es una decision de la organizacion, y el aviso se puede ignorar
   // mientras siga siendo un aviso. Ver docs/DESPLIEGUE.md, "Del build al Worker".
   "compatibility_date": "2025-03-25",
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // `fetch_redirect_error`: el lector de Twitch (`src/lib/streams/twitch.ts`) pide
+  // `redirect: "error"` para no seguir redirecciones fuera de Twitch. Sin este flag,
+  // workerd rechaza la opción con un TypeError y tanto la portada como el worker caen
+  // al respaldo de la ladder sin poder consultar Helix.
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
   // Sin Cron Triggers, y declarado a proposito: un array vacio es lo unico que
   // los elimina.
   //

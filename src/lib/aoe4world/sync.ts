@@ -87,8 +87,9 @@ import type { Aoe4WorldGame } from "./types";
  * registrado y el resto sigue.
  *
  * Además, una vez por pasada y antes del bucle, se toma una instantánea de la
- * ladder (`ladder.ts`): elo, división, racha y directo de Twitch de todos los
- * aprobados en una sola llamada.
+ * ladder (`ladder.ts`): elo, división, racha y canal de Twitch de todos los
+ * aprobados en una sola llamada. El **estado** de directo de Twitch solo sale de
+ * ahí cuando no hay credenciales; con ellas lo escribe el worker de directos.
  *
  * Al final se recalcula la clasificación —salvo que no haya cambiado nada que la
  * justifique, ver `shouldRecomputeScores()`— y, si algo ha cambiado para alguien, se
@@ -129,7 +130,7 @@ import type { Aoe4WorldGame } from "./types";
  *
  * Y **antes de las alertas**, porque de ahí sale el `Match.streamVerified` que la
  * alerta de la partida sin evidencia necesita leer, se comprueba el estado de directo
- * de **YouTube y Kick** y se captura la **evidencia de directo por partida**
+ * de **Twitch, YouTube y Kick** y se captura la **evidencia de directo por partida**
  * (`src/lib/streams/`, issue 261). No depende de nada de lo anterior y, si falla, lo
  * único que se pierde es un icono o un aviso. Vive aquí y no en el DAL porque son
  * peticiones salientes a APIs externas y en el plan Free de Cloudflare eso solo cabe
@@ -780,8 +781,9 @@ export type SyncSummary = {
   rateLimitResponses: number;
   rateLimitPausesMs: number;
   /**
-   * Instantánea de la ladder (elo, división, racha, directo de Twitch) tomada
-   * al principio de la pasada. Su fallo no afecta al resto del resumen.
+   * Instantánea de la ladder (elo, división, racha, canal de Twitch) tomada al
+   * principio de la pasada. Su fallo no afecta al resto del resumen. El estado de
+   * directo solo lo escribe ella si no hay credenciales de Twitch.
    */
   ladder: LadderSyncResult;
   /**
@@ -914,16 +916,16 @@ export type SyncSummary = {
    */
   discordError: string | null;
   /**
-   * Estado de directo de YouTube y Kick para los participantes con canal. `null`
-   * cuando la detección estaba apagada en esta pasada (`streams: false`) o no había
-   * nadie con canal, que es lo que hace que una pasada sin nada que hacer no salga a
-   * la red.
+   * Estado de directo de Twitch, YouTube y Kick para los participantes con canal.
+   * `null` cuando la detección estaba apagada en esta pasada (`streams: false`) o
+   * no había nadie con canal, que es lo que hace que una pasada sin nada que hacer
+   * no salga a la red.
    */
   streams: StreamRefreshResult | null;
   /**
    * Lo que hay que saber del paso de directos y no es un éxito limpio: fallos,
-   * comprobaciones que no se han hecho, o la detección de YouTube apagada por falta
-   * de clave. `null` cuando todo fue bien.
+   * comprobaciones que no se han hecho, el lote de Twitch no disponible, o la
+   * detección de YouTube apagada por falta de clave. `null` cuando todo fue bien.
    *
    * **No** mueve `lastSuccessAt` del rastro, igual que `alertsError`: es información
    * sobre un icono, no salud del sincronizador.
@@ -963,7 +965,7 @@ export type SyncOptions = {
   /** Cancela la pasada; los jugadores pendientes se marcan como cancelados. */
   signal?: AbortSignal;
   /**
-   * Comprueba el estado de directo de YouTube y Kick. Por defecto `true`.
+   * Comprueba el estado de directo de Twitch, YouTube y Kick. Por defecto `true`.
    *
    * Existe para `npm run mock:tournament`, que **no debe tocar ninguna API
    * externa** (ni AoE4World, con `AOE4WORLD_MOCK`, ni estas dos): el script planta

@@ -78,7 +78,6 @@ toques la documentación.
 | Schema, columnas, índices o claves de `Setting` | `docs/MODELO-DATOS.md` |
 | Despliegue, variables, dominio, build, previews, Actions | `docs/DESPLIEGUE.md` |
 | Sincronización, reloj, alertas, simulaciones, operativa | `docs/OPERACION.md` |
-| Arnés de pruebas, datos de carga, E2E, rendimiento o ensayo general | `docs/PRUEBAS.md` |
 | Endpoints, contrato o eventos de la API del overlay | `docs/API-OVERLAY.md` y `docs/openapi-overlay.yaml` |
 | Overlay del directo: uso, OBS, URL | `docs/OVERLAY.md` |
 | Stack, páginas y funcionalidad visible, comandos, puesta en marcha | `README.md` |

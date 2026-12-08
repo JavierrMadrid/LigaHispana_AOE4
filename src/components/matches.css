@@ -336,9 +336,9 @@
   background: #132138;
   overflow: hidden;
 }
-/* La ficha es una sola superficie en columna: cabecera y pie fijos, y la
-   alineación se ancla arriba; el aire de una fila estirada se queda antes del
-   pie, no repartido alrededor del contenido. */
+/* La ficha es una sola superficie en columna: cabecera y pie fijos y, entre
+   ellos, la alineación centrada en el espacio que sobre. Un 1v1 en una fila con
+   una 4v4 no se pega arriba: queda en el medio de la ficha. */
 .league-matches .matches-card > article {
   display: flex;
   flex-direction: column;
@@ -491,12 +491,18 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  justify-content: flex-start;
+  /* El bloque —rótulos, jugadores y «vs»— se centra en el alto disponible de la
+     ficha, que es el que fija la ficha más alta de su fila. Con poco contenido
+     el aire se reparte arriba y abajo; con 3v3 o 4v4 el bloque crece y la ficha
+     con él, sin recortar nada. */
+  justify-content: center;
   padding: 16px 14px;
 }
 /* Dos bandos iguales con el «vs» en el centro. Cada equipo comparte las dos
    filas del duelo con subgrid: los rótulos arriba y los jugadores debajo, así
-   el «vs» se mide contra la fila de jugadores y no contra el bloque entero. */
+   el «vs» se mide contra la fila de jugadores y no contra el bloque entero.
+   Las dos columnas laterales son del mismo ancho, así que el «vs» cae en el
+   eje de la ficha. */
 .league-matches .matches-duel {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -514,6 +520,25 @@
 }
 .league-matches .matches-duel > .matches-team:last-child {
   grid-column: 3;
+}
+/* Por encima del apilado de móvil, el segundo equipo se espeja: el orden del
+   documento no cambia —solo el visual—, el escudo de civilización queda en el
+   borde derecho como el del primero en el izquierdo, y el nombre se acerca al
+   «vs» en vez de arrancar pegado a él. */
+@media (min-width: 768px) {
+  .league-matches .matches-duel > .matches-team:last-child {
+    text-align: right;
+  }
+  .league-matches .matches-duel > .matches-team:last-child .matches-player {
+    flex-direction: row-reverse;
+  }
+  .league-matches .matches-duel > .matches-team:last-child .matches-player-name,
+  .league-matches
+    .matches-duel
+    > .matches-team:last-child
+    .matches-player-detail {
+    justify-content: flex-end;
+  }
 }
 /* Los hijos del equipo son celdas del subgrid: sin esto su ancho mínimo
    automático sería el del nombre completo y un alias largo se saldría de la
@@ -545,10 +570,14 @@
   text-transform: uppercase;
   text-align: center;
 }
-/* Un jugador por bando: el «vs» se alinea con la línea del nombre, que es la
-   única referencia del duelo, en vez de colgar por encima de ella. */
+/* Un jugador por bando —1v1, no 1v2—: el «vs» se alinea con la línea del
+   nombre, que es la única referencia del duelo, en vez de flotar en el alto de
+   la fila. Con más de un jugador en cualquiera de los dos lados vuelve al
+   centro de la fila, que es el eje del bloque. */
 .league-matches
-  .matches-duel:has(.matches-team:first-child > ul > li:only-child)
+  .matches-duel:has(.matches-team:first-child > ul > li:only-child):has(
+    .matches-team:last-child > ul > li:only-child
+  )
   .matches-versus {
   align-self: start;
 }
@@ -572,12 +601,19 @@
   align-items: center;
   gap: 5px;
   min-width: 0;
+  /* El escudo de división mide lo mismo que esta línea, así que la fija él: sin
+     el mínimo, un jugador con escudo dejaba su fila 5px más alta que la de al
+     lado y las dos columnas del duelo se desalineaban fila a fila. */
+  min-height: 22px;
   font-size: 12px;
   line-height: 1.4;
   color: #c7d3e5;
 }
+/* Solo el alias trunca. El primer hijo es siempre el nombre —enlace o texto—
+   y el filtro por posición deja fuera la bandera y el escudo de división, que
+   van detrás en la misma línea. */
 .league-matches .matches-player-name > a,
-.league-matches .matches-player-name > span {
+.league-matches .matches-player-name > span:first-child {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -593,12 +629,19 @@
   flex-shrink: 0;
   border-radius: 1px;
 }
+/* Una sola línea por jugador: si la civilización no cabe, se recorta con
+   puntos suspensivos en vez de tirar los iconos de canal a una segunda línea.
+   Así todas las filas miden lo mismo y las dos columnas del duelo se alinean. */
 .league-matches .matches-player-detail {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
   margin-top: 4px;
+}
+.league-matches .matches-player-detail .matches-channels {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
 }
 .league-matches .matches-player-detail > span:first-child {
   font-size: 10px;
@@ -619,9 +662,12 @@
   align-items: center;
   flex-shrink: 0;
 }
+/* El escudo vive en la línea del nombre, así que su alto manda en el alto de esa
+   línea: a 24px cada jugador ganaba siete de más y una 4v4 se estiraba sola. A
+   22px la línea sube lo justo y el emblema sigue leyéndose. */
 .league-matches .matches-rank {
-  width: 17px;
-  height: 24px;
+  width: 16px;
+  height: 22px;
 }
 .league-matches .matches-card-footer {
   border-top: 1px solid #2c405d;
@@ -861,6 +907,7 @@
     background: #324968;
   }
   .league-matches .matches-player-name {
+    min-height: 25px;
     font-size: 14px;
   }
   .league-matches .matches-civ {
@@ -874,8 +921,8 @@
     font-size: 11px;
   }
   .league-matches .matches-rank {
-    width: 20px;
-    height: 28px;
+    width: 18px;
+    height: 25px;
   }
   .league-matches .matches-country {
     width: 17px;

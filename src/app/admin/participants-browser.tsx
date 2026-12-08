@@ -20,6 +20,7 @@ import {
   type ActiveSort,
 } from "@/components/sortable-header";
 import { aoe4WorldProfileUrl } from "@/lib/format";
+import { resolveTwitchChannel } from "@/lib/stream-channels";
 import { PlayerEditDialog } from "./player-edit-dialog";
 import { VerificationBadge } from "./participant-verification";
 import { PLAYER_STATUS_LABELS, PLAYER_STATUS_STYLES } from "./participant-status";
@@ -199,12 +200,14 @@ export function ParticipantsBrowser({
       }
 
       if (needle !== "") {
+        // El canal de AoE4World entra en la búsqueda: quien lo tiene sin declarar
+        // no aparecería buscando por el único canal que la web le conoce.
         const haystack = normalize(
           `${player.name} ${player.aoe4WorldName ?? ""} ${player.country ?? ""} ${
             player.discordUsername ?? ""
-          } ${player.twitchChannel ?? ""} ${player.youtubeChannel ?? ""} ${
-            player.kickChannel ?? ""
-          }`,
+          } ${player.twitchChannel ?? ""} ${player.twitchUrl ?? ""} ${
+            player.youtubeChannel ?? ""
+          } ${player.kickChannel ?? ""}`,
         );
 
         if (!haystack.includes(needle)) {
@@ -527,8 +530,16 @@ function ParticipantRow({
   countries: string[];
   canReverse: boolean;
 }) {
+  // El canal de Twitch de la fila es el **resuelto**: el declarado manda y, si no
+  // hay, se usa el que publica AoE4World en el perfil. Sin esto, un participante
+  // con solo el segundo parecía no tener canal aunque la portada le enlace.
+  const twitch = resolveTwitchChannel(player.twitchChannel, player.twitchUrl);
+  const twitchValue =
+    twitch === null
+      ? null
+      : { channel: twitch.channel, isLive: player.twitchIsLive };
   const hasChannels =
-    player.twitchChannel !== null ||
+    twitch !== null ||
     player.youtubeChannel !== null ||
     player.kickChannel !== null;
 
@@ -581,24 +592,37 @@ function ParticipantRow({
 
       <td className={`${CELL} hidden lg:table-cell`}>
         {hasChannels ? (
-          <ChannelLinks
-            name={player.name}
-            twitch={
-              player.twitchChannel === null
-                ? null
-                : { channel: player.twitchChannel, isLive: false }
-            }
-            youtube={
-              player.youtubeChannel === null
-                ? null
-                : { channel: player.youtubeChannel, isLive: false }
-            }
-            kick={
-              player.kickChannel === null
-                ? null
-                : { channel: player.kickChannel, isLive: false }
-            }
-          />
+          /* Twitch va en su propia lista y la marca de origen se cuela entre los
+             dos grupos: es la única forma de que la insignia quede pegada al
+             canal al que se refiere cuando además hay YouTube o Kick. */
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <ChannelLinks name={player.name} twitch={twitchValue} />
+            {twitch?.source === "aoe4world" ? (
+              <span
+                title={`${player.name} no ha declarado un canal de Twitch en el panel: este lo publica AoE4World en su perfil.`}
+                className="inline-flex shrink-0 items-center rounded-sm border border-line px-1.5 py-0.5 text-[11px] leading-none text-muted"
+              >
+                AoE4World
+                <span className="sr-only">
+                  : el canal de Twitch viene de su perfil de AoE4World, no está
+                  declarado en el panel
+                </span>
+              </span>
+            ) : null}
+            <ChannelLinks
+              name={player.name}
+              youtube={
+                player.youtubeChannel === null
+                  ? null
+                  : { channel: player.youtubeChannel, isLive: false }
+              }
+              kick={
+                player.kickChannel === null
+                  ? null
+                  : { channel: player.kickChannel, isLive: false }
+              }
+            />
+          </div>
         ) : (
           <span className="text-muted">—</span>
         )}
