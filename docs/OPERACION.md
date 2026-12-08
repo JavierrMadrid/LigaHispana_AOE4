@@ -99,6 +99,18 @@ del siguiente disparo, y lo que quede a medias lo recoge la pasada siguiente. El
 (`syncNow`) comparte candado y ventana, y el cron de GitHub (`/api/cron/sync`) sigue sin candado como
 red de seguridad.
 
+### Caché de las páginas públicas: 30 s en el Worker
+
+- Las lecturas públicas (`src/lib/public.ts`) y las noticias (`src/lib/public-news.ts`) pasan por una
+  caché TTL de **30 s** en memoria del *isolate* (`src/lib/ttl-cache.ts`), con *single-flight*: las
+  peticiones simultáneas comparten la consulta en vuelo y una ráfaga no repite la portada diez veces.
+- **No es una caché de borde**: vive en el `Map` del módulo, así que no se comparte entre isolates y
+  un arranque en frío empieza vacío.
+- **No sustituye al sync** (1-3 min): solo evita repetir la misma lectura. Una partida nueva o un
+  recálculo aparecen como mucho 30 s después de que el sync escriba.
+- **El panel lee fresco**: no pasa por esta caché (ni `news-store.ts`, que comparte con el panel).
+- Un resultado `degraded` **no se cachea**: una caída de la base se reintenta en la petición siguiente.
+
 Los **300 ms** entre peticiones y el presupuesto de la cadencia son empíricos: AoE4World no publica
 un contrato de rate limit ni devuelve cabeceras `X-RateLimit-*`. Se han visto 429 por debajo de 3
 minutos con el torneo grande, así que la cadencia no sustituye la medición: si aparecen 429, la

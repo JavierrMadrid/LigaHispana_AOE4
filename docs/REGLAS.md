@@ -129,10 +129,10 @@ Cuando el interruptor está apagado, la norma se queda sin alertas y la controla
 el estado por defecto. La página `/reglas` lista la norma **solo** cuando la edición la exige: apagada,
 la norma no existe y no se anuncia.
 
-La página `/reglas` lee la configuración de la edición en cada petición (es dinámica): el premio base
-y la línea de donaciones tienen su propia sección («Premio», justo después de «Formato») y aparecen sin
-desplegar. Con la base caída no se pinta ninguno de los dos: "no hay premio" y "no se ha podido leer"
-son cosas distintas.
+La página `/reglas` lee la configuración de la edición en cada petición (es dinámica, con los 30 s de
+caché del Worker que tiene toda la web pública): el premio base y la línea de donaciones tienen su
+propia sección («Premio», justo después de «Formato») y aparecen sin desplegar. Con la base caída no se
+pinta ninguno de los dos: "no hay premio" y "no se ha podido leer" son cosas distintas.
 
 **Dónde se cambian.** El historial de partidas se abre en el propio juego, en el retrato del jugador (en
 inglés, *Share History*). El servidor de Discord se enlaza desde la propia inscripción, con un botón que

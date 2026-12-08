@@ -166,7 +166,7 @@ El overlay del stream lee de una API pública de solo lectura, sin autenticació
 | `GET /api/v0/objetivos` | El catálogo de objetivos activos con puntos, métrica e icono. |
 
 - Base: `https://laligahispana.es/api/v0`. CORS abierto y `Cache-Control: no-store`.
-- Polling recomendado: **30 s**; el dato cambia al ritmo del recálculo (10 min).
+- Polling recomendado: **30 s**; el dato cambia al ritmo del sync y del recálculo (1-3 min).
 - Contrato: [`docs/API-OVERLAY.md`](docs/API-OVERLAY.md) y
   [`docs/openapi-overlay.yaml`](docs/openapi-overlay.yaml).
 

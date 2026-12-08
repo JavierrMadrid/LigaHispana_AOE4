@@ -67,6 +67,7 @@ import {
   normalizeTwitchChannel,
   normalizeYoutubeChannel,
 } from "@/lib/stream-channels";
+import { createTtlCache } from "@/lib/ttl-cache";
 
 export { getObjectives } from "@/lib/scoring";
 export type {
@@ -124,12 +125,12 @@ export type { ObjectBadge, ObjectBadgeRole } from "@/lib/object-badges";
  *
  * ## Aviso importante para quien pinte estas pantallas
  *
- * Estas funciones leen de la base de datos en cada llamada, sin caché: no hay forma
- * de que un lector vea una clasificación vieja. Pero eso hace que **la página que
- * las llama tenga que ser dinámica**. Una página estática se genera en el `next
- * build` y su resultado se queda congelado en el HTML, así que la clasificación
- * dejaría de moverse sola por mucho que el worker recalcule en cada pasada. Lo más
- * simple y explícito es declararlo en la propia página:
+ * El dato se lee del servidor en cada petición —con una caché de 30 s en el Worker
+ * que se explica más abajo—, así que **la página que las llama tiene que ser
+ * dinámica**. Una página estática se genera en el `next build` y su resultado se
+ * queda congelado en el HTML, así que la clasificación dejaría de moverse sola por
+ * mucho que el worker recalcule en cada pasada. Lo más simple y explícito es
+ * declararlo en la propia página:
  *
  * ```tsx
  * export const dynamic = "force-dynamic";
@@ -161,10 +162,87 @@ export type { ObjectBadge, ObjectBadgeRole } from "@/lib/object-badges";
  * Para las **herramientas de `scripts/`**, que sí deben abortar cuando la base no
  * responde, está `unwrapRead()` de `@/lib/db-errors`.
  *
- * No hace falta cachear nada más: son decenas de filas con índices pensados para
- * estas consultas, y el cuello de botella del sitio no es la base de datos sino la
- * cadencia con la que AoE4World publica los resultados.
+ * ## Caché de 30 s en el Worker
+ *
+ * Las lecturas de esta capa pasan por una caché TTL de 30 s en memoria del
+ * *isolate* (`src/lib/ttl-cache.ts`), con *single-flight*. Dos motivos:
+ *
+ * - **TTFB.** Cada página pública repetía las mismas consultas por petición (la
+ *   portada, del orden de diez) y el TTFB era el 75 % del LCP. Dentro de la
+ *   ventana, N lectores comparten la consulta en vuelo o el valor ya guardado.
+ * - **Coste.** Cada consulta cuenta contra el plan de Supabase; una caché más
+ *   corta que la cadencia del sync (1-3 min) no puede enseñar nada que el sync
+ *   haya movido durante más de una pasada.
+ *
+ * **No es una caché de borde**: vive en el `Map` del módulo, así que solo sirve
+ * dentro del *isolate* que atiende la petición y un arranque en frío empieza
+ * vacío. El panel y el motor de puntuación no pasan por aquí: leen directamente y
+ * ven el resultado de escribir en el acto.
+ *
+ * Un resultado **degradado no se cachea** (ver `isCacheablePublicRead`): una caída
+ * de Postgres tiene que reintentarse en la petición siguiente, no quedarse pegada
+ * media ventana.
  */
+
+/**
+ * La ventana de la caché de las lecturas públicas.
+ *
+ * 30 s: por debajo de la cadencia del sync (1-3 min), así que el lector nunca ve
+ * una clasificación que el sync haya movido hace más de una pasada, y bastante
+ * por encima de lo que tarda una consulta como para que una ráfaga de peticiones
+ * simultáneas comparta el trabajo.
+ */
+export const PUBLIC_CACHE_TTL_MS = 30_000;
+
+/**
+ * La caché de esta capa. Una sola para todas las lecturas: las claves son el
+ * `scope` de cada una (`public/getStandings`, `public/getLiveMatches`...), el
+ * mismo que va al log cuando falla.
+ *
+ * Es de módulo, y por eso vive lo que vive el *isolate*. Ver el docblock de
+ * cabecera para el porqué de los 30 s y de no cachear los fallos.
+ */
+const publicCache = createTtlCache({ ttlMs: PUBLIC_CACHE_TTL_MS });
+
+/**
+ * ¿Se puede guardar esta lectura en la caché?
+ *
+ * Solo si se ha podido leer. Un `degraded` es una caída de la base, no un dato:
+ * guardarlo media ventana alargaría el aviso de error 30 s después de que la base
+ * ya esté bien. Es la regla que aplica `readPublic` y por eso se exporta: es una
+ * decisión pura y se comprueba sin base de datos.
+ */
+export function isCacheablePublicRead<T>(read: PublicRead<T>): boolean {
+  return read.status === "ok";
+}
+
+/**
+ * Ejecuta una lectura pública con la caché de 30 s delante.
+ *
+ * El `scope` hace de clave y de etiqueta del log: es el mismo texto que antes
+ * recibía `readFromDatabase`, así que un fallo sigue saliendo con su prefijo
+ * `[db]` y su nombre de lectura.
+ */
+function readPublic<T>(scope: string, load: () => Promise<T>): Promise<PublicRead<T>> {
+  return publicCache.read(scope, () => readFromDatabase(scope, load), {
+    cacheable: isCacheablePublicRead,
+  });
+}
+
+/**
+ * El ruleset activo, una sola vez por petición.
+ *
+ * La portada encadena tres lecturas que dependen del ruleset (clasificación,
+ * partidas en curso y ventana) y cada una lo releía: la misma fila de `Setting`
+ * tres veces en la misma petición. Va memoizado con `cache()` de React, que vive
+ * lo que vive la petición y nunca entre peticiones: un cambio de reglas hecho en
+ * el panel no se queda a la espera de una ventana de caché, y entre peticiones ya
+ * está la caché de 30 s de las funciones que lo consumen.
+ *
+ * Solo se usa aquí: `scoring.ts` sigue leyendo el suyo para el panel y el
+ * recálculo, que tienen que ver el cambio en el acto.
+ */
+const readPublicRuleset = cache(async (): Promise<ScoringRuleset> => readRuleset());
 
 /**
  * Las divisiones (`DIVISIONS`, `DivisionId`, `divisionFromRankLevel`) viven en
@@ -664,7 +742,7 @@ export function resolveStandingsVersion(
  * de propagar el error: la portada del torneo tiene que seguir contestando.
  */
 export async function getStandings(): Promise<PublicRead<Standings>> {
-  return readFromDatabase("public/getStandings", loadStandings);
+  return readPublic("public/getStandings", loadStandings);
 }
 
 /**
@@ -748,7 +826,7 @@ async function loadStandings(): Promise<Standings> {
   // así que espera a esa lectura; las dos consultas grandes (clasificación y
   // partidas) siguen yendo en paralelo entre sí, que es lo que evita un viaje
   // extra a la base de datos.
-  const rulesetPromise = readRuleset();
+  const rulesetPromise = readPublicRuleset();
 
   const [activeRows, liveRows, ruleset] = await Promise.all([
     readStandingRows(RULESET_VERSION),
@@ -1570,7 +1648,7 @@ function matchFormat(
  * Con la base de datos caída devuelve `{ status: "degraded", data: null }`.
  */
 export async function getLiveMatches(): Promise<PublicRead<LiveMatch[]>> {
-  return readFromDatabase("public/getLiveMatches", loadLiveMatches);
+  return readPublic("public/getLiveMatches", loadLiveMatches);
 }
 
 async function loadLiveMatches(): Promise<LiveMatch[]> {
@@ -1579,7 +1657,7 @@ async function loadLiveMatches(): Promise<LiveMatch[]> {
   // El filtro de modo sale del ruleset vivo, así que la consulta de partidas
   // espera a esa lectura; las dos consultas de esta pantalla siguen yendo en
   // paralelo entre sí.
-  const rulesetPromise = readRuleset();
+  const rulesetPromise = readPublicRuleset();
 
   const [rows, leagueRows] = await Promise.all([
     rulesetPromise.then((ruleset) =>
@@ -1736,8 +1814,8 @@ export async function getTwitchChannels(): Promise<TwitchChannelRow[]> {
 export type TournamentWindow = { from: string; to: string | null };
 
 export async function getTournamentWindow(): Promise<PublicRead<TournamentWindow>> {
-  return readFromDatabase("public/getTournamentWindow", async () => {
-    const ruleset = await readRuleset();
+  return readPublic("public/getTournamentWindow", async () => {
+    const ruleset = await readPublicRuleset();
 
     return { ...ruleset.window };
   });
@@ -1760,7 +1838,7 @@ export async function getTournamentWindow(): Promise<PublicRead<TournamentWindow
  * inventada.
  */
 export async function getLastSyncFinishedAt(): Promise<PublicRead<string | null>> {
-  return readFromDatabase("public/getLastSyncFinishedAt", async () => {
+  return readPublic("public/getLastSyncFinishedAt", async () => {
     const trace = await readSyncRunTrace();
 
     return trace?.finishedAt ?? null;
@@ -1784,7 +1862,7 @@ export async function getLastSyncFinishedAt(): Promise<PublicRead<string | null>
  */
 export const getMatcherinoDonations = cache(
   async (): Promise<PublicRead<MatcherinoDonations>> => {
-    return readFromDatabase("public/getMatcherinoDonations", () => readMatcherinoDonations());
+    return readPublic("public/getMatcherinoDonations", () => readMatcherinoDonations());
   },
 );
 
@@ -1802,7 +1880,7 @@ export const getMatcherinoDonations = cache(
  * portada (el premio), y así una misma petición no repite la consulta.
  */
 export const getEditionConfig = cache(async (): Promise<PublicRead<EditionConfig>> => {
-  return readFromDatabase("public/getEditionConfig", () => readEditionConfig());
+  return readPublic("public/getEditionConfig", () => readEditionConfig());
 });
 
 /**
@@ -1818,7 +1896,7 @@ export const getEditionConfig = cache(async (): Promise<PublicRead<EditionConfig
  * puede leer el layout y la página en la misma petición.
  */
 export const getEditionEvents = cache(async (): Promise<PublicRead<EditionEvent[]>> => {
-  return readFromDatabase("public/getEditionEvents", async () => {
+  return readPublic("public/getEditionEvents", async () => {
     const config = await readEditionEvents();
 
     return config.events;
@@ -2488,7 +2566,7 @@ async function loadPointHistory(query: PointHistoryQuery): Promise<PointHistory>
     fallback: DEFAULT_PAGE_SIZE,
   });
 
-  const ruleset = await readRuleset();
+  const ruleset = await readPublicRuleset();
   const { profileId, rango } = readPointHistoryFilters(query);
   const editionFrom = windowBounds(ruleset.window).from;
 

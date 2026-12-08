@@ -465,7 +465,13 @@
 .league-objectives dialog header p {
   line-height: 1.6;
 }
+/* El catálogo real mide varias pantallas en cualquier ventana, así que su
+   esqueleto reserva una entera: el pie, que llega con el armazón, nace por debajo
+   del pliegue en vez de asomarse y bajar cuando llegan las tarjetas. Solo necesita
+   la reserva en ventanas altas —en una de 768 el esqueleto ya lo dejaba fuera—,
+   pero la reserva no cuesta nada cuando ya sobra. */
 .league-objectives .catalog-skeleton {
+  min-height: 100dvh;
   animation: catalog-pulse 1.8s ease-in-out infinite;
 }
 .league-objectives .catalog-skeleton-intro {
