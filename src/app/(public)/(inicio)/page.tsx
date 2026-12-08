@@ -9,7 +9,11 @@ import {
   fallbackLeagueTwitchStreams,
   getLeagueTwitchStreams,
 } from "@/lib/streams/twitch";
-import { mergeLiveStreams, type LiveParticipant } from "@/lib/streams/live";
+import {
+  applyTwitchLiveStatus,
+  mergeLiveStreams,
+  type LiveParticipant,
+} from "@/lib/streams/live";
 import { HomeStandings, HomeReload } from "@/components/home-standings";
 import { LiveRefresh } from "@/components/live-refresh";
 import { TournamentCountdown } from "@/components/tournament-countdown";
@@ -100,22 +104,10 @@ export default async function StandingsPage({
     : mocked
       ? fallbackLeagueTwitchStreams(rows)
       : await getLeagueTwitchStreams(rows);
-  // Helix es más fresco que el worker de directos (cada 10 min), así que una
-  // tarjeta suya marca el directo en la tabla y en el filtro sin esperar a la
-  // siguiente pasada. Solo se añade verdadero: que Helix no devuelva a alguien no
-  // borra lo que dijo la base, porque podría ser un fallo de la consulta.
-  const twitchLiveIds =
-    twitchRead.status === "ok"
-      ? new Set(twitchRead.streams.map((stream) => stream.profileId))
-      : null;
-  const displayRows =
-    twitchLiveIds === null
-      ? rows
-      : rows.map((row) =>
-          row.twitchIsLive || !twitchLiveIds.has(row.profileId)
-            ? row
-            : { ...row, twitchIsLive: true },
-        );
+  // Helix es más fresco que el worker de directos (cada 10 min) y, con la consulta
+  // `ok`, autoritativo: una tarjeta marca el directo y su ausencia en una fila con
+  // canal lo desmarca, para que la tabla y el filtro se corrijan en esta carga.
+  const displayRows = applyTwitchLiveStatus(rows, twitchRead);
   const liveParticipants: LiveParticipant[] = displayRows.map((row) => ({
     profileId: row.profileId,
     name: row.name,

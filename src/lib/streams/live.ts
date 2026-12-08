@@ -6,8 +6,12 @@ import type { TwitchStreamCard, TwitchStreamsRead } from "@/lib/streams/twitch";
  * Cada plataforma se reduce a su canal y su señal de directo porque es todo lo que
  * hace falta para decidir si el participante entra y con qué enlaces: el estado de
  * las tres plataformas lo escribe el worker en la base (el de Twitch, solo si hay
- * credenciales; si no, lo dejó la ladder). La tarjeta de Helix manda sobre el flag de
- * Twitch cuando la consulta salió bien.
+ * credenciales; si no, lo dejó la ladder).
+ *
+ * **Con la consulta `ok`, Helix es autoritativo para Twitch**: hay directo si hay
+ * tarjeta, y el flag de la fila no puede mantener a alguien en la lista cuando la
+ * API demuestra que su canal no emite. El flag solo manda cuando la consulta está
+ * `unavailable`, que es cuando no hay nada que comprobar y la ladder es el respaldo.
  */
 export type LiveParticipant = {
   profileId: number;
@@ -81,9 +85,16 @@ export function mergeLiveStreams(
     // `false` (la ladder solo conoce el vínculo del perfil de AoE4World). Si la fila
     // no tiene canal de Twitch, la tarjeta se ignora: no hay enlace que enseñar.
     const card = participant.twitch === null ? null : (cards.get(participant.profileId) ?? null);
-    const twitchLive = participant.twitch?.live === true || card !== null;
-    const platforms = PLATFORM_ORDER.filter(
-      (platform) => participant[platform]?.live === true || (platform === "twitch" && twitchLive),
+    // Con `ok` no basta con que la fila diga `true`: Helix ya ha respondido y, si no
+    // trajo tarjeta, el canal no emite. Con `unavailable` se conserva la ladder.
+    const twitchLive =
+      participant.twitch === null
+        ? false
+        : twitch.status === "ok"
+          ? card !== null
+          : participant.twitch.live;
+    const platforms = PLATFORM_ORDER.filter((platform) =>
+      platform === "twitch" ? twitchLive : participant[platform]?.live === true,
     );
     if (platforms.length === 0) continue;
     // El canal se copia solo de las plataformas vivas: así la vista enlaza sin volver
@@ -106,4 +117,46 @@ export function mergeLiveStreams(
 
   entries.sort(compareEntries);
   return entries.slice(0, Math.max(0, limit));
+}
+
+/** Lo mínimo que necesita la tabla para corregir la columna de Twitch. */
+export type TwitchLiveRow = {
+  profileId: number;
+  twitchChannel: string | null;
+  twitchIsLive: boolean;
+};
+
+/**
+ * Corrige el flag de Twitch de las filas de la clasificación con lo que acaba de
+ * responder Helix.
+ *
+ * La tabla y el filtro «En directo» leen el flag guardado, que hasta ahora solo se
+ * añadía a `true` con las tarjetas: un canal que dejaba de emitir seguía marcado
+ * hasta la siguiente pasada del worker (hasta 10 min). Con `status === "ok"` Helix
+ * es la prueba, así que una tarjeta pone `true` y la ausencia de tarjeta en una fila
+ * **con canal** pone `false`. Las filas sin canal de Twitch no se tocan, y con
+ * `unavailable` se devuelve todo como estaba: no se puede afirmar nada.
+ *
+ * Es pura y devuelve las mismas filas (misma referencia) cuando no hay nada que
+ * cambiar, para que no se pague una copia por un resultado que no cambia.
+ */
+export function applyTwitchLiveStatus<T extends TwitchLiveRow>(
+  rows: readonly T[],
+  twitch: TwitchStreamsRead,
+): T[] {
+  if (twitch.status !== "ok") {
+    return [...rows];
+  }
+
+  const live = new Set(twitch.streams.map((stream) => stream.profileId));
+
+  return rows.map((row) => {
+    if (row.twitchChannel === null) {
+      return row;
+    }
+
+    const isLive = live.has(row.profileId);
+
+    return row.twitchIsLive === isLive ? row : { ...row, twitchIsLive: isLive };
+  });
 }

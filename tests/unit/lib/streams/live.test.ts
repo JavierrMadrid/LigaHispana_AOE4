@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeLiveStreams, type LiveParticipant } from "@/lib/streams/live";
+import {
+  applyTwitchLiveStatus,
+  mergeLiveStreams,
+  type LiveParticipant,
+} from "@/lib/streams/live";
 import type { TwitchStreamCard, TwitchStreamsRead } from "@/lib/streams/twitch";
 
 const card = (profileId: number, login: string, viewerCount: number | null = 12): TwitchStreamCard => ({
@@ -92,7 +96,7 @@ describe("mergeLiveStreams", () => {
     expect(result.map((entry) => entry.viewerCount)).toEqual([80, 5, 5, null, null]);
   });
 
-  it("conserva a los participantes vivos en Twitch cuando la API no trajo sus datos", () => {
+  it("sin consulta disponible conserva la señal de la fila para Twitch", () => {
     const rows = [participant(8, "Eva", { twitch: live("eva") }), participant(9, "Fran", { twitch: live("fran") })];
     const unavailable = mergeLiveStreams(rows, read([], "unavailable"));
 
@@ -103,10 +107,24 @@ describe("mergeLiveStreams", () => {
       { twitch: "eva", youtube: null, kick: null },
       { twitch: "fran", youtube: null, kick: null },
     ]);
+  });
 
-    const partial = mergeLiveStreams(rows, read([card(9, "fran", 33)]));
-    expect(partial.map((entry) => entry.name)).toEqual(["Fran", "Eva"]);
-    expect(partial[1].twitch).toBeNull();
+  it("con la consulta ok, el flag sin tarjeta no mantiene a nadie en directo por Twitch", () => {
+    const rows = [participant(10, "Iris", { twitch: live("iris") })];
+
+    expect(mergeLiveStreams(rows, read([], "ok"))).toEqual([]);
+    expect(
+      mergeLiveStreams(rows, read([], "unavailable")).map((entry) => entry.name),
+    ).toEqual(["Iris"]);
+  });
+
+  it("con la consulta ok, quien no está en Twitch entra solo si sigue vivo en YouTube", () => {
+    const rows = [participant(11, "Juan", { twitch: live("juan"), youtube: live("juan-yt") })];
+    const [entry] = mergeLiveStreams(rows, read([], "ok"));
+
+    expect(entry.platforms).toEqual(["youtube"]);
+    expect(entry.channels).toEqual({ twitch: null, youtube: "juan-yt", kick: null });
+    expect(entry.twitch).toBeNull();
   });
 
   it("recorta por limit después de ordenar", () => {
@@ -182,5 +200,49 @@ describe("mergeLiveStreams", () => {
     expect(rows.map((row) => row.name)).toEqual(["Ana", "Bea"]);
     expect(twitch.streams).toEqual([card(1, "ana", 20)]);
     expect(streams[0]).toEqual(card(1, "ana", 20));
+  });
+});
+
+describe("applyTwitchLiveStatus", () => {
+  const row = (profileId: number, twitchChannel: string | null, twitchIsLive: boolean) => ({
+    profileId,
+    name: `Jugador ${profileId}`,
+    twitchChannel,
+    twitchIsLive,
+  });
+
+  it("con la consulta ok, una tarjeta marca en directo", () => {
+    const rows = [row(1, "ana", false)];
+    const result = applyTwitchLiveStatus(rows, read([card(1, "ana")]));
+
+    expect(result[0].twitchIsLive).toBe(true);
+    expect(rows[0].twitchIsLive).toBe(false);
+  });
+
+  it("con la consulta ok, un canal sin tarjeta deja de estar en directo", () => {
+    const rows = [row(1, "ana", true)];
+    expect(applyTwitchLiveStatus(rows, read([]))[0].twitchIsLive).toBe(false);
+  });
+
+  it("con la consulta ok, las filas sin canal de Twitch no se tocan", () => {
+    const rows = [row(1, null, true), row(2, null, false)];
+    const result = applyTwitchLiveStatus(rows, read([card(2, "otro")]));
+
+    expect(result.map((item) => item.twitchIsLive)).toEqual([true, false]);
+  });
+
+  it("con la consulta no disponible no toca ninguna fila", () => {
+    const rows = [row(1, "ana", true), row(2, "bea", false)];
+    const result = applyTwitchLiveStatus(rows, read([card(1, "ana")], "unavailable"));
+
+    expect(result.map((item) => item.twitchIsLive)).toEqual([true, false]);
+  });
+
+  it("conserva el resto de campos y no cambia la fila cuando ya coincide", () => {
+    const rows = [row(1, "ana", true)];
+    const result = applyTwitchLiveStatus(rows, read([card(1, "ana")]));
+
+    expect(result[0]).toBe(rows[0]);
+    expect(result[0].name).toBe("Jugador 1");
   });
 });
