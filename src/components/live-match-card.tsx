@@ -217,15 +217,19 @@ function ParticipantRow({
               className="matches-country"
             />
           ) : null}
+          {participant.division ? (
+            <DivisionBadge division={participant.division} />
+          ) : null}
         </div>
         <div className="matches-player-detail">
           <span title={civ}>{civ}</span>
-          <ChannelLinks name={name} {...liveChannelValues(participant)} />
+          <ChannelLinks
+            name={name}
+            className="matches-channels"
+            {...liveChannelValues(participant)}
+          />
         </div>
       </div>
-      {participant.division ? (
-        <DivisionBadge division={participant.division} />
-      ) : null}
     </li>
   );
 }
