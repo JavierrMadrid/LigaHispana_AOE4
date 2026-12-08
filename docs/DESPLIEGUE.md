@@ -295,7 +295,7 @@ El orden importa: primero la build variable (solo afecta a los metadatos) y desp
 | Pieza | Cómo |
 |---|---|
 | Qué mide | Visitas y páginas vistas de la audiencia. Gratis, **sin cookies** y sin banner de consentimiento. |
-| Dónde va | `next/script` en `src/components/web-analytics.tsx`, montado desde `src/app/(public)/layout.tsx`: solo páginas públicas. `/admin`, `/login`, `/auth` y el overlay —configurador y tarjeta— quedan fuera. |
+| Dónde va | `next/script` en `src/components/web-analytics.tsx`, montado desde `src/app/layout.tsx` y descartado por ruta: `/admin`, `/login`, `/auth`, `/sin-acceso` y el overlay —configurador y tarjeta— quedan fuera. |
 | Estrategia | `afterInteractive`, fuera del primer render. |
 | Modo SPA | `data-cf-beacon` lleva `spa: true`: el App Router navega en cliente y, sin él, solo se contaría la primera carga. |
 | Snippet | Manual, **no** la inyección automática del panel: el automático no permite el modo SPA ni decidir por entorno. |
@@ -322,9 +322,10 @@ El orden importa: primero la build variable (solo afecta a los metadatos) y desp
 | `/overlay` y `/overlay/<id>` | El configurador y la tarjeta de OBS: `disallow` en `src/app/robots.ts`; la tarjeta además declara `robots: { index: false }`. |
 | `/admin`, `/api/`, `/auth/`, `/login`, `/sin-acceso` | `disallow` en `src/app/robots.ts`. |
 
-- El overlay —configurador y tarjeta— tampoco cuenta en la analítica: el beacon comprueba la ruta y
-  las salidas hacia él desde una página pública se abren en pestaña nueva, porque el modo SPA vive en
-  el documento y registraría la vista aunque el componente se desmonte.
+- El overlay —configurador y tarjeta—, el panel y la autenticación tampoco cuentan en la analítica:
+  el beacon comprueba la ruta y no se pinta en ella. Una navegación de cliente hacia `/overlay` desde
+  una página pública ya con el beacon cargado puede registrar esa vista, así que los enlaces públicos
+  al configurador deben abrirse en pestaña nueva.
 - El sitemap lista solo las páginas públicas estables, con URLs absolutas desde `readSiteUrl()` (la
   única fuente del dominio). No lleva `lastModified` inventado ni las páginas dinámicas —la ficha de un
   jugador y una noticia suelta—: el rastreador las descubre por los enlaces.
