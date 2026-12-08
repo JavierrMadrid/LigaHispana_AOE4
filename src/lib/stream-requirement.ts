@@ -33,6 +33,10 @@ export const STREAM_CHANNEL_REQUIRED_REGISTRATION_MESSAGE =
 export const STREAM_CHANNEL_REQUIRED_FIELD_ERROR =
   "Indica al menos un canal de Twitch, YouTube o Kick: en esta edición la retransmisión es obligatoria.";
 
+/** Ayuda del grupo de canales cuando la edición exige uno. */
+export const STREAM_CHANNEL_REQUIRED_FIELD_HELP =
+  "Al menos un canal es obligatorio en esta edición. La organización comprueba la emisión durante las partidas de la liga.";
+
 /** Texto del rechazo en el alta manual del panel. */
 export const STREAM_CHANNEL_REQUIRED_CREATE_MESSAGE =
   "En esta edición la retransmisión es obligatoria: hay que indicar al menos un canal de Twitch, YouTube o Kick.";

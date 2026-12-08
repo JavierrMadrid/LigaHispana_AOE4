@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import {
@@ -64,7 +63,6 @@ export default async function ObjectivesPage({
             <div className="catalog-guide">
               <Link href="/puntuacion" target="_blank" rel="noopener noreferrer">
                 Cómo se puntúa
-                <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
             </div>
           </aside>

@@ -4,7 +4,6 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
 import { Target } from "@phosphor-icons/react/dist/csr/Target";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import type { ObjectiveGroup, ObjectiveOption } from "@/lib/public";
@@ -145,14 +144,8 @@ export function ObjectivesBrowser({
             ))}
           </nav>
           <div className="catalog-guide">
-            <h2>Cómo consultarlos</h2>
-            <p>
-              Abre un objetivo para ver quién lo disputa y cuánto ha avanzado.
-              Gira la tarjeta para consultar su regla.
-            </p>
             <Link href="/puntuacion" target="_blank" rel="noopener noreferrer">
               Cómo se puntúa
-              <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </div>
         </aside>
@@ -232,7 +225,6 @@ export function ObjectivesBrowser({
                     className="inline-flex items-center gap-1.5 text-accent hover:text-accent-strong"
                   >
                     Consultar la puntuación
-                    <ArrowUpRight size={14} aria-hidden="true" />
                   </Link>
                 )
               }

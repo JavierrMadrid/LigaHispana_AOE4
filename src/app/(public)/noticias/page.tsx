@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { NewsArchiveIndex } from "@/components/news-archive-index";
 import { NewsDate } from "@/components/news-date";
@@ -80,7 +79,6 @@ export default async function NewsPage() {
               <p>{newsExcerpt(lead.summary, lead.body)}</p>
               <span className="news-more">
                 Leer la noticia
-                <ArrowUpRight size={14} aria-hidden="true" />
               </span>
             </div>
           </article>

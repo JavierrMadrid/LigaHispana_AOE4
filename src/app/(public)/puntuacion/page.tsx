@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { CalendarBlank } from "@phosphor-icons/react/dist/ssr/CalendarBlank";
 import { Check } from "@phosphor-icons/react/dist/ssr/Check";
 import { ListChecks } from "@phosphor-icons/react/dist/ssr/ListChecks";
@@ -190,14 +189,22 @@ export default async function ScoringPage() {
               <p>
                 Una victoria vale lo mismo en 1vs1 que en partidas por equipos.
               </p>
-              <p>
-                El total de un jugador suma los{" "}
-                <strong>permanentes</strong>{" "}
-                (los logros que ya ha conseguido, con Victorias dentro), los{" "}
-                <strong>temporales</strong>{" "}
-                (las competiciones, que se deciden al cierre) y el bono de los
-                eventos puntuales, que va con los permanentes.
-              </p>
+              <div className="scoring-split">
+                <h3>El total de un jugador</h3>
+                <dl>
+                  <div>
+                    <dt>Permanentes</dt>
+                    <dd>Victorias y logros, que no se pierden.</dd>
+                  </div>
+                  <div>
+                    <dt>Temporales</dt>
+                    <dd>Competiciones, que se deciden al cierre.</dd>
+                  </div>
+                </dl>
+                <p className="scoring-split-note">
+                  El bono de los eventos puntuales va con los permanentes.
+                </p>
+              </div>
               <p>
                 El <Link href="/historial">historial de puntos</Link>{" "}
                 enseña qué ha sumado cada victoria clasificatoria y cada objetivo
@@ -304,7 +311,6 @@ export default async function ScoringPage() {
                   {objectiveCount !== null
                     ? `Ver los ${objectiveCount} objetivos y quién los cobra`
                     : "Ver los objetivos y quién los cobra"}
-                  <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               </p>
             </div>

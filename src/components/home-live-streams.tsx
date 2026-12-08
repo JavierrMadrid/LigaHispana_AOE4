@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Eye } from "@phosphor-icons/react/dist/csr/Eye";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import {
   ChannelLinks,
   PLATFORM_COLORS,
@@ -147,9 +146,6 @@ function StreamMedia({
         <span className="home-live-badge" aria-hidden="true">
           <span />
           En directo
-        </span>
-        <span className="home-live-open" aria-hidden="true">
-          <ArrowUpRight size={15} />
         </span>
       </span>
     </a>

@@ -65,9 +65,6 @@ export default async function ParticipatePage({ searchParams }: PageProps<"/part
           Inscríbete con tu cuenta de AoE4World. Cada solicitud la revisa la
           organización antes de aprobarse, así que no aparecerás en la clasificación
           hasta entonces.
-          {streamingRequired
-            ? " En esta edición la retransmisión es obligatoria y hay que declarar al menos un canal de directo."
-            : null}
         </p>
       </header>
       <div className="participate-main">

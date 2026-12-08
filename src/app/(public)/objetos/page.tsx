@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import { ObjectHistoryList } from "@/components/object-history-row";
@@ -126,7 +125,6 @@ export default async function ObjectsPage({
           <div className="objects-guide">
             <Link href="/puntuacion">
               Cómo se puntúa
-              <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </div>
         </aside>
@@ -166,7 +164,7 @@ export default async function ObjectsPage({
                   body={
                     hasFilters
                       ? "Prueba con otro participante o amplía el rango de fechas. El filtro incluye el día final completo y también encuentra los lanzamientos recibidos."
-                      : "Aquí aparecerán los premios, los lanzamientos, las devoluciones y las desventajas cumplidas de la edición activa, de lo más reciente a lo más antiguo. Si la edición no ha tenido el modo de objetos activo, no habrá ninguno."
+                      : "Aquí aparecerán los premios, lanzamientos, devoluciones y desventajas cumplidas de la edición, de lo más reciente a lo más antiguo."
                   }
                 />
               ) : (

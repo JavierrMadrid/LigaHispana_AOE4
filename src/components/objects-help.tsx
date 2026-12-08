@@ -2,7 +2,6 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { Info } from "@phosphor-icons/react/dist/csr/Info";
 import { Modal } from "@/components/modal";
 import { ObjectIcon } from "@/components/object-icon";
@@ -153,11 +152,9 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
         <footer className="objects-help-footer">
           <Link href="/reglas#objetos">
             Reglas de los objetos
-            <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
           <Link href="/puntuacion">
             Cómo se puntúa
-            <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
         </footer>
       </Modal>

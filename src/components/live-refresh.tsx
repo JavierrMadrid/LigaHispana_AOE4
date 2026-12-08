@@ -43,11 +43,18 @@ const REFRESH_MS = 150_000;
 export function LiveRefresh({
   showStatus = false,
   dataUpdatedAt = null,
+  className = "",
 }: {
   /** Pinta «Actualizado a las …» con la hora de la última pasada. */
   showStatus?: boolean;
   /** `finishedAt` ISO de la última pasada registrada, o `null` si no hay ninguna. */
   dataUpdatedAt?: string | null;
+  /**
+   * Clase propia de quien lo monta, para que la frase adopte el cuerpo y el
+   * color de su bloque (el marcador de la portada lo pinta a 10 px). El
+   * temporizador no cambia: sigue habiendo uno solo por página.
+   */
+  className?: string;
 }) {
   const router = useRouter();
   const [, startTransition] = useTransition();
@@ -77,7 +84,7 @@ export function LiveRefresh({
   }
 
   return (
-    <span className="text-xs text-muted">
+    <span className={`text-xs text-muted ${className}`.trim()}>
       {!mounted
         ? null
         : dataUpdatedAt === null
