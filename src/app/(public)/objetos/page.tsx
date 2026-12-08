@@ -3,7 +3,6 @@ import Link from "next/link";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
-import { HistoryTabs } from "@/components/history-tabs";
 import { ObjectHistoryList } from "@/components/object-history-row";
 import { ObjectsHelp } from "@/components/objects-help";
 import { PageSizeSelect } from "@/components/page-size-select";
@@ -37,9 +36,8 @@ export const dynamic = "force-dynamic";
  *
  * La rejilla es la de las otras secciones de la casa (`/partidas`, `/objetivos`):
  * una columna de 192 px a la izquierda con el título, un resumen de una línea, el
- * enlace que abre la explicación en un modal, el selector local «Puntos / Objetos»
- * —que aquí se pinta como dos opciones sobre un filete y no con el control de las
- * páginas heredadas—, la leyenda de tipos de evento y el enlace a la puntuación.
+ * enlace que abre la explicación en un modal, la leyenda de tipos de evento y el
+ * enlace a la puntuación.
  * La leyenda ahorra deducir qué es cada fila; el rótulo de la propia fila ya lo dice.
  *
  * La explicación de la mecánica —qué es un objeto, cómo se gana y se lanza,
@@ -93,16 +91,10 @@ export default async function ObjectsPage({
     <>
       <header className="league-page-intro">
         <h1>Objetos</h1>
-        <p>
-          Premios, lanzamientos, devoluciones y desventajas cumplidas de la
-          edición activa.
-        </p>
       </header>
       <div className="objects-layout">
         <aside className="objects-context" aria-label="Guía de los objetos">
           <ObjectsHelp objects={objects} />
-
-          <HistoryTabs variant="home" />
 
           <section className="objects-legend" aria-labelledby="objects-legend-heading">
             <h2 id="objects-legend-heading">Cómo se lee</h2>

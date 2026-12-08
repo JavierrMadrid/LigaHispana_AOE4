@@ -14,8 +14,6 @@ export default function Loading() {
 
       <div aria-hidden="true" className="history-skeleton-intro">
         <span className="history-skeleton-title" />
-        <span className="history-skeleton-lead" />
-        <span className="history-skeleton-lead" />
       </div>
 
       <div aria-hidden="true" className="history-skeleton-layout">

@@ -189,9 +189,19 @@ limitado por `SYNC_MAX_PAGES`). Si el cursor supera los 30 días, la página vie
   manual (`verify:aoe4world -- --all`) sigue siendo la prueba completa.
 
 **Atascos**: `sync.gamesCursor` guarda `bulkIncompleteStreak` (pasadas seguidas con truncación) y
-`pendingBestCount`/`pendingBestAt` (el mínimo de `backfillPending` visto y cuándo). El panel deriva
-`backfillStalled` al leer: racha ≥ 7 o mínimo con 24 h sin bajar, y `null` si el rastro está viejo o
-no hay cursor. Con `backfillPending = 0` nunca hay atasco.
+`pendingBestCount`/`pendingBestAt` (el **baseline** de `backfillPending` y cuándo se midió; la clave
+conserva el nombre). El baseline es la última medición **distinta** de la cola: baja cuando el
+relleno avanza y sube cuando crece. El panel deriva `backfillStalled` al leer: racha ≥ 7 o baseline
+con 24 h sin moverse, y `null` si el rastro está viejo o no hay cursor. Con `backfillPending = 0`
+nunca hay atasco.
+
+Un relleno que ha **crecido** no es un atasco: si `backfillPending` supera el baseline es que se han
+aprobado participantes desde la última pasada, y eso es trabajo nuevo. Hasta que la pasada siguiente
+lo absorbe como baseline nuevo no hay veredicto (`false`); si después la cola se queda en ese valor
+24 h, sí avisa, porque ya no hay crecimiento que lo explique. Un atasco **de verdad** es esa cola
+quieta 24 h o siete pasadas seguidas truncando sin aprobaciones nuevas; antes de tocar nada se
+contrasta con el historial público de ese participante en AoE4World (`historyPublic`, alerta
+`HISTORY_NOT_PUBLIC`), que es donde se ve si la API tiene partidas que traer.
 
 **Aviso de la API**: si `updated_since` tiene 30 días o más, AoE4World devuelve
 `filters._important_notice_` y una página vacía. La pasada vuelve a sembrar con `catch-up`, reencola
@@ -413,8 +423,33 @@ pestaña es para comportamientos de jugadores, no para salud de procesos). Tres 
 El rastro lleva `lastSuccessAt`, que **no avanza si la pasada sale a medias**: responde "¿desde cuándo
 está roto?". No hay histórico de pasadas: solo la última y el marcador de la última buena.
 
-Bajo el titular, la tarjeta de `/admin` añade el detalle del relleno (`backfillPending` con
-`backfillStalled`: completo, en curso, atascado o sin medir), los **errores de lote** por encima de
+### Titular: la última pasada; relleno: el estado vivo
+
+El titular cuenta la **última pasada** (foto del rastro) y el relleno es un **contador vivo** de la
+base (`Player` en `APPROVED` con `windowComplete = false`). No son el mismo reloj y no hay que
+mezclarlos: una pasada hecha sin aprobados sigue diciendo 0 aunque después se aprueben dos. Por eso
+el titular recibe el número vivo de aprobados (`SyncHealth.approvedPlayers`) y cubre los dos casos
+que antes se leían como un imposible:
+
+| Situación | Qué dice el titular |
+|---|---|
+| Sin rastro | Todavía no se ha ejecutado ninguna sincronización |
+| Rastro viejo (`stale`) | Que puede estar parada, y cuántos aprobados esperan |
+| Sin aprobados | Que no hay nada que sincronizar |
+| Última pasada con 0 jugadores y ya hay aprobados | Que se hizo antes de las aprobaciones y que la próxima los incluirá |
+| Pasada buena | A quién revisó y cuántas partidas encontró |
+| Pasada a medias | Los jugadores que fallaron y qué paso no salió |
+
+Nunca se enseña "0 de 0": el cero se explica. Los dos sufijos van separados porque son dos cosas
+distintas: `backfillPending > 0` añade "Quedan N participantes por terminar de cargar su historial;
+no hace falta hacer nada" (relleno de participantes) y `gamesBatchesIncomplete > 0` añade "La última
+pasada no terminó de revisar todas las partidas; se completará en la siguiente" (lotes de partidas).
+El titular no juzga si el historial está parado: eso es del detalle.
+
+Bajo el titular, la tarjeta de `/admin` añade el detalle del historial de los participantes
+(`backfillPending` con `backfillStalled`: completo, pendiente con la próxima pasada por delante, o
+pendiente y con la carga parada un tiempo, que se pinta en rojo y remite al perfil público de AoE4World
+y a los errores de sincronización; sin rastro se declara no medible), los **errores de lote** por encima de
 los fallos por jugador —un lote caído explica hasta 50 de ellos— y, al pie, el `apiNotice` de
 AoE4World como nota. El `gamesCursor` se guarda en el rastro pero no se pinta.
 
@@ -1004,11 +1039,12 @@ from "Player" where discordUsername is not null group by 1 having count(*) > 1;
 
 ## Alertas de comportamiento
 
-El motor vigila **14 reglas**: **6 de patrón** sobre las clasificatorias (partidas cortas, rival
+El motor vigila **15 reglas**: **6 de patrón** sobre las clasificatorias (partidas cortas, rival
 repetido y compañero repetido, cada uno en racha y en total), **4 de estado** (historial no público,
 partidas de ladder que no llegan, Discord fuera del servidor y partidas sin resumen que revisar), **3 de
-partida desde el resumen** (sin aldeanos en el arranque, sin crecimiento militar y sin obtener recursos)
-y **1 condicional** (participante sin canal de directo, solo si la edición exige retransmisión).
+partida desde el resumen** (sin aldeanos en el arranque, sin crecimiento militar y sin obtener
+recursos) y **2 condicionales** (participante sin canal de directo y partida comprobada sin evidencia,
+las dos solo si la edición exige retransmisión).
 
 ```bash
 npm test                       # el motor, con secuencias sintéticas y SIN base de datos
@@ -1057,6 +1093,13 @@ npm run alerts:cutoffs -- --show
   cada pasada no inserta nada. Apagar el interruptor no borra las alertas ya escritas. Al **encenderlo**,
   los avisos aparecen en la siguiente evaluación que cubra a cada jugador: una pasada sin partidas
   nuevas evalúa a todos los aprobados, y el informe de alertas fuerza una completa.
+- **`MATCH_WITHOUT_STREAM_EVIDENCE`** es la otra condicional y es **por partida**: con la
+  retransmisión obligatoria, un aprobado **con canal** cuya partida se comprobó y quedó
+  `Match.streamVerified = false`. Lleva `anchorGameId`, `count: 0`, `threshold: 1` y en `details` el
+  `matchId`, el rival y las plataformas muestreadas. No se crea si el jugador no tiene canal (esa es
+  `NO_STREAM_CHANNEL`) ni si la partida quedó `null` (sin comprobar). Su dedupe incluye el `gameId`, así
+  que hay una fila por partida. Al deshacer una verificación manual que vuelve a `false`, la alerta se
+  reevalúa para el jugador.
 - **Solo se publica la edición activa**: la pestaña y el informe filtran
   `Alert.createdAt >= window.from` de la ventana del ruleset de puntos, sin cota superior. Las filas
   anteriores se conservan en `Alert` (*append-only*) pero dejan de mostrarse al avanzar la ventana, así
@@ -1181,6 +1224,47 @@ hay nada que preguntar y la ladder sigue siendo el respaldo. La ladder escribe s
 - La caché es local al proceso/isolate; un arranque en frío vuelve a consultar. Las miniaturas
   pueden tener la antigüedad propia del CDN de Twitch. Configuración en
   [`DESPLIEGUE.md`](./DESPLIEGUE.md#previews-base-desarrollo).
+
+## Evidencia de directo por partida (modo streamers)
+
+La issue 261 añade, **con el interruptor `Setting["edition.config"].streamingRequired` activo**, una
+puerta de entrada y una evidencia por partida. Apagado no cambia nada: ni valida canales, ni muestrea,
+ni avisa.
+
+- **Puerta de entrada.** La inscripción pública (`registerPlayer`) exige al menos uno de los tres
+  canales; el alta de admin (`createPlayer`) y las dos vías de aprobación (`setPlayerStatus` y
+  `approvePlayerWithoutVerification`) exigen al menos un canal, con `twitchUrl` como respaldo en la
+  aprobación. Los textos viven en `src/lib/stream-requirement.ts`. Editar a un aprobado **no** se
+  bloquea: la regla es para entrar, no para corregir una ficha.
+- **Muestreo.** En cada pasada del worker, por cada partida en curso (`finishedAt = null`) de un
+  aprobado con canal:
+  - **Twitch**: una petición Helix `/streams` por lote de hasta 100 logins, reutilizando el OAuth de
+    la portada. **En cada pasada** (1-3 minutos) y **sin gastar Helix** si no hay partidas en curso o
+    no hay credenciales.
+  - **YouTube/Kick**: se reutiliza `refreshStreamLiveStatus()`, con su reloj de **10 minutos** y su
+    tope de **24 comprobaciones**; no se hacen peticiones nuevas ni se sube la cadencia.
+  - Cada muestra guarda instante, plataforma, si estaba en directo, categoría/título, desde cuándo
+    emitía (si la plataforma lo da) y una clasificación: `live_aoe4` (Twitch/Kick con categoría de Age of Empires; YouTube con el título),
+    `live_other` (en directo sin señal del juego) u `offline`. El array se acota a **24** y conserva
+    las de `live_aoe4`.
+- **Resolución al terminar.** `true` si hubo una muestra `live_aoe4`; `false` si se comprobó y no la
+  hubo; `null` si no hay ninguna muestra (no se llegó a mirar). **Solo `false` genera la alerta**
+  `MATCH_WITHOUT_STREAM_EVIDENCE`; una partida sin comprobar no acusa a nadie. Esto evita además que
+  el primer despliegue marque de golpe todo el histórico. La alerta es `MATCH_DETECTED` y una por
+  partida, no bloquea puntos ni clasificación y no se crea si el jugador no tiene canal (para eso está
+  `NO_STREAM_CHANNEL`).
+- **Revisión manual.** El admin puede marcar una partida como emitida con un VOD desde la Server
+  Action `verifyMatchStream` (enlace `http(s)`): escribe `streamVerified = true`, el enlace y el
+  instante, y deja `MATCH_STREAM_VERIFIED` en `AdminAction`. La acción es **reversible**: deshacerla
+  devuelve `streamVerified` al valor anterior y limpia el VOD. La evidencia automática nunca pisa una
+  verificación manual.
+- **Rastro.** `SyncRunTrace` y el resumen de la pasada llevan `streamEvidenceChecked`,
+  `streamEvidenceSamples`, `streamEvidenceVerified`, `streamEvidenceWithout` y
+  `streamEvidenceError`. Un fallo **no** mueve `lastSuccessAt`: no poder comprobar un directo no ha
+  parado ninguna partida.
+- **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo y,
+  en Twitch/Kick, con la categoría del juego), no sanciona, no bloquea puntos y no publica la evidencia
+  en la web pública. La prueba real es el VOD o la revisión manual.
 
 ## Pool de mapas
 
@@ -1346,7 +1430,7 @@ worker en su pasada (`announceEditionWindow()`): mira la ventana del ruleset
 
 | Hito | Cuándo |
 |---|---|
-| Comienzo / final | al cruzar `window.from` / `window.to` |
+| Comienzo / final | al cruzar `window.from` / `window.to`, con la edición en su sitio (ver abajo) |
 | Recordatorios 7/3/1 días | antes del inicio, antes del final y antes del cierre de inscripciones |
 | Inscripciones cerradas | cuando el plazo pasa a cerrado (por la fecha o por el interruptor), si antes estuvo abierto |
 
@@ -1359,6 +1443,9 @@ worker en su pasada (`announceEditionWindow()`): mira la ventana del ruleset
 
 - **Un hito, un mensaje, y nunca se repite**: la marca de un aviso dado no se quita, aunque la ventana
   se mueva. Con la ventana **abierta** (`to: null`) el aviso de final no existe.
+- **Una edición cerrada no resucita sus hitos**: el comienzo no se anuncia si la edición ya terminó, y
+  el final solo sale dentro de las **72 horas** siguientes a `window.to`. Pasada la carencia, una
+  memoria vacía (canal nuevo, base nueva) no manda avisos atrasados.
 - **Nada de ráfagas**: un recordatorio solo sale dentro de **su tramo** (el de 7 días, entre «faltan 7»
   y «faltan 3»; el de 1, entre «falta 1» y el cierre). Configurar el sistema a mitad de edición no
   dispara los hitos cuyo momento ya pasó: solo sale el del tramo en el que estamos y los siguientes
@@ -1390,9 +1477,10 @@ hace el worker en su pasada (`announceDailyStandings()`, en `src/lib/standings-r
 - **Una vez por día de Madrid, y nada de ráfagas**: si la pasada de las 21:00 no ocurre (caída,
   despliegue), el informe de ese día **no se manda atrasado**; se salta y se informa del siguiente cuando
   llegue su hora.
-- **Con la edición terminada (`window.to`) el informe deja de salir**: se comprueba `editionEnded()` antes
-  de leer la clasificación, y no se manda un informe atrasado de una liga acabada. Con la ventana abierta
-  (`to: null`) no hay corte. Si `readRuleset()` falla, el motivo va a `announceError` como el resto.
+- **Solo con la edición activa**: el informe deja de salir antes de `window.from` y a partir de
+  `window.to`. Se comprueba `editionActive()` antes de leer la clasificación, así que no se manda ni
+  un informe adelantado ni uno atrasado. Con la ventana abierta (`to: null`) sigue activa una vez
+  empezada. Si `readRuleset()` falla, el motivo va a `announceError` como el resto.
 - **La clasificación puede no caber en un mensaje**: se parte en varios de **2000 caracteres** como
   máximo, **por líneas** (sin cortar ninguna por la mitad). Si un trozo falla, la pasada siguiente retoma
   desde donde se quedó **sin repetir** lo ya enviado, y el día queda cerrado cuando sale el último.
@@ -1653,6 +1741,9 @@ Mide el roster y la ladder, recorre el histórico dentro de la ventana del rules
 con `Match`, mide la semántica de `updated_at`, comprueba el envelope masivo de `/games` y publica el
 rastro del sincronizador. **Solo lee**; `--recalc` es la excepción: ejecuta `recomputeScores()`
 (idempotente) y avisa antes de escribir.
+
+La suite completa —estático, unitarias, API, datos, E2E, carga, seguridad y ensayo general—
+se organiza y se sigue en [`PRUEBAS.md`](./PRUEBAS.md).
 
 ## Cuando la base de datos no responde
 

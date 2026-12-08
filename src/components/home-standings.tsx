@@ -9,6 +9,7 @@ import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { Target } from "@phosphor-icons/react/dist/csr/Target";
 import { Trophy } from "@phosphor-icons/react/dist/csr/Trophy";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import { Sword } from "@phosphor-icons/react/dist/csr/Sword";
@@ -693,6 +694,26 @@ export function HomeStandings({
                     >
                       <td colSpan={6}>
                         <div className="home-objective-content">
+                          {/* La ficha vive fuera de la clasificación y se abre
+                              en otra pestaña para no perder el panel desplegado
+                              ni los filtros. Es el único destino del panel, así
+                              que va anclado a su esquina superior derecha, a la
+                              altura del título, con el icono en un control
+                              redondo y el rótulo debajo. */}
+                          <Link
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            href={`/detalle-jugador/${row.profileId}`}
+                            aria-label={`Ver ficha de objetivos de ${row.name}`}
+                            className="home-objective-profile"
+                          >
+                            <span className="home-objective-profile-icon">
+                              <Target size={22} aria-hidden="true" />
+                            </span>
+                            <span className="home-objective-profile-label">
+                              Ver ficha de objetivos
+                            </span>
+                          </Link>
                           <h3>Detalles de {row.name}</h3>
                           <dl className="home-detail-stats">
                             <div>
@@ -789,14 +810,6 @@ export function HomeStandings({
                           ) : (
                             <p>Todavía no posee objetivos especiales.</p>
                           )}
-                          <Link
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            href={`/detalle-jugador/${row.profileId}`}
-                          >
-                            Ver ficha de objetivos
-                            <ArrowUpRight size={14} aria-hidden="true" />
-                          </Link>
                         </div>
                       </td>
                     </motion.tr>

@@ -11,6 +11,7 @@ import {
 import { describeParticipantRoleSync } from "@/lib/discord/participant-role";
 import { syncParticipantRole } from "@/lib/discord/role-sync";
 import { db } from "@/lib/db";
+import { readEditionConfig } from "@/lib/edition";
 import { announceEditionWindow } from "@/lib/edition-announcements";
 import { announceEditionEvents } from "@/lib/edition-event-announcements";
 import {
@@ -56,6 +57,10 @@ import {
   refreshStreamLiveStatus,
   type StreamRefreshResult,
 } from "@/lib/streams/refresh";
+import {
+  captureMatchStreamEvidence,
+  type MatchStreamEvidenceResult,
+} from "@/lib/streams/match-evidence";
 import { shouldRefreshStreams } from "@/lib/streams/cadence";
 import { getStreamsConfig } from "@/lib/streams/env";
 import { announceDailyStandings } from "@/lib/standings-report";
@@ -123,11 +128,13 @@ import type { Aoe4WorldGame } from "./types";
  * a una petición por cuenta vinculada. A quien no tenga Discord no se le comprueba ni
  * se le avisa, y lo que no se ha podido comprobar no se escribe.
  *
- * Y en el último sitio, y con la misma tolerancia, se comprueba el estado de
- * directo de **Twitch, YouTube y Kick** (`src/lib/streams/`): al final porque no
- * depende de nada de lo anterior y porque, si falla, lo único que se pierde es un
- * icono. Vive aquí y no en el DAL porque son peticiones salientes a tres APIs
- * externas y en el plan Free de Cloudflare eso solo cabe una vez por pasada.
+ * Y **antes de las alertas**, porque de ahí sale el `Match.streamVerified` que la
+ * alerta de la partida sin evidencia necesita leer, se comprueba el estado de directo
+ * de **Twitch, YouTube y Kick** y se captura la **evidencia de directo por partida**
+ * (`src/lib/streams/`, issue 261). No depende de nada de lo anterior y, si falla, lo
+ * único que se pierde es un icono o un aviso. Vive aquí y no en el DAL porque son
+ * peticiones salientes a APIs externas y en el plan Free de Cloudflare eso solo cabe
+ * una vez por pasada.
  *
  * Y **lo último de todo** es el aviso del comienzo y el final del torneo en Discord
  * (`src/lib/edition-announcements.ts`): mira la ventana del ruleset y manda un mensaje
@@ -605,11 +612,17 @@ export function recheckPlan(
 }
 
 /**
- * Actualiza la racha de truncación y el mejor `backfillPending` visto.
+ * Actualiza la racha de truncación y el **baseline** de `backfillPending`.
  *
  * La racha sube una unidad por pasada con truncación y se resetea a cero en la
- * primera limpia. El mínimo solo se mueve cuando aparece uno nuevo (o el primero):
- * si no baja, `count` y `at` se quedan intactos.
+ * primera limpia.
+ *
+ * El baseline es la última medición distinta de la cola, no su mínimo histórico:
+ * baja cuando el relleno avanza y **sube** cuando crece por aprobaciones nuevas,
+ * porque una cola que ha crecido es trabajo nuevo y no puede heredar la fecha del
+ * mínimo antiguo (si la heredara, se congelaría por encima de ese mínimo y no
+ * volvería a avisar nunca). Si la cola se queda en el mismo valor, `count` y
+ * `at` se quedan intactos a propósito: es lo que mide "lleva 24 h sin moverse".
  */
 export function nextBackfillWatchdog(
   state: BackfillWatchdogState,
@@ -622,7 +635,10 @@ export function nextBackfillWatchdog(
   let pendingBestCount = state.pendingBestCount;
   let pendingBestAt = state.pendingBestAt;
 
-  if (pending !== null && (pendingBestAt === null || pending < pendingBestCount)) {
+  if (
+    pending !== null &&
+    (pendingBestAt === null || pending !== pendingBestCount)
+  ) {
     pendingBestCount = pending;
     pendingBestAt = now.toISOString();
   }
@@ -634,15 +650,30 @@ export function nextBackfillWatchdog(
  * ¿Lleva el relleno demasiado tiempo sin avanzar?
  *
  * Con `pending` a `null` o `0` no hay atasco por construcción. Si no, la alarma
- * salta con siete pasadas seguidas truncando o con un mínimo de 24 h sin bajar.
+ * salta con siete pasadas seguidas truncando o con un baseline de 24 h sin
+ * moverse.
+ *
+ * La cola **que ha crecido** no es un atasco: si `pending` está por encima del
+ * baseline es porque se han aprobado participantes desde la última pasada, y eso
+ * es trabajo recién encargado, no relleno parado. El crecimiento se absorbe como
+ * baseline nuevo en la pasada siguiente (`nextBackfillWatchdog`); hasta entonces
+ * no hay veredicto (`false`) y, si después la cola se queda quieta, la alarma de
+ * 24 h vuelve a saltar con la fecha de esa medición.
  */
 export function backfillProgressStalled(
-  state: Pick<BackfillWatchdogState, "bulkIncompleteStreak" | "pendingBestAt">,
+  state: Pick<
+    BackfillWatchdogState,
+    "bulkIncompleteStreak" | "pendingBestCount" | "pendingBestAt"
+  >,
   pending: number | null,
   now: Date,
   thresholds: BackfillThresholds = {},
 ): boolean {
   if (pending === null || pending === 0) {
+    return false;
+  }
+
+  if (pending > state.pendingBestCount) {
     return false;
   }
 
@@ -900,6 +931,18 @@ export type SyncSummary = {
    * sobre un icono, no salud del sincronizador.
    */
   streamsError: string | null;
+  /**
+   * Evidencia de directo por partida (issue 261): cuántas partidas en curso se
+   * muestrearon, cuántas muestras se guardaron y cuántas partidas terminadas se
+   * resolvieron, verificadas o sin evidencia. `null` cuando el mock del torneo
+   * apaga el paso (`streams: false`).
+   */
+  streamEvidence: MatchStreamEvidenceResult | null;
+  /**
+   * Por qué no se pudo capturar la evidencia de directo, si no se pudo. **No** mueve
+   * `lastSuccessAt`: no poder comprobar un directo no ha parado ninguna partida.
+   */
+  streamEvidenceError: string | null;
   /**
    * Lo que hay que saber de los **mensajes del bot al canal de avisos**: los hitos de la
    * edición (`src/lib/edition-announcements.ts`) y el informe diario de clasificación
@@ -2605,6 +2648,87 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     }
   }
 
+  // El estado de directo de YouTube y Kick y la **evidencia por partida** van aquí,
+  // después del recálculo y **antes de las alertas**: la alerta de una partida sin
+  // evidencia mira `Match.streamVerified`, que esta pasada acaba de resolver. El
+  // refresco es tolerante a fallos, con el motivo en el rastro, y no puede parar la
+  // pasada. Se ejecuta aquí y no en el DAL por lo de siempre: son peticiones
+  // salientes a APIs externas, y en el plan Free de Cloudflare eso solo cabe una vez
+  // por pasada (docs/OPERACION.md, "El límite de CPU del plan Free").
+  //
+  // La llamada al refresco se hace siempre, salvo que quien llama la apague (el mock
+  // del torneo, que no toca APIs externas), y `refreshStreamLiveStatus()` sale antes
+  // de crear el cliente HTTP si no hay ningún participante aprobado con canal.
+  let streams: StreamRefreshResult | null = null;
+  let streamsError: string | null = null;
+  let streamEvidence: MatchStreamEvidenceResult | null = null;
+  let streamEvidenceError: string | null = null;
+
+  if (options.streams !== false) {
+    try {
+      // El sync de partidas puede correr cada 1-3 minutos, pero YouTube cobra cuota
+      // por llamada: este paso tiene su propio reloj
+      // (`STREAMS_MIN_INTERVAL_MINUTES`) y no se ejecuta en cada pasada. Sin marca
+      // previa sí; después, solo cuando vence.
+      const streamsConfig = getStreamsConfig();
+      const lastStreamsRun = await readStreamsLastRun();
+
+      if (shouldRefreshStreams(lastStreamsRun, new Date(), streamsConfig.minIntervalMinutes)) {
+        streams = await refreshStreamLiveStatus({ signal });
+        await writeStreamsLastRun(new Date());
+
+        // Lo que devuelve `describeStreamRefresh()` va al rastro tal cual, avisos
+        // incluidos: es el sitio donde se ve que la detección está apagada por falta de
+        // `YOUTUBE_API_KEY` o que una plataforma lleva fallando. Va también al log, con
+        // `warn` y no con `error`, porque no es un fallo del sincronizador.
+        streamsError = describeStreamRefresh(streams);
+
+        if (streamsError !== null) {
+          console.warn(`[sync] ${streamsError}`);
+        }
+      }
+    } catch (error) {
+      streamsError = toErrorMessage(error);
+      console.error(`[sync] No se ha podido comprobar el estado de directo: ${streamsError}`);
+    }
+
+    // La evidencia se captura **en cada pasada**, no solo cuando vence el reloj de
+    // YouTube/Kick: Twitch se pregunta por lotes y no gasta la cuota de YouTube. De
+    // YouTube y Kick solo se usan los detalles que el refresco acaba de obtener, así
+    // que no se hace ninguna petición de más ni se sube la cadencia.
+    try {
+      // **Con el interruptor apagado no cambia nada** (criterio de aceptación de la
+      // issue 261): ni se muestrea ni se resuelve. Las filas que ya tuvieran evidencia
+      // se conservan tal cual, pero dejan de escribirse.
+      const edition = await readEditionConfig();
+
+      if (edition.streamingRequired) {
+        streamEvidence = await captureMatchStreamEvidence({
+          window: ruleset.window,
+          details: streams?.details ?? [],
+          signal,
+        });
+
+        for (const warning of streamEvidence.warnings) {
+          console.warn(`[sync] ${warning}`);
+        }
+
+        if (streamEvidence.resolved > 0) {
+          console.info(
+            `[sync] Evidencia de directo: ${streamEvidence.samples} muestra(s) en ` +
+              `${streamEvidence.ongoing} partida(s) en curso, ${streamEvidence.resolved} resuelta(s) ` +
+              `(${streamEvidence.verified} verificadas, ${streamEvidence.withoutEvidence} sin evidencia).`,
+          );
+        }
+      }
+    } catch (error) {
+      streamEvidenceError = toErrorMessage(error);
+      console.error(
+        `[sync] No se ha podido capturar la evidencia de directo: ${streamEvidenceError}`,
+      );
+    }
+  }
+
   // Las alertas van **después** del recálculo y solo para quien ha cambiado, porque
   // una alerta de comportamiento solo puede moverse si el conjunto de
   // clasificatorias del jugador ha cambiado: y eso es exactamente lo que cuenta
@@ -2771,48 +2895,6 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     );
   }
 
-  // El estado de directo de YouTube y Kick va **el último de los tres que salen a la
-  // red**, con el mismo tratamiento que las alertas: tolerante a fallos, con el motivo
-  // en el rastro, y sin que un fallo suyo pueda parar la pasada. Y por el mismo motivo
-  // que las alertas, se ejecuta aquí y no en el DAL: son peticiones salientes a dos
-  // APIs externas, y en el plan Free de Cloudflare eso solo cabe una vez por pasada
-  // (docs/OPERACION.md, "El límite de CPU del plan Free"), no en cada visita a la web.
-  //
-  // La llamada se hace siempre, salvo que quien la llama la apague (el mock del
-  // torneo, que no toca APIs externas), y `refreshStreamLiveStatus()` sale antes de
-  // crear el cliente HTTP si no hay ningún participante aprobado con canal: así una
-  // pasada sin nada que hacer no gasta ni una petición.
-  let streams: StreamRefreshResult | null = null;
-  let streamsError: string | null = null;
-
-  try {
-    if (options.streams !== false) {
-      // El sync de partidas puede correr cada 1-3 minutos, pero YouTube cobra cuota por
-      // llamada: este paso tiene su propio reloj (`STREAMS_MIN_INTERVAL_MINUTES`) y no
-      // se ejecuta en cada pasada. Sin marca previa sí; después, solo cuando vence.
-      const streamsConfig = getStreamsConfig();
-      const lastStreamsRun = await readStreamsLastRun();
-
-      if (shouldRefreshStreams(lastStreamsRun, new Date(), streamsConfig.minIntervalMinutes)) {
-        streams = await refreshStreamLiveStatus({ signal });
-        await writeStreamsLastRun(new Date());
-
-        // Lo que devuelve `describeStreamRefresh()` va al rastro tal cual, avisos
-        // incluidos: es el sitio donde se ve que la detección está apagada por falta de
-        // `YOUTUBE_API_KEY` o que una plataforma lleva fallando. Va también al log, con
-        // `warn` y no con `error`, porque no es un fallo del sincronizador.
-        streamsError = describeStreamRefresh(streams);
-
-        if (streamsError !== null) {
-          console.warn(`[sync] ${streamsError}`);
-        }
-      }
-    }
-  } catch (error) {
-    streamsError = toErrorMessage(error);
-    console.error(`[sync] No se ha podido comprobar el estado de directo: ${streamsError}`);
-  }
-
   // Los avisos al canal de Discord —los hitos de la edición y el informe diario de
   // clasificación— van **los últimos**, con el mismo tratamiento tolerante que los tres
   // pasos anteriores: no dependen de nada de lo de antes y un fallo suyo no para la pasada
@@ -2937,6 +3019,8 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     discordError,
     streams,
     streamsError,
+    streamEvidence,
+    streamEvidenceError,
     announceError,
     players: settled,
   };
@@ -2992,6 +3076,11 @@ async function recordRunTrace(summary: SyncSummary): Promise<void> {
       historyError: summary.historyError,
       discordError: summary.discordError,
       streamsError: summary.streamsError,
+      streamEvidenceError: summary.streamEvidenceError,
+      streamEvidenceChecked: summary.streamEvidence?.ongoing ?? 0,
+      streamEvidenceSamples: summary.streamEvidence?.samples ?? 0,
+      streamEvidenceVerified: summary.streamEvidence?.verified ?? 0,
+      streamEvidenceWithout: summary.streamEvidence?.withoutEvidence ?? 0,
       announceError: summary.announceError,
       mapPoolError: summary.mapPoolError,
       summariesError: summary.summariesError,

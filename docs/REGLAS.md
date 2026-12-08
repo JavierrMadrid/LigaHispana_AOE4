@@ -90,7 +90,7 @@ organización; las demás las comprueba la organización.
 | **Cuenta real y personal**: no se admiten cuentas *smurf* (alternativas o de segunda cuenta). | Organización |
 | **Partidas de posicionamiento**: hay que haber completado las **5 partidas de posicionamiento** de ranked 1v1 de la temporada actual. | Organización |
 | **Presencia en Discord**: permanecer en el servidor del torneo durante todo el torneo. | Alerta de Discord fuera del servidor |
-| **Retransmisión en directo**: emitir las partidas del torneo (Twitch, YouTube o Kick). | Organización; alerta de participante sin canal **cuando la edición la exige** |
+| **Retransmisión en directo**: declarar al menos un canal de Twitch, YouTube o Kick y emitir las partidas del torneo en directo por alguno de ellos. | Organización; alerta de participante sin canal y alerta de partida sin evidencia **cuando la edición la exige** |
 | **Historial público**: mantener el historial de partidas de la cuenta en público. | Alerta de historial no público |
 | **Jugar hasta el final**: no abandonar ni perder a propósito para manipular el elo. | Alerta de partidas cortas |
 | **Sin rivales repetidos**: no repetir rival en 1v1 para acumular victorias. | Alerta de rival repetido |
@@ -107,15 +107,32 @@ ese aviso no corresponde a una regla del torneo. El detalle operativo está en
 [`docs/OPERACION.md`](./OPERACION.md#alertas-de-comportamiento).
 
 La **retransmisión** es la única norma **condicional**: la edición decide si es obligatoria, con un
-interruptor de la configuración (`Setting["edition.config"]`). Cuando lo es, el motor avisa de los
-participantes aprobados que no han declarado ningún canal; cuando no, la norma se queda sin alerta y la
-controla la organización, que es el estado por defecto. La página `/reglas` lista la norma **solo**
-cuando la edición la exige: apagada, la norma no existe y no se anuncia.
+interruptor de la configuración (`Setting["edition.config"]`). Cuando lo es:
+
+| Puerta | Qué exige |
+|---|---|
+| Inscripción pública | Al menos un canal de Twitch, YouTube o Kick. Sin él, la solicitud se rechaza. |
+| Alta de la organización | Los mismos tres canales. |
+| Aprobación | Los tres canales o el `twitchUrl` que publica AoE4World como respaldo. |
+
+- El motor guarda **evidencia automática por partida**: si el canal estaba en directo durante la partida
+  y, en Twitch y Kick, con categoría de Age of Empires IV. YouTube no publica categoría de juego y usa
+  el título como señal.
+- Al terminar, la partida queda **verificada** (alguna muestra válida), **sin evidencia** (se comprobó
+  y no la hubo) o **sin comprobar** (no se llegó a mirar). Solo las "sin evidencia" avisan.
+- La evidencia automática **no prueba** que se viera la partida concreta: prueba que el canal estaba
+  emitiendo. La prueba real es el VOD o la revisión manual del admin en **Directos** (`/admin/directos`),
+  que marca la partida como emitida y deja rastro reversible en el historial de acciones.
+- Fuera de la revisión, la falta de evidencia **no bloquea puntos ni clasificación**.
+
+Cuando el interruptor está apagado, la norma se queda sin alertas y la controla la organización, que es
+el estado por defecto. La página `/reglas` lista la norma **solo** cuando la edición la exige: apagada,
+la norma no existe y no se anuncia.
 
 La página `/reglas` lee la configuración de la edición en cada petición (es dinámica, con los 30 s de
-caché del Worker que tiene toda la web pública), así que el premio base y la línea de donaciones
-aparecen sin desplegar. Con la base caída no se pinta ninguno de los dos:
-"no hay premio" y "no se ha podido leer" son cosas distintas.
+caché del Worker que tiene toda la web pública): el premio base y la línea de donaciones tienen su
+propia sección («Premio», justo después de «Formato») y aparecen sin desplegar. Con la base caída no se
+pinta ninguno de los dos: "no hay premio" y "no se ha podido leer" son cosas distintas.
 
 **Dónde se cambian.** El historial de partidas se abre en el propio juego, en el retrato del jugador (en
 inglés, *Share History*). El servidor de Discord se enlaza desde la propia inscripción, con un botón que

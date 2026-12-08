@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   createTwitchStreamReader,
   fallbackLeagueTwitchStreams,
+  parseTwitchStreamDetails,
   parseTwitchStreams,
   type TwitchLeagueParticipant,
 } from "@/lib/streams/twitch-data";
@@ -33,6 +34,7 @@ function fixture(responses: { status: number; body: unknown }[]) {
   return {
     read: reader,
     readLive: reader.readLive,
+    readDetails: reader.readDetails,
     calls,
     advance: (ms: number) => { time += ms; },
   };
@@ -185,6 +187,48 @@ describe("tarjetas Twitch de participantes en directo", () => {
   });
 });
 
+describe("parseTwitchStreamDetails: la muestra de evidencia", () => {
+  it("saca categoría, título y arranque de los canales en directo", () => {
+    const details = parseTwitchStreamDetails({
+      data: [
+        {
+          user_login: "CanalUno",
+          type: "live",
+          game_name: "Age of Empires IV",
+          title: "  Ranked 1v1  ",
+          started_at: "2026-10-05T18:00:00Z",
+        },
+      ],
+    });
+
+    expect(details).toEqual([
+      {
+        login: "canaluno",
+        live: true,
+        gameName: "Age of Empires IV",
+        title: "Ranked 1v1",
+        startedAt: "2026-10-05T18:00:00Z",
+      },
+    ]);
+  });
+
+  it("un envelope roto es null, no una lista vacía", () => {
+    expect(parseTwitchStreamDetails({ data: "nada" })).toBeNull();
+    expect(parseTwitchStreamDetails(null)).toBeNull();
+  });
+
+  it("descarta las entradas sin login válido y las que no están en directo", () => {
+    expect(
+      parseTwitchStreamDetails({
+        data: [
+          { user_login: "no vale", type: "live" },
+          { user_login: "canal", type: "" },
+        ],
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("readLive, el estado en lote del worker", () => {
   it("devuelve verdadero solo a los que Twitch trae y falso a los pedidos que no aparecen", async () => {
     const { readLive, calls } = fixture([...authorized(), { status: 200, body: { data: [stream("vivo", 8)] } }]);
@@ -251,5 +295,57 @@ describe("readLive, el estado en lote del worker", () => {
     expect((await readLive(["canal"], credentials)).live.get("canal")).toBe(true);
     expect((await readLive(["canal"], credentials)).live.get("canal")).toBe(false);
     expect(calls).toHaveLength(4);
+  });
+});
+
+describe("readDetails, la evidencia por partida", () => {
+  const detail = (login: string) => ({
+    user_login: login,
+    type: "live",
+    game_name: "Age of Empires IV",
+    title: `Titulo ${login}`,
+    started_at: "2026-10-05T18:00:00Z",
+  });
+
+  it("devuelve una entrada por login pedido y comparte el OAuth de las tarjetas", async () => {
+    const { readDetails, calls } = fixture([
+      ...authorized(),
+      { status: 200, body: { data: [detail("vivo")] } },
+    ]);
+    const result = await readDetails(["vivo", "apagado"], credentials);
+
+    expect(result.status).toBe("ok");
+    expect(result.details).toEqual([
+      { login: "vivo", live: true, gameName: "Age of Empires IV", title: "Titulo vivo", startedAt: "2026-10-05T18:00:00Z" },
+      { login: "apagado", live: false, gameName: null, title: null, startedAt: null },
+    ]);
+    expect(calls).toHaveLength(3);
+    expect(new URL(calls[2].url).searchParams.getAll("user_login")).toEqual(["apagado", "vivo"]);
+  });
+
+  it("lotea de cien en cien sin pedir un segundo token", async () => {
+    const logins = Array.from({ length: 120 }, (_, index) => `canal_${index}`);
+    const { readDetails, calls } = fixture([
+      ...authorized(),
+      { status: 200, body: { data: [detail("canal_0")] } },
+      { status: 200, body: { data: [detail("canal_100")] } },
+    ]);
+    const result = await readDetails(logins, credentials);
+
+    expect(result.status).toBe("ok");
+    expect(result.details).toHaveLength(120);
+    expect(result.details[0]).toMatchObject({ login: "canal_0", live: true });
+    expect(result.details[1]).toMatchObject({ login: "canal_1", live: false });
+    expect(result.details[100]).toMatchObject({ login: "canal_100", live: true });
+    expect(calls).toHaveLength(4);
+  });
+
+  it("sin credenciales o con el envelope roto, no se sabe", async () => {
+    const none = fixture([]);
+    expect(await none.readDetails(["canal"], null)).toEqual({ status: "unavailable", details: [] });
+    expect(none.calls).toHaveLength(0);
+
+    const broken = fixture([...authorized(), { status: 200, body: { data: "nada" } }]);
+    expect(await broken.readDetails(["canal"], credentials)).toEqual({ status: "unavailable", details: [] });
   });
 });

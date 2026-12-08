@@ -4,7 +4,6 @@ export default function Loading() {
       <span className="sr-only">Cargando las partidas en juego</span>
       <div aria-hidden="true" className="matches-skeleton-intro">
         <span className="matches-skeleton-title" />
-        <span className="matches-skeleton-lead" />
       </div>
       <div aria-hidden="true" className="matches-layout">
         <aside className="matches-context">

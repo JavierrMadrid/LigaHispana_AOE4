@@ -55,6 +55,7 @@ import { AdminActionType } from "@/generated/prisma/enums";
  * | `ACTION_REVERTED` | `Revertida la acción: Baja de BeastWizard` |
  * | `CONFIG_CHANGED` | `Cambio de configuración: ventana del torneo` |
  * | `PLAYERS_DEACTIVATED` | `Participantes desactivados al empezar una edición nueva: 42 (31 aprobados y 11 pendientes)` |
+ * | `MATCH_STREAM_VERIFIED` | `Emisión verificada a mano de la partida G-12345 de BeastWizard` |
  *
  * En `MATCH_POINTS_REVERTED` y `MATCH_POINTS_RESTORED` el nombre del jugador va al
  * final y no escondido en `details`:
@@ -297,6 +298,30 @@ type PlayersDeactivatedEntry = {
   editionFrom: string;
 };
 
+/**
+ * Verificación **manual** de la emisión de una partida (issue 261).
+ *
+ * La escribe `verifyMatchStream` cuando el admin revisa el VOD y marca la partida
+ * como emitida. `streamVerifiedBefore` es el valor que tenía la fila antes (`null`,
+ * `true` o `false`): es lo que permite deshacer la acción y devolverla al estado
+ * anterior, y sin él la reversión no sabría si volver a "sin comprobar" o a "sin
+ * evidencia".
+ */
+type MatchStreamVerifiedEntry = {
+  type: "MATCH_STREAM_VERIFIED";
+  /** `Player.name` del dueño de la partida. */
+  playerName: string;
+  profileId: number;
+  /** `Match.gameId`; es lo que se lee en la frase. */
+  gameId: string;
+  /** `Match.id`, la fila que se toca. */
+  matchId: string;
+  /** URL del VOD con el que se verificó. */
+  vodUrl: string;
+  /** `Match.streamVerified` antes de la revisión. */
+  streamVerifiedBefore: boolean | null;
+};
+
 /** Lo que hay que saber de una acción, según su tipo. */
 export type AdminActionEntry =
   | PlayerCreatedEntry
@@ -309,7 +334,8 @@ export type AdminActionEntry =
   | AdminReactivatedEntry
   | ActionRevertedEntry
   | ConfigChangedEntry
-  | PlayersDeactivatedEntry;
+  | PlayersDeactivatedEntry
+  | MatchStreamVerifiedEntry;
 
 /** `1 punto` y `0 puntos`: el plural no es un detalle de estilo en un historial. */
 export function puntos(count: number): string {
@@ -391,6 +417,8 @@ export function adminActionSummary(entry: AdminActionEntry): string {
         entry.approved + entry.pending
       }${detalle}`;
     }
+    case AdminActionType.MATCH_STREAM_VERIFIED:
+      return `Emisión verificada a mano de la partida ${entry.gameId} de ${entry.playerName}`;
   }
 }
 
@@ -493,6 +521,15 @@ export function adminActionDetails(entry: AdminActionEntry): Prisma.InputJsonObj
         approved: entry.approved,
         pending: entry.pending,
         editionFrom: entry.editionFrom,
+      };
+    case AdminActionType.MATCH_STREAM_VERIFIED:
+      return {
+        playerName: entry.playerName,
+        profileId: entry.profileId,
+        gameId: entry.gameId,
+        matchId: entry.matchId,
+        vodUrl: entry.vodUrl,
+        streamVerifiedBefore: entry.streamVerifiedBefore,
       };
   }
 }

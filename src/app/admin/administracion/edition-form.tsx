@@ -149,7 +149,7 @@ export function EditionForm({
           <SwitchField
             name="streamingRequired"
             label="Retransmisión obligatoria"
-            hint="Avisa de los participantes aprobados sin ningún canal de directo."
+            hint="Exige al menos un canal de Twitch, YouTube o Kick para inscribirse y aprobar, y activa la captura de evidencia de directo en cada partida. También avisa de los aprobados sin canal."
             checked={streamingRequired}
             onChange={setStreamingRequired}
           />

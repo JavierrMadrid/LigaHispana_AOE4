@@ -4,7 +4,6 @@ export default function Loading() {
       <span className="sr-only">Cargando los objetivos</span>
       <div aria-hidden="true" className="catalog-skeleton-intro">
         <span className="catalog-skeleton-title" />
-        <span className="catalog-skeleton-lead" />
       </div>
       <div aria-hidden="true" className="catalog-skeleton-layout">
         <div className="catalog-skeleton-index">

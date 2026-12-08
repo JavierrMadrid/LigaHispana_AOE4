@@ -11,6 +11,7 @@ import { syncApprovedPlayers } from "@/lib/aoe4world/sync";
 import { requireAdmin, requireSuperadmin } from "@/lib/auth";
 import { readCountries } from "@/lib/countries";
 import { db } from "@/lib/db";
+import { readEditionConfig } from "@/lib/edition";
 import { logDatabaseFailure, uniqueViolationOn } from "@/lib/db-errors";
 import { isDiscordVerificationConfigured } from "@/lib/discord/env";
 import {
@@ -22,6 +23,7 @@ import { sendPlayerVerificationDm } from "@/lib/discord/verification-send";
 import { parseMatcherinoDonations, type MatcherinoDonations } from "@/lib/donations";
 import { formatAbsoluteTime } from "@/lib/format";
 import { consumeManualSyncLock, readSyncCadence } from "@/lib/manual-sync";
+import { dispatchParticipantApprovedNotice } from "@/lib/participant-notice";
 import {
   campoSiCambia,
   camposQueCambian,
@@ -31,9 +33,14 @@ import {
   type CamposEditables,
 } from "@/lib/player-fields";
 import { parseProfileId } from "@/lib/player-input";
-import { dispatchParticipantApprovedNotice } from "@/lib/participant-notice";
 import { parseMadridLocalInstant } from "@/lib/ranked-match";
 import { registrationClosedMessage } from "@/lib/registration-open";
+import {
+  STREAM_CHANNEL_REQUIRED_CREATE_MESSAGE,
+  hasDeclaredStreamChannel,
+  requiresStreamChannel,
+  streamChannelRequiredApprovalMessage,
+} from "@/lib/stream-requirement";
 import {
   readMatcherinoDonations,
   readRegistrationState,
@@ -375,9 +382,16 @@ export async function createPlayer(
   // `Setting` y no tiene sentido pagarla en un envío que ya está descartado (ver el
   // docblock de la acción).
   let countries: string[];
+  // La configuración de la edición decide si los canales son obligatorios (issue
+  // 261). Se lee junto a la lista de países: las dos son de `Setting` y el alta ya
+  // está validada en todo lo demás.
+  let streamingRequired = false;
 
   try {
-    countries = await readCountries();
+    [countries, { streamingRequired }] = await Promise.all([
+      readCountries(),
+      readEditionConfig(),
+    ]);
   } catch (error) {
     logDatabaseFailure("admin/createPlayer/paises", error);
 
@@ -395,6 +409,22 @@ export async function createPlayer(
   const { name, contactEmail, twitchChannel, youtubeChannel, kickChannel, discordUsername } =
     campos.campos;
   const country = parsedCountry.value;
+
+  // Modo streamers (issue 261): el alta manual tampoco puede dejar a alguien sin canal
+  // si la edición exige retransmisión. El alta no tiene `twitchUrl` —ese es el respaldo
+  // que publica AoE4World y solo existe en las fichas ya sincronizadas—, así que aquí
+  // cuentan los tres canales que escribe la organización.
+  if (
+    requiresStreamChannel({ streamingRequired }) &&
+    !hasDeclaredStreamChannel({
+      twitchChannel,
+      youtubeChannel,
+      kickChannel,
+      twitchUrl: null,
+    })
+  ) {
+    return { error: STREAM_CHANNEL_REQUIRED_CREATE_MESSAGE, message: null };
+  }
 
   // El `try` cubre **solo** la base de datos. Un fallo de validación tiene que
   // seguir siendo un error de aplicación, y por eso el bloque va aquí y no
@@ -1024,6 +1054,10 @@ async function setPlayerStatus(
     discordVerificationRequestedAt: Date | null;
     discordVerificationSentAt: Date | null;
     discordVerifiedAt: Date | null;
+    twitchChannel: string | null;
+    youtubeChannel: string | null;
+    kickChannel: string | null;
+    twitchUrl: string | null;
   } | null;
 
   try {
@@ -1039,6 +1073,11 @@ async function setPlayerStatus(
         discordVerificationRequestedAt: true,
         discordVerificationSentAt: true,
         discordVerifiedAt: true,
+        // Modo streamers (issue 261): aprobar exige canal si la edición lo pide.
+        twitchChannel: true,
+        youtubeChannel: true,
+        kickChannel: true,
+        twitchUrl: true,
       },
     });
   } catch (error) {
@@ -1088,6 +1127,32 @@ async function setPlayerStatus(
   const fila = player;
 
   if (status === PlayerStatus.APPROVED) {
+    // Modo streamers (issue 261): aprobar a alguien sin ningún canal cuando la edición
+    // exige retransmisión se rechaza aquí, antes de mover el estado y antes incluso de
+    // la verificación de Discord. Se admiten los tres canales **y** `twitchUrl`, que
+    // es el respaldo que publica AoE4World en el perfil de una ficha antigua.
+    let edition: Awaited<ReturnType<typeof readEditionConfig>>;
+
+    try {
+      edition = await readEditionConfig();
+    } catch (error) {
+      logDatabaseFailure(`admin/${status}/edicion`, error);
+
+      return { status: "error", message: SAVE_FAILED_MESSAGE };
+    }
+
+    if (
+      requiresStreamChannel(edition) &&
+      !hasDeclaredStreamChannel({
+        twitchChannel: fila.twitchChannel,
+        youtubeChannel: fila.youtubeChannel,
+        kickChannel: fila.kickChannel,
+        twitchUrl: fila.twitchUrl,
+      })
+    ) {
+      return { status: "error", message: streamChannelRequiredApprovalMessage(fila.name) };
+    }
+
     const plan = planApproval({
       verificationConfigured: isDiscordVerificationConfigured(),
       sentAt: fila.discordVerificationSentAt,
@@ -1421,6 +1486,10 @@ export async function approvePlayerWithoutVerification(
     status: PlayerStatus;
     discordVerificationRequestedAt: Date | null;
     discordVerifiedAt: Date | null;
+    twitchChannel: string | null;
+    youtubeChannel: string | null;
+    kickChannel: string | null;
+    twitchUrl: string | null;
   } | null;
 
   try {
@@ -1433,6 +1502,10 @@ export async function approvePlayerWithoutVerification(
         status: true,
         discordVerificationRequestedAt: true,
         discordVerifiedAt: true,
+        twitchChannel: true,
+        youtubeChannel: true,
+        kickChannel: true,
+        twitchUrl: true,
       },
     });
   } catch (error) {
@@ -1459,6 +1532,31 @@ export async function approvePlayerWithoutVerification(
   }
 
   const fila = player;
+
+  // Modo streamers (issue 261): esta es la otra puerta de aprobación, y sin canal no
+  // pasa. Se comprueba antes de escribir, con los tres canales más el respaldo
+  // `twitchUrl`, igual que en `setPlayerStatus`.
+  let edition: Awaited<ReturnType<typeof readEditionConfig>>;
+
+  try {
+    edition = await readEditionConfig();
+  } catch (error) {
+    logDatabaseFailure("admin/approvePlayerWithoutVerification/edicion", error);
+
+    return { status: "error", message: SAVE_FAILED_MESSAGE };
+  }
+
+  if (
+    requiresStreamChannel(edition) &&
+    !hasDeclaredStreamChannel({
+      twitchChannel: fila.twitchChannel,
+      youtubeChannel: fila.youtubeChannel,
+      kickChannel: fila.kickChannel,
+      twitchUrl: fila.twitchUrl,
+    })
+  ) {
+    return { status: "error", message: streamChannelRequiredApprovalMessage(fila.name) };
+  }
 
   try {
     await db.$transaction(async (tx) => {
@@ -1505,6 +1603,128 @@ export async function approvePlayerWithoutVerification(
   return {
     status: "success",
     message: `Se ha aprobado a ${fila.name} (AoE4World ${fila.profileId}) sin verificación de Discord. Queda registrado en el historial.`,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Revisión manual de directos                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Un enlace de VOD admisible: `http` o `https` y nada más.
+ *
+ * Es el mismo criterio que el emblema de la edición (`isEmblemUrl`) con una
+ * diferencia: aquí también vale `http:` porque un VOD puede estar en un servidor sin
+ * certificado. Lo que no vale es un `javascript:`, un `data:` o un texto suelto: el
+ * valor acaba en un `href` del panel.
+ */
+function readVodUrl(value: string): string | null {
+  try {
+    const url = new URL(value.trim());
+
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Marca una partida como **emitida** a mano, con el enlace de su VOD (issue 261).
+ *
+ * Es la última palabra del modo streamers: la evidencia automática no prueba que la
+ * partida concreta se viera, así que el admin puede revisar el VOD y verificar la
+ * partida. Escribe `Match.streamVerified = true`, el enlace y el instante, y deja en
+ * `AdminAction` el valor anterior para poder deshacerlo (`MATCH_STREAM_VERIFIED`,
+ * reversible en `src/lib/admin-revert.ts`).
+ *
+ * No toca puntos ni clasificación: la verificación es informativa y **no bloquea ni
+ * desbloquea** nada del torneo. El `update` y el rastro van en la misma transacción.
+ */
+export async function verifyMatchStream(formData: FormData): Promise<AdminActionResult> {
+  const admin = await requireAdmin();
+
+  const matchId = readField(formData, "matchId");
+  const vodUrlRaw = readField(formData, "vodUrl");
+
+  if (!matchId) {
+    return { status: "error", message: "No se ha podido saber qué partida hay que verificar." };
+  }
+
+  const vodUrl = readVodUrl(vodUrlRaw);
+
+  if (vodUrl === null) {
+    return {
+      status: "error",
+      message:
+        "El enlace del VOD tiene que ser una dirección http(s), por ejemplo https://www.twitch.tv/videos/123456789.",
+    };
+  }
+
+  let match: {
+    id: string;
+    gameId: string;
+    playerId: string;
+    streamVerified: boolean | null;
+    player: { name: string; profileId: number };
+  } | null;
+
+  try {
+    match = await db.match.findUnique({
+      where: { id: matchId },
+      select: {
+        id: true,
+        gameId: true,
+        playerId: true,
+        streamVerified: true,
+        player: { select: { name: true, profileId: true } },
+      },
+    });
+  } catch (error) {
+    logDatabaseFailure("admin/verifyMatchStream/leer", error);
+
+    return { status: "error", message: SAVE_FAILED_MESSAGE };
+  }
+
+  if (match === null) {
+    return { status: "error", message: "Esa partida ya no está en el panel." };
+  }
+
+  const fila = match;
+
+  try {
+    await db.$transaction(async (tx) => {
+      await tx.match.update({
+        where: { id: fila.id },
+        data: {
+          streamVerified: true,
+          streamManualUrl: vodUrl,
+          streamManualAt: new Date(),
+        },
+      });
+
+      await recordAdminAction(tx, {
+        type: AdminActionType.MATCH_STREAM_VERIFIED,
+        actorEmail: actorEmail(admin),
+        targetId: fila.id,
+        playerName: fila.player.name,
+        profileId: fila.player.profileId,
+        gameId: fila.gameId,
+        matchId: fila.id,
+        vodUrl,
+        streamVerifiedBefore: fila.streamVerified,
+      });
+    });
+  } catch (error) {
+    logDatabaseFailure("admin/verifyMatchStream", error);
+
+    return { status: "error", message: SAVE_FAILED_MESSAGE };
+  }
+
+  revalidatePath("/admin");
+
+  return {
+    status: "success",
+    message: `Se ha marcado la partida ${fila.gameId} de ${fila.player.name} como emitida. Queda registrado en el historial y se puede deshacer.`,
   };
 }
 

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { DEFAULT_COUNTRIES, readCountries } from "@/lib/countries";
 import { readDiscordStep } from "@/lib/discord/session";
+import { readEditionConfig } from "@/lib/edition";
 import {
   DEFAULT_REGISTRATION_OPEN,
   REGISTRATION_CLOSED_MESSAGE,
@@ -13,7 +13,7 @@ import { RegistrationForm } from "./registration-form";
 export const metadata: Metadata = {
   title: "Participa",
   description:
-    "Inscripción en la Liga Hispana de Age of Empires IV: alta de la cuenta de AoE4World, Discord obligatorio para entrar en el servidor del torneo, país y, de forma opcional, los canales de Twitch, YouTube y Kick, con revisión de la organización antes de entrar en la clasificación.",
+    "Inscripción en la Liga Hispana de Age of Empires IV: alta de la cuenta de AoE4World, Discord obligatorio para entrar en el servidor del torneo, país y los canales de Twitch, YouTube y Kick que pida la edición, con revisión de la organización antes de entrar en la clasificación.",
 };
 
 // La lista de países admitidos se lee de `Setting` en cada petición, así como el
@@ -29,18 +29,22 @@ export default async function ParticipatePage({ searchParams }: PageProps<"/part
   // resto de la web.
   //
   // Los `Promise.all` no son un detalle: la lista de países sale de Postgres, el
-  // plazo de las inscripciones también, el paso de Discord sale de la petición y el
-  // aviso del OAuth sale de la URL. Leídos en paralelo, la página tarda lo que el más
-  // lento; en serie, lo que suman. El plazo degrada a cerrado
-  // (`DEFAULT_REGISTRATION_OPEN`): si no se puede leer, el formulario se pinta como
-  // cerrado en vez de abrir por accidente, y el servidor vuelve a comprobarlo en cada
-  // envío real.
-  const [countries, registration, discord, params] = await Promise.all([
+  // plazo de las inscripciones también, la configuración de la edición decide si los
+  // canales son obligatorios, el paso de Discord sale de la petición y el aviso del
+  // OAuth sale de la URL. Leídos en paralelo, la página tarda lo que el más lento; en
+  // serie, lo que suman. El plazo degrada a cerrado (`DEFAULT_REGISTRATION_OPEN`) y la
+  // edición a "retransmisión opcional": si no se puede leer, el formulario se pinta
+  // con el requisito más suave en vez de bloquear una inscripción por accidente, y el
+  // servidor vuelve a comprobar el plazo y la edición en cada envío real.
+  const [countries, registration, discord, edition, params] = await Promise.all([
     readCountries().catch(() => [...DEFAULT_COUNTRIES]),
     readRegistrationState().catch(() => null),
     readDiscordStep(),
+    readEditionConfig().catch(() => null),
     searchParams,
   ]);
+
+  const streamingRequired = edition?.streamingRequired ?? false;
 
   // El motivo del cierre decide el texto que se lee junto al botón: quien se topa con
   // la fecha de cierre ya pasada no tiene que leer que "la organización las abrirá",
@@ -60,26 +64,10 @@ export default async function ParticipatePage({ searchParams }: PageProps<"/part
         <p className="text-[15px] leading-relaxed text-muted">
           Inscríbete con tu cuenta de AoE4World. Cada solicitud la revisa la
           organización antes de aprobarse, así que no aparecerás en la clasificación
-          hasta entonces. No hay equipos: cada persona compite por su cuenta.
-        </p>
-
-        <p className="text-sm leading-relaxed text-muted">
-          Las{" "}
-          <Link
-            href="/reglas"
-            className="text-accent underline underline-offset-4 hover:text-accent-strong"
-          >
-            reglas
-          </Link>{" "}
-          explican cómo participar y las normas del torneo. En{" "}
-          <Link
-            href="/puntuacion"
-            className="text-accent underline underline-offset-4 hover:text-accent-strong"
-          >
-            Puntuación
-          </Link>{" "}
-          se detalla qué cuenta como partida clasificatoria y cómo se reparten los
-          puntos.
+          hasta entonces.
+          {streamingRequired
+            ? " En esta edición la retransmisión es obligatoria y hay que declarar al menos un canal de directo."
+            : null}
         </p>
       </header>
       <div className="participate-main">
@@ -90,6 +78,7 @@ export default async function ParticipatePage({ searchParams }: PageProps<"/part
           registrationOpen={registration?.open ?? DEFAULT_REGISTRATION_OPEN}
           closedMessage={closedMessage}
           discord={discord}
+          streamingRequired={streamingRequired}
         />
 
       </div>

@@ -15,6 +15,16 @@
 .league-rules .rules-reading > section > ul {
   gap: 14px;
 }
+/* El premio tiene sección propia: la cifra que más se busca del reglamento se
+   pinta como figura destacada y no como un dato más de la organización. */
+.league-rules .rules-prize-amount {
+  color: var(--accent-strong);
+  font-family: var(--font-cinzel);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
 .league-rules #participacion > ul,
 .league-rules #organizacion > ul {
   padding-left: 18px;

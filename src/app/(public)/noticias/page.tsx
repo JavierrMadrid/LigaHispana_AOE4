@@ -113,7 +113,6 @@ function NewsHeading() {
   return (
     <header className="news-heading league-page-intro">
       <h1>Noticias</h1>
-      <p>Los avisos de la organización sobre la liga: ediciones, calendario y normas.</p>
     </header>
   );
 }

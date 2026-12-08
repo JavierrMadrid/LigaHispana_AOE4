@@ -82,26 +82,11 @@ export default async function PointHistoryPage({ searchParams }: PageProps<"/his
     <>
       <header className="league-page-intro">
         <h1>Historial de puntos</h1>
-        <p>
-          Las ganancias de puntos del torneo, de lo más reciente a lo más antiguo:
-          cada victoria clasificatoria, cada logro cumplido y cada cambio de poseedor
-          de las competiciones. El bono de los eventos puntuales se suma al total de la
-          clasificación y no se lista aquí. Los logros se resuelven en caliente y se
-          apuntan cuando termina el torneo; los cambios de poseedor salen en cuanto la
-          sincronización los detecta. Las reglas y las cifras del sistema están en{" "}
-          <Link
-            href="/puntuacion"
-            className="text-accent underline underline-offset-4 hover:text-accent-strong"
-          >
-            Puntuación
-          </Link>
-          .
-        </p>
       </header>
 
       <div className="history-layout">
         <aside className="history-context" aria-label="Guía del historial">
-          <HistoryTabs variant="home" />
+          <HistoryTabs />
 
           <div className="history-guide">
             <Link href="/puntuacion">

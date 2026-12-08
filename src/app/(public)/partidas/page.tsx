@@ -62,10 +62,6 @@ export default async function LiveMatchesPage({
       {!preview ? <LiveRefresh /> : null}
       <header className="league-page-intro">
         <h1>Partidas en juego</h1>
-        <p>
-          La liga, sobre el mapa. Sigue a sus jugadores y encuentra qué ver
-          ahora.
-        </p>
       </header>
       <div className="matches-layout">
         <aside

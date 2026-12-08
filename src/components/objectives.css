@@ -486,12 +486,6 @@
   border-radius: 5px;
   background: #152945;
 }
-.league-objectives .catalog-skeleton-lead {
-  width: 100%;
-  height: 12px;
-  border-radius: 3px;
-  background: #12213a;
-}
 .league-objectives .catalog-skeleton-layout {
   display: grid;
   grid-template-columns: 192px minmax(0, 1fr);

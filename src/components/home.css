@@ -214,11 +214,10 @@
     display: none;
   }
 }
-/* El pie comparte la rejilla y el eje del contenido (1360px y 32px de
-   relleno lateral, 1224px por debajo de 1440), para que la marca no empiece más
-   a la izquierda que la tabla. La marca y el resumen van a la izquierda, los
-   enlaces agrupados a la derecha y el patrocinador cierra como una línea
-   discreta separada por un filete. */
+/* El pie usa la misma cuadrícula que el heredado: una rejilla de tres pistas
+   iguales —marca, patrocinador y enlaces— y dos franjas a todo el ancho, la de
+   los créditos y la de la nota legal. Todo cuelga del mismo eje y del mismo
+   hueco, así que los bloques se alinean entre sí en vez de amontonarse. */
 .home-footer {
   border-top: 1px solid #2b4262;
   background: #0a1525;
@@ -228,19 +227,22 @@
   margin: auto;
   padding: 32px 32px 40px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
-    "about links"
-    "sponsor sponsor";
+    "about"
+    "sponsor"
+    "links"
+    "legal";
   align-items: start;
-  gap: 28px 40px;
+  gap: 20px;
 }
 .home-footer-about {
   grid-area: about;
   min-width: 0;
 }
-.home-footer-brand {
+.home-footer-about .home-footer-brand {
   display: inline-block;
+  color: var(--foreground);
   font:
     550 16px var(--font-cinzel),
     serif;
@@ -254,15 +256,20 @@
   font-size: 12px;
   line-height: 1.6;
 }
-.home-footer p + p {
-  margin-top: 4px;
+.home-footer-credits {
+  min-width: 0;
+  margin-top: 18px;
+}
+.home-footer-legal {
+  grid-area: legal;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
 }
 .home-footer-links {
   grid-area: links;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, max-content));
-  justify-content: end;
-  column-gap: 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   font-size: 13px;
   color: #c3d1e6;
 }
@@ -283,21 +290,49 @@
 }
 .home-footer-sponsor {
   grid-area: sponsor;
-  border-top: 1px solid var(--line);
-  padding-top: 16px;
+  justify-self: center;
 }
-/* El crédito llega como una insignia en columna; en el pie se lee como una
-   línea: banderín pequeño y la frase al lado. */
-.home-footer-sponsor .home-sponsor-credit {
-  flex-direction: row;
+/* La insignia llega en columna y así se queda en el pie: rótulo, escudo grande
+   y firma, el mismo orden y el mismo tamaño que en el pie heredado. El margen
+   negativo del escudo cancela el aire transparente que el PNG trae de fábrica,
+   para que el nombre no flote lejos de la insignia. */
+.home-footer .home-sponsor-credit {
   align-items: center;
-  gap: 10px;
+  gap: 0;
   color: #b5c5dc;
   font-size: 12px;
 }
-.home-footer-sponsor .home-sponsor-credit img {
-  width: 36px;
-  height: 36px;
+.home-footer .home-sponsor-credit img {
+  width: 96px;
+  height: 96px;
+  margin-block: -6px -16px;
+}
+.home-footer .home-sponsor-label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.home-footer .home-sponsor-name {
+  color: var(--foreground);
+  font:
+    550 16px/1.2 var(--font-cinzel),
+    serif;
+}
+@media (min-width: 1024px) {
+  .home-footer-inner {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "about sponsor links"
+      "legal legal legal";
+    align-items: center;
+    gap: 24px 32px;
+  }
+  .home-footer-links {
+    justify-self: end;
+    align-items: flex-end;
+  }
 }
 /* Barra de destinos de móvil. Es la misma navegación de la cabecera resuelta
    como pestañas: los siete destinos siempre a la vista y al alcance del pulgar.
@@ -1297,7 +1332,10 @@
   background: #0c1727;
 }
 .home-objective-content {
-  padding: 20px;
+  position: relative;
+  /* El relleno derecho reserva la columna del control redondo: 96 de ancho,
+     20 del propio relleno y 32 de hueco con el contenido. */
+  padding: 20px 148px 20px 20px;
 }
 .home-objective-content h3 {
   font-size: 14px;
@@ -1391,14 +1429,43 @@
   line-height: 1.6;
   margin-bottom: 12px;
 }
-.home-objective-content > a {
-  display: inline-flex;
+/* La ficha del jugador es el único destino del panel: un control redondo
+   anclado arriba a la derecha, a la altura de la cabecera, con el rótulo debajo.
+   Comparte el relleno del panel (20 px por arriba y por la derecha). */
+.home-objective-profile {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12px;
-  margin-top: 14px;
-  min-height: 32px;
+  gap: 8px;
+  width: 96px;
+  color: var(--accent-strong);
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: center;
+}
+.home-objective-profile-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface-raised);
+  transition:
+    border-color 0.2s,
+    color 0.2s,
+    background-color 0.2s;
+}
+.home-objective-profile:is(:hover, :focus-visible) .home-objective-profile-icon {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.home-objective-profile-label {
+  text-wrap: balance;
 }
 .home-objective-tooltip {
   position: fixed;
@@ -1680,13 +1747,6 @@
   .home-header-actions {
     margin-left: auto;
   }
-  .home-footer-inner {
-    flex-direction: column;
-  }
-  .home-footer nav {
-    flex-wrap: wrap;
-    gap: 8px 24px;
-  }
   .home-skeleton {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1874,6 +1934,14 @@
   .home-objective-content {
     padding: 16px 12px;
   }
+  /* En móvil el panel no tiene ancho para dos columnas: el control sube al
+     principio y se centra, en lugar de robarle la derecha a los objetivos. */
+  .home-objective-profile {
+    position: static;
+    width: 100%;
+    margin-bottom: 16px;
+    transform: none;
+  }
   .home-detail-stats {
     gap: 16px 20px;
   }
@@ -1947,8 +2015,7 @@
   .home-footer-inner {
     padding: 24px 16px 40px;
   }
-  .home-footer nav {
-    gap: 0 16px;
+  .home-footer-links {
     font-size: 12px;
   }
   .home-skeleton-title {
@@ -2193,30 +2260,7 @@
     padding-bottom: calc(53px + env(safe-area-inset-bottom) + 32px);
   }
   .home-footer-inner {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "about"
-      "links"
-      "sponsor";
-    gap: 0;
-    padding: 0 32px calc(53px + env(safe-area-inset-bottom) + 24px);
-  }
-  .home-footer-about {
-    padding-top: 24px;
-  }
-  .home-footer-summary {
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid var(--line);
-  }
-  .home-footer-links {
-    grid-template-columns: minmax(0, 1fr);
-    margin-top: 18px;
-    padding-top: 10px;
-    border-top: 1px solid var(--line);
-  }
-  .home-footer-sponsor {
-    margin-top: 14px;
+    padding: 24px 32px calc(53px + env(safe-area-inset-bottom) + 24px);
   }
   html:has(.league-home) {
     scroll-padding-bottom: 5rem;

@@ -118,14 +118,27 @@ export function readUploadedVideoIds(payload: unknown): string[] {
 }
 
 /**
- * ¿Hay algún directo entre los items de `videos.list`?
+ * Lo que se necesita de YouTube para la **evidencia por partida** (issue 261): si hay
+ * un directo y su título.
  *
- * El criterio vive en `videoIsLive()`: el `snippet` diciendo `live` **y** sin
- * `actualEndTime`. Un payload sin `items` no se lee como "no hay directo": es un
- * fallo, porque no se puede distinguir "no hay vídeos" de "esto no es la respuesta
- * que esperaba".
+ * YouTube no publica una categoría de juego específica, así que el título es la única
+ * señal de que se está emitiendo Age of Empires IV. `title` es el del vídeo en
+ * directo; si no hay ninguno, `null`.
  */
-export function anyVideoIsLive(payload: unknown): boolean {
+export type YouTubeLiveDetails = {
+  live: boolean;
+  title: string | null;
+};
+
+/**
+ * Los detalles del primer vídeo en directo de `videos.list`.
+ *
+ * El criterio de "está emitiendo" vive en `videoIsLive()`: el `snippet` diciendo
+ * `live` **y** sin `actualEndTime`. Un payload sin `items` no se lee como "no hay
+ * directo": es un fallo, porque no se puede distinguir "no hay vídeos" de "esto no es
+ * la respuesta que esperaba".
+ */
+export function readLiveVideoDetails(payload: unknown): YouTubeLiveDetails {
   if (!isRecord(payload) || !Array.isArray(payload.items)) {
     throw new StreamsError(
       "YouTube no devolvió la forma esperada en videos.list (falta `items`).",
@@ -133,7 +146,24 @@ export function anyVideoIsLive(payload: unknown): boolean {
     );
   }
 
-  return payload.items.some((item) => videoIsLive(item));
+  const live = payload.items.find((item) => videoIsLive(item));
+
+  if (live === undefined) {
+    return { live: false, title: null };
+  }
+
+  const snippet = isRecord(live) ? live.snippet : undefined;
+  const title =
+    isRecord(snippet) && typeof snippet.title === "string" && snippet.title.trim() !== ""
+      ? snippet.title.trim()
+      : null;
+
+  return { live: true, title };
+}
+
+/** ¿Hay algún directo entre los items de `videos.list`? */
+export function anyVideoIsLive(payload: unknown): boolean {
+  return readLiveVideoDetails(payload).live;
 }
 
 function readId(value: unknown): string | null {
@@ -255,6 +285,23 @@ export async function isYoutubeStreamLive(
   config: StreamsConfig = getStreamsConfig(),
   options: StreamsRequestOptions = {},
 ): Promise<boolean> {
+  return (await getYoutubeStreamLiveDetails(uploadsPlaylistId, http, config, options)).live;
+}
+
+/**
+ * El directo de una playlist de subidas, **con su título**, que es lo que necesita la
+ * evidencia por partida.
+ *
+ * Comparte con `isYoutubeStreamLive()` las mismas tres peticiones y el mismo criterio;
+ * la única diferencia es que devuelve el título del vídeo en directo en lugar de solo
+ * el booleano. Se hace así para no pagar dos veces la cuota en una misma pasada.
+ */
+export async function getYoutubeStreamLiveDetails(
+  uploadsPlaylistId: string,
+  http: StreamsHttpClient,
+  config: StreamsConfig = getStreamsConfig(),
+  options: StreamsRequestOptions = {},
+): Promise<YouTubeLiveDetails> {
   const uploadsUrl = new URL(`${config.youtubeApiBase}/playlistItems`);
 
   uploadsUrl.searchParams.set("part", "contentDetails");
@@ -265,7 +312,7 @@ export async function isYoutubeStreamLive(
   const ids = readUploadedVideoIds(await http.fetchJson(uploadsUrl, options));
 
   if (ids.length === 0) {
-    return false;
+    return { live: false, title: null };
   }
 
   const videosUrl = new URL(`${config.youtubeApiBase}/videos`);
@@ -279,7 +326,7 @@ export async function isYoutubeStreamLive(
   videosUrl.searchParams.set("id", ids.join(","));
   videosUrl.searchParams.set("key", config.youtubeApiKey ?? "");
 
-  return anyVideoIsLive(await http.fetchJson(videosUrl, options));
+  return readLiveVideoDetails(await http.fetchJson(videosUrl, options));
 }
 
 /**
@@ -303,6 +350,25 @@ export async function isYoutubeChannelLive(
   options: StreamsRequestOptions = {},
   now: Date = new Date(),
 ): Promise<boolean | null> {
+  const details = await getYoutubeChannelDetails(handle, http, config, options, now);
+
+  return details === null ? null : details.live;
+}
+
+/**
+ * El directo de un canal de YouTube **con su título**, o `null` si no se puede saber.
+ *
+ * Los dos `null` son los mismos que en `isYoutubeChannelLive()`: el handle que la API
+ * dice que no existe devuelve `{ live: false, title: null }` (es una respuesta), y la
+ * falta de clave o de playlist de subidas devuelve `null` (no se sabe).
+ */
+export async function getYoutubeChannelDetails(
+  handle: string,
+  http: StreamsHttpClient,
+  config: StreamsConfig = getStreamsConfig(),
+  options: StreamsRequestOptions = {},
+  now: Date = new Date(),
+): Promise<YouTubeLiveDetails | null> {
   if (config.youtubeApiKey === null) {
     return null;
   }
@@ -313,7 +379,7 @@ export async function isYoutubeChannelLive(
     // No es un fallo: YouTube conoce la API y ha dicho que ese handle no existe. Es
     // un `false` legítimo, y además la resolución ya quedó cacheada para no repetir
     // la pregunta cada cinco minutos.
-    return false;
+    return { live: false, title: null };
   }
 
   if (channel.uploadsPlaylistId === null) {
@@ -322,5 +388,5 @@ export async function isYoutubeChannelLive(
     return null;
   }
 
-  return isYoutubeStreamLive(channel.uploadsPlaylistId, http, config, options);
+  return getYoutubeStreamLiveDetails(channel.uploadsPlaylistId, http, config, options);
 }

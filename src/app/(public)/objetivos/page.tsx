@@ -58,7 +58,6 @@ export default async function ObjectivesPage({
       <>
         <header className="league-page-intro">
           <h1>Objetivos</h1>
-          <p>Logros para completar y competiciones para liderar.</p>
         </header>
         <div className="catalog-layout">
           <aside className="catalog-context" aria-label="Enlaces de apoyo">

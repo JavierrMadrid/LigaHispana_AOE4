@@ -5,7 +5,7 @@ import { AdminActionType, AlertKind, AlertRule, MatchResult, ObjectiveLeadKind, 
 import { ALERT_RULE_LABELS, alertEditionWhere, anchorInstant, readAlertsRuleset, type AlertsThresholds } from "@/lib/alerts";
 import { db } from "@/lib/db";
 import { readFromDatabase, type PublicRead } from "@/lib/db-errors";
-import { describeTeamSize, formatRelativeTime, teamSizesFromRawJson } from "@/lib/format";
+import { describeTeamSize, teamSizesFromRawJson } from "@/lib/format";
 import {
   compareFeedInstants,
   historyFeedPage,
@@ -35,7 +35,12 @@ import {
   type ScoringRuleset,
 } from "@/lib/scoring";
 import { isSyncTraceStale, readGamesCursor, readSyncRunTrace, type GamesBatchError, type SyncRunTrace } from "@/lib/settings";
+import {
+  readMatchStreamEvidence,
+  type MatchStreamEvidence,
+} from "@/lib/streams/evidence";
 import { backfillProgressStalled } from "@/lib/aoe4world/sync";
+import { syncHeadline } from "@/lib/sync-headline";
 
 /**
  * Capa de lectura del panel de administración.
@@ -694,11 +699,18 @@ export type SyncHealth = {
    * en el que la web pública puede estar enseñando una clasificación vieja.
    */
   degraded: boolean;
-  /** Aprobados con la ventana del torneo todavía incompleta. */
+  /**
+   * Número **vivo** de participantes en `APPROVED`. No sale del rastro: el rastro
+   * es la foto de la última pasada y después se pueden aprobar más.
+   */
+  approvedPlayers: number;
+  /** Aprobados con la ventana del torneo todavía incompleta, ahora mismo. */
   backfillPending: number;
   /**
-   * `true` si el relleno lleva 7 pasadas truncando o su mínimo lleva 24 h sin
-   * bajar. `null` = sin medir (rastro viejo, rastro ausente o sin cursor).
+   * `true` si el relleno lleva 7 pasadas truncando o su baseline lleva 24 h sin
+   * moverse. Un relleno que solo ha **crecido** por aprobaciones nuevas no cuenta:
+   * el crecimiento se absorbe como baseline en la pasada siguiente.
+   * `null` = sin medir (rastro viejo, rastro ausente o sin cursor).
    */
   backfillStalled: boolean | null;
   /** Errores de lote del último rastro, con su número y su rango de ids. */
@@ -725,12 +737,16 @@ export type SyncHealth = {
  */
 export async function getSyncHealth(): Promise<PublicRead<SyncHealth>> {
   return readFromDatabase("admin/getSyncHealth", async () => {
-    const [trace, cursor] = await Promise.all([readSyncRunTrace(), readGamesCursor()]);
+    // Los dos contadores son **vivos** y se leen a la vez que el rastro: el rastro
+    // es la foto de la última pasada y una aprobación posterior no aparece en él.
+    const [trace, cursor, approvedPlayers, backfillPending] = await Promise.all([
+      readSyncRunTrace(),
+      readGamesCursor(),
+      db.player.count({ where: { status: "APPROVED" } }),
+      db.player.count({ where: { status: "APPROVED", windowComplete: false } }),
+    ]);
     const stale = isSyncTraceStale(trace);
     const now = new Date();
-    const backfillPending = await db.player.count({
-      where: { status: "APPROVED", windowComplete: false },
-    });
     const backfillStalled =
       trace !== null && !stale && cursor !== null
         ? backfillProgressStalled(cursor, backfillPending, now)
@@ -749,67 +765,15 @@ export async function getSyncHealth(): Promise<PublicRead<SyncHealth>> {
       lastSuccessAt: trace?.lastSuccessAt ?? null,
       stale,
       degraded,
+      approvedPlayers,
       backfillPending,
       backfillStalled,
       gamesBatchErrors: trace?.gamesBatchErrors ?? [],
       apiNotice: trace?.apiNotice ?? null,
       gamesCursor: trace?.gamesCursor ?? null,
-      headline: syncHeadline(trace, stale, backfillPending),
+      headline: syncHeadline(trace, { stale, backfillPending, approvedPlayers }),
     };
   });
-}
-
-/**
- * La frase del estado, en un solo sitio.
- *
- * El orden no es arbitrario: primero «nunca ha corrido» y «no ha corrido hace
- * rato», que son los dos estados en los que no hay nada que mirar, y después si la
- * última pasada salió bien. Un fallo de la última pasada solo se cuenta junto a una
- * pasada que sí ocurrió, así que los dos casos van juntos.
- */
-function syncHeadline(
-  trace: SyncRunTrace | null,
-  stale: boolean,
-  backfillPending: number,
-): string {
-  if (trace === null) {
-    return "El sincronizador todavía no ha escrito ninguna pasada.";
-  }
-
-  if (stale) {
-    return `La última pasada es de ${formatRelativeTime(new Date(trace.finishedAt))} y no se ha escrito ninguna desde entonces.`;
-  }
-
-  // El contador vive en la línea de detalle del panel (`backfillPending`), no
-  // aquí: si se repitiera en el titular, la misma tarjeta diría dos veces el
-  // mismo número con dos redacciones distintas.
-  const relleno =
-    trace.gamesBatchesIncomplete > 0 || backfillPending > 0
-      ? " El relleno de la ventana sigue en curso."
-      : "";
-  const fallidos = trace.playersFailed + trace.playersCancelled;
-
-  if (fallidos === 0 && trace.ladderError === null && trace.scoringError === null) {
-    return `La última pasada salió bien: ${trace.playersOk} de ${trace.playersTotal} jugadores y ${trace.newMatches} partidas nuevas.${relleno}`;
-  }
-
-  const partes: string[] = [];
-
-  if (fallidos > 0) {
-    partes.push(
-      `${fallidos} de ${trace.playersTotal} jugadores no se han podido sincronizar`,
-    );
-  }
-
-  if (trace.ladderError !== null) {
-    partes.push("la ladder no se ha refrescado");
-  }
-
-  if (trace.scoringError !== null) {
-    partes.push("no se ha podido recalcular la clasificación");
-  }
-
-  return `La última pasada salió a medias: ${partes.join(", ")}.${relleno}`;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -2016,5 +1980,151 @@ export async function getAdminAlertRules(): Promise<PublicRead<AdminAlertRules>>
       thresholds: alerts.thresholds,
       window: scoring.window,
     };
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Revisión de directos                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Los filtros de la revisión de directos (issue 261).
+ *
+ * `all` no filtra; `missing` son las partidas comprobadas **sin** evidencia
+ * (`streamVerified = false`), que son las que disparan la alerta y las que el admin
+ * viene a revisar; `verified` las que ya están verificadas (automática o a mano), y
+ * `unchecked` las que no se llegaron a comprobar (`null`).
+ */
+export type AdminMatchStreamFilter = "all" | "missing" | "verified" | "unchecked";
+
+export type AdminMatchStreamQuery = AdminPageQuery & {
+  /** Uno de `AdminMatchStreamFilter`; lo que no vale se lee como `all`. */
+  filter?: AdminQueryParam;
+};
+
+/** El filtro de la URL, ya validado. Lo que no se reconoce es `all`. */
+export function readMatchStreamFilter(value: AdminQueryParam): AdminMatchStreamFilter {
+  const raw = readSingleParam(value);
+
+  return raw === "missing" || raw === "verified" || raw === "unchecked" ? raw : "all";
+}
+
+/**
+ * Una partida en la pantalla de revisión de directos.
+ *
+ * Lleva lo que la tabla necesita para decidir y para pintar la alerta: el jugador y el
+ * rival, la fecha y el resultado, y la evidencia ya leída (con sus muestras) más el
+ * VOD de la revisión manual. `streamEvidence` se publica como objeto validado, no como
+ * el `Json` crudo, para que la interfaz no tenga que comprobar la forma.
+ */
+export type AdminMatchStreamRow = {
+  matchId: string;
+  gameId: string;
+  playerId: string;
+  playerName: string;
+  playerProfileId: number;
+  opponentName: string | null;
+  opponentProfileId: number | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+  result: MatchResult | null;
+  mode: string | null;
+  /** `null` = sin comprobar; `true` = verificada; `false` = comprobada sin evidencia. */
+  streamVerified: boolean | null;
+  streamEvidence: MatchStreamEvidence | null;
+  streamManualUrl: string | null;
+  streamManualAt: Date | null;
+};
+
+/**
+ * Listado paginado de partidas para revisar la evidencia de directo.
+ *
+ * Solo partidas **terminadas** de aprobados y de la ventana del torneo activo: la
+ * pantalla es para revisar lo jugado, no el histórico de otra edición. El orden es de
+ * la más reciente a la más antigua, con `id` de desempate para que la paginación no
+ * repita ni pierda filas.
+ *
+ * No publica el número de páginas de cada filtro, sino el del filtro pedido: es el
+ * mismo contrato que el resto de listas del panel (`AdminPage`).
+ */
+export async function getAdminMatchStreams(
+  query: AdminMatchStreamQuery = {},
+): Promise<PublicRead<AdminPage<AdminMatchStreamRow, { filter: AdminMatchStreamFilter }>>> {
+  return readFromDatabase("admin/getAdminMatchStreams", async () => {
+    const page = readBoundedInt(query.page, { min: 1, max: 100_000, fallback: 1 });
+    const pageSize = readBoundedInt(query.pageSize, {
+      min: 1,
+      max: MAX_PAGE_SIZE,
+      fallback: DEFAULT_PAGE_SIZE,
+    });
+    const filter = readMatchStreamFilter(query.filter);
+    const { from, to } = windowBounds((await readRuleset()).window);
+
+    const where: Prisma.MatchWhereInput = {
+      finishedAt: { not: null },
+      startedAt: { gte: from, ...(to === null ? {} : { lt: to }) },
+      player: { status: PlayerStatus.APPROVED },
+      ...(filter === "missing" ? { streamVerified: false } : {}),
+      ...(filter === "verified" ? { streamVerified: true } : {}),
+      ...(filter === "unchecked"
+        ? { streamVerified: null, streamManualAt: null }
+        : {}),
+    };
+
+    return adminPage<AdminMatchStreamRow, { filter: AdminMatchStreamFilter }>(
+      async (wanted) => {
+        const skip = (wanted - 1) * pageSize;
+
+        const [total, rows] = await Promise.all([
+          db.match.count({ where }),
+          db.match.findMany({
+            where,
+            orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+            skip,
+            take: pageSize,
+            select: {
+              id: true,
+              gameId: true,
+              playerId: true,
+              opponentName: true,
+              opponentProfileId: true,
+              startedAt: true,
+              finishedAt: true,
+              result: true,
+              mode: true,
+              streamVerified: true,
+              streamEvidence: true,
+              streamManualUrl: true,
+              streamManualAt: true,
+              player: { select: { name: true, profileId: true } },
+            },
+          }),
+        ]);
+
+        return {
+          total,
+          rows: rows.map((row) => ({
+            matchId: row.id,
+            gameId: row.gameId,
+            playerId: row.playerId,
+            playerName: row.player.name,
+            playerProfileId: row.player.profileId,
+            opponentName: row.opponentName,
+            opponentProfileId: row.opponentProfileId,
+            startedAt: row.startedAt,
+            finishedAt: row.finishedAt,
+            result: row.result,
+            mode: row.mode,
+            streamVerified: row.streamVerified,
+            streamEvidence: readMatchStreamEvidence(row.streamEvidence),
+            streamManualUrl: row.streamManualUrl,
+            streamManualAt: row.streamManualAt,
+          })),
+        };
+      },
+      page,
+      pageSize,
+      { filter },
+    );
   });
 }
