@@ -5,7 +5,7 @@ import { ArrowLeft } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
 import { NewsArchiveIndex } from "@/components/news-archive-index";
 import { NewsDate } from "@/components/news-date";
 import { renderNewsBody } from "@/lib/news";
-import { getPublishedPost, listPublishedPosts } from "@/lib/news-store";
+import { getPublishedPostPublic, listPublishedPostsPublic } from "@/lib/public-news";
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +31,8 @@ export default async function NewsPostPage({ params }: NewsPostPageProps) {
   // listado, con la entrada que se está leyendo marcada. Si el archivo no se
   // puede leer, la noticia se lee igual, sin rail.
   const [post, posts] = await Promise.all([
-    getPublishedPost(slug).catch(() => null),
-    listPublishedPosts().catch(() => []),
+    getPublishedPostPublic(slug).catch(() => null),
+    listPublishedPostsPublic().catch(() => []),
   ]);
 
   if (post === null) {
@@ -80,7 +80,7 @@ export default async function NewsPostPage({ params }: NewsPostPageProps) {
 /** El título de la pestaña es el de la noticia; si no existe, el de la sección. */
 export async function generateMetadata({ params }: NewsPostPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const post = await getPublishedPost(slug).catch(() => null);
+  const post = await getPublishedPostPublic(slug).catch(() => null);
 
   if (post === null) {
     return { title: "Noticias" };
