@@ -159,6 +159,27 @@ export function uniqueViolationOn(error: unknown, column: string): boolean {
 }
 
 /**
+ * ¿El fallo es un valor que no cabe en el tipo de su columna?
+ *
+ * Prisma lo señala con `P2020` (`Value out of range for the type`) **antes de
+ * enviar la consulta**, al convertir el parámetro: no es una base caída, es un
+ * dato de entrada que no puede existir. Quien llama puede devolverlo como error
+ * de campo en vez de pedir que se reintente, que es lo único que se puede hacer
+ * con un valor imposible.
+ *
+ * Se lee `code` sin mirar la clase del error, por el mismo motivo que
+ * `uniqueViolationOn`: así funciona igual con el error real de Prisma y con
+ * cualquier otro que traiga la misma forma.
+ */
+export function valueOutOfRange(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+
+  return (error as { code?: unknown }).code === "P2020";
+}
+
+/**
  * Ejecuta una lectura de la base de datos y devuelve un `PublicRead`.
  *
  * El `scope` va al log y describe la lectura, no la pantalla. Lo que se ejecuta

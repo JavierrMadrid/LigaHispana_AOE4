@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { findCountryIsoConflict, readCountries, type CountryIsoConflict } from "@/lib/countries";
 import { db } from "@/lib/db";
 import { readEditionConfig } from "@/lib/edition";
-import { logDatabaseFailure, uniqueViolationOn } from "@/lib/db-errors";
+import { logDatabaseFailure, uniqueViolationOn, valueOutOfRange } from "@/lib/db-errors";
 import { DISCORD_LINK_TTL_SECONDS, getDiscordConfig, isDiscordOAuthConfigured } from "@/lib/discord/env";
 import { DISCORD_LINK_COOKIE, verifyDiscordLink, type DiscordLink } from "@/lib/discord/link";
 import { Prisma } from "@/generated/prisma/client";
@@ -20,6 +20,7 @@ import {
   parseProfileId,
   parseTwitchChannel,
   parseYoutubeChannel,
+  PROFILE_ID_MAX,
 } from "@/lib/player-input";
 import {
   RESUBMITTABLE_PLAYER_STATUSES,
@@ -142,6 +143,14 @@ const DATABASE_UNAVAILABLE_MESSAGE =
 const UNKNOWN_PROFILE_ERROR =
   "No encontramos ese perfil en AoE4World. Revisa el número: es el que aparece " +
   "en la URL de tu perfil, aoe4world.com/players.";
+
+/**
+ * Un valor que no cabe en `Player.profileId` (`int4`) no es "un número": es el
+ * número equivocado. Decirlo así evita que quien pega su SteamID crea que el
+ * formulario está roto.
+ */
+const PROFILE_ID_OUT_OF_RANGE_ERROR =
+  "Ese número no es el Profile ID de AoE4World: es el que aparece en la URL de tu perfil, aoe4world.com/players.";
 
 const PROFILE_UNAVAILABLE_MESSAGE =
   "No hemos podido comprobar el perfil ahora mismo. Inténtalo en unos minutos.";
@@ -737,7 +746,9 @@ export async function registerPlayer(
 
   if (profileId === null) {
     fieldErrors.profileId =
-      "El Profile ID de AoE4World debe ser un número.";
+      Number(profileIdRaw) > PROFILE_ID_MAX
+        ? PROFILE_ID_OUT_OF_RANGE_ERROR
+        : "El Profile ID de AoE4World debe ser un número.";
   }
 
   if (name === null) {
@@ -873,6 +884,22 @@ export async function registerPlayer(
       select: { id: true, status: true },
     });
   } catch (error) {
+    // Un `P2020` aquí no es una caída de la base: Prisma rechaza el parámetro
+    // antes de consultar porque el Profile ID no cabe en `int4`. Se devuelve
+    // como error de campo y no se registra con `[db]`, para que ese prefijo siga
+    // significando "la base ha fallado".
+    if (valueOutOfRange(error)) {
+      console.warn(
+        "[participar] El Profile ID no cabe en la columna: se devuelve como error de campo.",
+      );
+
+      return {
+        status: "error",
+        message: "Revisa los campos marcados para completar la inscripción.",
+        fieldErrors: { profileId: PROFILE_ID_OUT_OF_RANGE_ERROR },
+      };
+    }
+
     logDatabaseFailure("participar/duplicado", error);
 
     return { status: "error", message: DATABASE_UNAVAILABLE_MESSAGE, fieldErrors: {} };

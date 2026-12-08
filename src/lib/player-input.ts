@@ -80,7 +80,16 @@ const EMAIL_LABEL = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$/;
 /** La última etiqueta tiene que ser alfabética: así se descarta "a@b.c" o "a@b.1". */
 const EMAIL_TLD = /^[A-Za-z]{2,}$/;
 
-/** Identificador de perfil de AoE4World: solo dígitos y mayor que cero. */
+/**
+ * Tope del `Profile ID` de AoE4World: el máximo de un `int4`, que es el tipo de
+ * `Player.profileId`. Un valor mayor no cabe en la columna y Prisma lo rechaza
+ * con `P2020` ("Value out of range for the type") antes de llegar a Postgres,
+ * así que se descarta aquí, como campo inválido, en vez de dejar que la acción
+ * lo confunda con una caída de la base de datos.
+ */
+export const PROFILE_ID_MAX = 2_147_483_647;
+
+/** Identificador de perfil de AoE4World: solo dígitos, mayor que cero y que quepa en `int4`. */
 export function parseProfileId(value: FormDataEntryValue | null) {
   const raw = String(value ?? "").trim();
 
@@ -90,7 +99,11 @@ export function parseProfileId(value: FormDataEntryValue | null) {
 
   const profileId = Number(raw);
 
-  return profileId > 0 ? profileId : null;
+  return Number.isSafeInteger(profileId) &&
+    profileId > 0 &&
+    profileId <= PROFILE_ID_MAX
+    ? profileId
+    : null;
 }
 
 /** Nombre público: obligatorio y de 64 caracteres como mucho. */

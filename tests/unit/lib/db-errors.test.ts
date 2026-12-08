@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { uniqueViolationOn } from "@/lib/db-errors";
+import { uniqueViolationOn, valueOutOfRange } from "@/lib/db-errors";
 
 /**
  * Qué unicidad saltó cuando Prisma avisa con `P2002`.
@@ -58,5 +58,28 @@ describe("uniqueViolationOn", () => {
     expect(uniqueViolationOn(Object.assign(new Error("x"), { code: "P2002" }), "discordUsername")).toBe(
       false,
     );
+  });
+});
+
+/**
+ * `P2020` no es "la base ha fallado": es un parámetro que no cabe en el tipo de
+ * la columna, y Prisma lo rechaza antes de consultar. Distinguirlo es lo que
+ * permite devolverlo como error de campo en vez de pedir que se reintente.
+ */
+describe("valueOutOfRange", () => {
+  it("reconoce el `P2020` de Prisma", () => {
+    const error = Object.assign(new Error("Value out of range for the type"), {
+      code: "P2020",
+    });
+
+    expect(valueOutOfRange(error)).toBe(true);
+  });
+
+  it("no confunde otros códigos ni valores que no son errores", () => {
+    expect(valueOutOfRange(Object.assign(new Error("nope"), { code: "P2002" }))).toBe(false);
+    expect(valueOutOfRange(new Error("nope"))).toBe(false);
+    expect(valueOutOfRange(null)).toBe(false);
+    expect(valueOutOfRange(undefined)).toBe(false);
+    expect(valueOutOfRange("P2020")).toBe(false);
   });
 });
