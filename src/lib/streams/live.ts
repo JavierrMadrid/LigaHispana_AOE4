@@ -5,7 +5,9 @@ import type { TwitchStreamCard, TwitchStreamsRead } from "@/lib/streams/twitch";
  *
  * Cada plataforma se reduce a su canal y su señal de directo porque es todo lo que
  * hace falta para decidir si el participante entra y con qué enlaces: el estado de
- * YouTube y Kick lo escribe el worker en la base y el de Twitch viene de la ladder.
+ * las tres plataformas lo escribe el worker en la base (el de Twitch, solo si hay
+ * credenciales; si no, lo dejó la ladder). La tarjeta de Helix manda sobre el flag de
+ * Twitch cuando la consulta salió bien.
  */
 export type LiveParticipant = {
   profileId: number;
@@ -59,9 +61,15 @@ export function mergeLiveStreams(
 ): LiveStreamEntry[] {
   // Las tarjetas de Twitch ya llegan ordenadas por audiencia: con dos logins del mismo
   // jugador se conserva la primera, que es la más vista.
+  //
+  // Con `unavailable` no son prueba de directo: pueden venir del respaldo de la
+  // liga (sin credenciales) o de una consulta que falló, y ahí lo único que vale es
+  // la señal que ya había en la fila.
   const cards = new Map<number, TwitchStreamCard>();
-  for (const card of twitch.streams) {
-    if (!cards.has(card.profileId)) cards.set(card.profileId, card);
+  if (twitch.status === "ok") {
+    for (const card of twitch.streams) {
+      if (!cards.has(card.profileId)) cards.set(card.profileId, card);
+    }
   }
 
   const seen = new Set<number>();
@@ -69,13 +77,19 @@ export function mergeLiveStreams(
   for (const participant of participants) {
     if (seen.has(participant.profileId)) continue;
     seen.add(participant.profileId);
-    const platforms = PLATFORM_ORDER.filter((platform) => participant[platform]?.live === true);
+    // Una tarjeta de Helix prueba que el canal está emitiendo aunque la columna diga
+    // `false` (la ladder solo conoce el vínculo del perfil de AoE4World). Si la fila
+    // no tiene canal de Twitch, la tarjeta se ignora: no hay enlace que enseñar.
+    const card = participant.twitch === null ? null : (cards.get(participant.profileId) ?? null);
+    const twitchLive = participant.twitch?.live === true || card !== null;
+    const platforms = PLATFORM_ORDER.filter(
+      (platform) => participant[platform]?.live === true || (platform === "twitch" && twitchLive),
+    );
     if (platforms.length === 0) continue;
-    const card = participant.twitch?.live ? (cards.get(participant.profileId) ?? null) : null;
     // El canal se copia solo de las plataformas vivas: así la vista enlaza sin volver
     // a cruzar la fila de clasificación y un canal apagado no se cuela por descuido.
     const channels = {
-      twitch: participant.twitch?.live ? participant.twitch.channel : null,
+      twitch: twitchLive ? (participant.twitch?.channel ?? null) : null,
       youtube: participant.youtube?.live ? participant.youtube.channel : null,
       kick: participant.kick?.live ? participant.kick.channel : null,
     };

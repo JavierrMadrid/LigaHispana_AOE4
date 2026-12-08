@@ -9,13 +9,14 @@ import { Callout } from "@/components/admin/callout";
 import { SectionCard } from "@/components/admin/section";
 import { ActionFeedbackProvider } from "@/components/action-feedback";
 import { EmptyState } from "@/components/empty-state";
-import { getAdminParticipants, getSyncHealth } from "@/lib/admin";
+import { getAdminParticipants, getSyncHealth, type AdminParticipant } from "@/lib/admin";
 import { getAdminAccess, requireAdmin } from "@/lib/auth";
 import { DEFAULT_COUNTRIES, readCountries } from "@/lib/countries";
 import { db } from "@/lib/db";
 import { missingDiscordVerificationEnv } from "@/lib/discord/env";
 import { DEFAULT_REGISTRATION_OPEN } from "@/lib/registration-open";
 import { RULESET_VERSION } from "@/lib/scoring";
+import { resolveTwitchChannel } from "@/lib/stream-channels";
 import { readRegistrationOpen } from "@/lib/settings";
 
 export const metadata: Metadata = {
@@ -43,6 +44,25 @@ function backfillDetail(pending: number, stalled: boolean | null): string {
   const estado = stalled ? "Relleno atascado" : "Relleno en curso";
 
   return `${estado}: ${pending} jugador(es) pendiente(s).`;
+}
+
+/**
+ * Canal de Twitch de una fila de la cola de pendientes, con su origen.
+ *
+ * Se resuelve igual que en el listado y que en la portada: el declarado manda y,
+ * si no hay, vale el que publica AoE4World. Omitirlo dejaba sin dato a quien solo
+ * tiene el segundo, que es justo a quien la portada ya le enlaza.
+ */
+function twitchDetail(player: AdminParticipant): string | null {
+  const twitch = resolveTwitchChannel(player.twitchChannel, player.twitchUrl);
+
+  if (twitch === null) {
+    return null;
+  }
+
+  return twitch.source === "aoe4world"
+    ? ` · Twitch vía AoE4World (${twitch.channel})`
+    : ` · Twitch ${twitch.channel}`;
 }
 
 /**
@@ -287,7 +307,7 @@ export default async function AdminPage() {
                       <p className="mt-0.5 break-all text-xs text-muted">
                         AoE4World {player.profileId}
                         {player.contactEmail !== null ? ` · ${player.contactEmail}` : ""}
-                        {player.twitchChannel !== null ? ` · Twitch ${player.twitchChannel}` : ""}
+                        {twitchDetail(player)}
                       </p>
                       <VerificationBadge player={player} className="mt-1" />
                     </div>

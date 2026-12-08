@@ -105,6 +105,35 @@ export function normalizeTwitchChannel(value: string | null | undefined): string
 }
 
 /**
+ * Canal de Twitch efectivo de un participante, con el origen de dónde sale.
+ *
+ * El declarado (lo que escribió la persona o el admin en el panel) manda; si no
+ * es un canal válido se usa el `twitchUrl` que publica AoE4World en el perfil.
+ * Son **dos intentos distintos**, no dos formas de decir "no hay canal", y por
+ * eso `normalizeTwitchChannel` se aplica a los dos: un canal declarado ilegible
+ * no puede tapar el del perfil.
+ *
+ * El origen se devuelve porque el panel de admin lo enseña en lectura sola: sin
+ * él no se puede distinguir un canal que alguien declaró de uno que solo está en
+ * AoE4World, y el panel acabaría pareciendo vacío para quien solo tiene el
+ * segundo (el caso que motivó este helper).
+ */
+export function resolveTwitchChannel(
+  declared: string | null | undefined,
+  profileUrl: string | null | undefined,
+): { channel: string; source: "declared" | "aoe4world" } | null {
+  const fromDeclared = normalizeTwitchChannel(declared);
+
+  if (fromDeclared !== null) {
+    return { channel: fromDeclared, source: "declared" };
+  }
+
+  const fromProfile = normalizeTwitchChannel(profileUrl);
+
+  return fromProfile === null ? null : { channel: fromProfile, source: "aoe4world" };
+}
+
+/**
  * Handle del canal de YouTube en minúsculas y **sin arroba**, o `null`.
  *
  * Las URL `/c/…` y `/user/…` devuelven `null` siempre: el identificador del canal

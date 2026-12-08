@@ -124,11 +124,39 @@ describe("mergeLiveStreams", () => {
   it("no incluye a quien no tiene ninguna plataforma viva", () => {
     const rows = [
       participant(1, "Sin canales"),
-      participant(2, "Apagada", { twitch: offline("gina") }),
+      participant(2, "Apagada"),
       participant(3, "Gina", { youtube: offline("gina"), kick: offline("gina") }),
     ];
 
     expect(mergeLiveStreams(rows, read([card(2, "gina", 100)]))).toEqual([]);
+  });
+
+  it("una tarjeta de Helix cuenta como directo aunque la fila diga apagado", () => {
+    // Es el caso de quien emite en un canal declarado que AoE4World no tiene
+    // vinculado: la columna dice `false` y la consulta a Helix dice que está vivo.
+    const rows = [participant(2, "Gina", { twitch: offline("gina") })];
+    const [entry] = mergeLiveStreams(rows, read([card(2, "gina", 100)]));
+
+    expect(entry).toMatchObject({
+      profileId: 2,
+      platforms: ["twitch"],
+      channels: { twitch: "gina", youtube: null, kick: null },
+      viewerCount: 100,
+    });
+    expect(entry.twitch).toMatchObject({ login: "gina" });
+
+    // Con la consulta no disponible manda la señal de la fila, no la tarjeta.
+    expect(mergeLiveStreams(rows, read([card(2, "gina", 100)], "unavailable"))).toEqual([]);
+  });
+
+  it("ignora la tarjeta de quien no tiene canal de Twitch en la fila", () => {
+    const rows = [participant(2, "Gina", { youtube: live("gina-yt") })];
+    const [entry] = mergeLiveStreams(rows, read([card(2, "gina", 100)]));
+
+    expect(entry.twitch).toBeNull();
+    expect(entry.viewerCount).toBeNull();
+    expect(entry.platforms).toEqual(["youtube"]);
+    expect(entry.channels).toEqual({ twitch: null, youtube: "gina-yt", kick: null });
   });
 
   it("deja a null el canal de una plataforma que no está viva en ese jugador", () => {

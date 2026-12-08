@@ -163,7 +163,7 @@ La tabla siguiente es la de **producción**:
 | `DATABASE_URL` | Sí (respaldo si no hay binding de Hyperdrive) | — |
 | `CRON_SECRET`, `RATE_LIMIT_SALT`, `TURNSTILE_SECRET_KEY`, `YOUTUBE_API_KEY`, `DISCORD_*` | Sí (secretos) | Sí (por si un módulo de servidor las lee al importar) |
 | `SUPERADMIN_EMAIL` | Sí (texto) | — |
-| `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Opcionales: id de aplicación y secreto de Twitch | — (lectura solo en runtime) |
+| `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | Credenciales de aplicación de Twitch (id y secreto): audiencia de las tarjetas y **detección real de directo**, incluida la de quien no tiene el Twitch vinculado en AoE4World | — (lectura solo en runtime) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Sí (secreto) | Sí (por si un módulo de servidor la lee al importar) |
 
 - `NEXT_PUBLIC_SITE_URL = https://laligahispana.es`. Si cambia el dominio, se cambia en las dos listas.
@@ -186,12 +186,14 @@ La tabla siguiente es la de **producción**:
 
 ### Previews Base (desarrollo)
 
-Para mostrar espectadores reales en los directos de la portada, registrar una aplicación en
+Para mostrar espectadores reales en los directos de la portada **y detectar el directo de Twitch**
+(no solo el que AoE4World tiene vinculado), registrar una aplicación en
 [Twitch Developers](https://dev.twitch.tv/console/apps) y guardar `TWITCH_CLIENT_ID` y
 `TWITCH_CLIENT_SECRET` en runtime del Worker; en local, en `.env.local` y reiniciar `npm run dev`.
-No usar `NEXT_PUBLIC_*` ni subir las credenciales al repositorio. La ausencia de estas variables
-mantiene las miniaturas y deja los espectadores sin confirmar. Cadencia y límites en
-[`OPERACION.md`](./OPERACION.md#tarjetas-de-twitch-en-la-portada).
+No usar `NEXT_PUBLIC_*` ni subir las credenciales al repositorio. Sin ellas no se pregunta a Helix, la
+portada mantiene las miniaturas y los espectadores sin confirmar, y `twitchIsLive` vuelve a depender
+de la ladder. Cadencia y límites en
+[`OPERACION.md`](./OPERACION.md#directos-twitch-youtube-y-kick).
 
 | Variable | Dónde | Valor |
 |---|---|---|
@@ -378,6 +380,10 @@ vive en el secreto `PRODUCTION_DATABASE_URL`. `db:cron` es **solo de producción
 
 - La variable de Hyperdrive en la build del trigger, o el despliegue no publica.
 - Las `NEXT_PUBLIC_*` y los secretos de servidor, en la lista de build que corresponda.
+- El **cron primario** de Supabase, después de desplegar o si la portada avanza de 10 en 10 minutos:
+  `SITE_URL=https://laligahispana.es DATABASE_URL=<producción> npm run db:cron -- --check` (y
+  `db:cron` para reprogramarlo). El porqué, en
+  [`OPERACION.md`](./OPERACION.md#salud-del-sincronizador).
 - El detalle operativo de estos comandos está en [`docs/OPERACION.md`](./OPERACION.md#requisitos-operativos-de-un-despliegue).
 
 ## Problemas conocidos

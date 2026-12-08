@@ -100,7 +100,23 @@ export default async function StandingsPage({
     : mocked
       ? fallbackLeagueTwitchStreams(rows)
       : await getLeagueTwitchStreams(rows);
-  const liveParticipants: LiveParticipant[] = rows.map((row) => ({
+  // Helix es más fresco que el worker de directos (cada 10 min), así que una
+  // tarjeta suya marca el directo en la tabla y en el filtro sin esperar a la
+  // siguiente pasada. Solo se añade verdadero: que Helix no devuelva a alguien no
+  // borra lo que dijo la base, porque podría ser un fallo de la consulta.
+  const twitchLiveIds =
+    twitchRead.status === "ok"
+      ? new Set(twitchRead.streams.map((stream) => stream.profileId))
+      : null;
+  const displayRows =
+    twitchLiveIds === null
+      ? rows
+      : rows.map((row) =>
+          row.twitchIsLive || !twitchLiveIds.has(row.profileId)
+            ? row
+            : { ...row, twitchIsLive: true },
+        );
+  const liveParticipants: LiveParticipant[] = displayRows.map((row) => ({
     profileId: row.profileId,
     name: row.name,
     profileUrl: row.profileUrl,
@@ -164,7 +180,7 @@ export default async function StandingsPage({
         </section>
       ) : (
         <HomeStandings
-          rows={rows}
+          rows={displayRows}
           pendingRuleSetVersion={pendingRuleSetVersion}
         />
       )}

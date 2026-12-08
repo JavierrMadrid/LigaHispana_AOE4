@@ -347,13 +347,18 @@ export async function writeMapPool(state: MapPoolSyncState): Promise<void> {
 /**
  * Cuándo se espera una pasada del sincronizador para poder llamarla "al día".
  *
- * El cron de Supabase dispara cada minuto y el candado deja una pasada cada 1-3
- * minutos, así que 20 minutos es holgura de sobra para un turno lento o un par de
- * disparos perdidos. Medir en contra también: si dos pasadas seguidas se paran a los 5
- * minutos por un 429 de AoE4World, la última de las dos está "al día" y por eso
- * hace falta además `lastSuccessAt`, que sí detecta esa racha.
+ * El cron **primario** es el de Supabase: dispara cada minuto y el candado deja una
+ * pasada cada 1-3, así que 5 minutos ya son un aviso (dos o tres ventanas perdidas),
+ * no una simple lentitud. El valor está pensado para detectar el caso que importa:
+ * que el job de `pg_cron` no esté disparando y el único que llame sea el workflow de
+ * GitHub cada 10 minutos. Con 20 minutos ese fallo no se veía: la pasada de GitHub
+ * entraba siempre dentro del margen y la portada solo avanzaba de diez en diez.
+ *
+ * Medir en contra también: si dos pasadas seguidas se paran por un 429 de AoE4World,
+ * la última está "al día" dentro de la ventana y por eso hace falta además
+ * `lastSuccessAt`, que sí detecta esa racha.
  */
-export const SYNC_STALE_MINUTES = 20;
+export const SYNC_STALE_MINUTES = 5;
 
 /** Cuántos fallos por jugador se guardan. El resto va en el conteo. */
 export const SYNC_FAILURES_LIMIT = 20;

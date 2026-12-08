@@ -2077,7 +2077,19 @@
 .home-live-copy {
   display: grid;
   gap: 2px;
-  padding-top: 7px;
+  /* El relleno deja sitio a la zona táctil de los canales, que sobresale por
+     encima de su línea (ver más abajo) sin tocar el bloque media. */
+  padding-top: 12px;
+}
+/* Nombre e iconos en la misma fila: el nombre es el que cede ancho y trunca, y
+   los canales no se encogen ni saltan de línea. Antes los iconos iban en su
+   propia fila —con la audiencia vacía reservando 17px entre medias— y la
+   tarjeta gastaba una línea entera en un hueco. */
+.home-live-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 .home-live-name {
   min-width: 0;
@@ -2092,22 +2104,37 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  min-height: 17px;
   color: var(--muted);
   font-size: 11px;
   line-height: 1.5;
 }
 .home-live-channels {
-  gap: 4px;
-  margin: -12px 0 0 -15px;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  /* Los 20px de hueco más los 24px de caja hacen 44px entre centros: cada icono
+     conserva su objetivo táctil y dos objetivos contiguos no se solapan. */
+  gap: 20px;
+  margin: 0;
 }
-/* El glifo mide 14px como en la tabla: el objetivo táctil crece a 44px sin
-   separar los iconos del nombre ni mover los enlaces de sitio. */
+/* El glifo mide 14px, como en la tabla, y la caja visible solo lo envuelve para
+   centrarlo en la línea del nombre; el objetivo táctil de 44px lo pone una capa
+   que no ocupa sitio, así que la fila no gana altura ni el icono se separa del
+   nombre. */
 .home-live-channels a {
+  position: relative;
   margin: 0;
   padding: 0;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 24px;
+  min-height: 20px;
+}
+.home-live-channels a::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 .home-live-media:hover,
 .home-live-media:focus-visible {

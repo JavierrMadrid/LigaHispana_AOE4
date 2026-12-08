@@ -66,6 +66,7 @@ import {
   normalizeKickChannel,
   normalizeTwitchChannel,
   normalizeYoutubeChannel,
+  resolveTwitchChannel,
 } from "@/lib/stream-channels";
 import { createTtlCache } from "@/lib/ttl-cache";
 
@@ -918,11 +919,13 @@ export type PlayerStreams = {
  * Resuelve los canales de directo de un jugador **igual** en toda la web.
  *
  * El canal del panel es el primero; si no hay (o no es válido), se toma el que
- * AoE4World publica en el perfil. `normalizeTwitchChannel` acepta tanto el nombre
- * suelto como la URL completa. YouTube y Kick no tienen respaldo: AoE4World no
- * publica ninguno de los dos, así que el canal es solo el que escribió la persona
- * o el admin, y la normalización es la red de seguridad para lo que ya está
- * guardado (por ejemplo una fila anterior al parser).
+ * AoE4World publica en el perfil. Esa precedencia y la validación viven en
+ * `resolveTwitchChannel()`, que acepta tanto el nombre suelto como la URL
+ * completa, para que la portada y el worker de directos pregunten a Twitch por el
+ * mismo canal. YouTube y Kick no tienen respaldo: AoE4World no publica ninguno de
+ * los dos, así que el canal es solo el que escribió la persona o el admin, y la
+ * normalización es la red de seguridad para lo que ya está guardado (por ejemplo
+ * una fila anterior al parser).
  *
  * Vive en un único sitio, y es `export` igual que `resolveStandingsVersion`, por
  * dos motivos: una misma persona no puede salir con canal en la clasificación y
@@ -930,12 +933,8 @@ export type PlayerStreams = {
  * comprobar sin base de datos.
  */
 export function resolvePlayerStreams(player: PlayerStreamSource): PlayerStreams {
-  const registered =
-    player.twitchChannel === null ? null : normalizeTwitchChannel(player.twitchChannel);
-  const fromProfile = player.twitchUrl === null ? null : normalizeTwitchChannel(player.twitchUrl);
-
   return {
-    twitchChannel: registered ?? fromProfile,
+    twitchChannel: resolveTwitchChannel(player.twitchChannel, player.twitchUrl)?.channel ?? null,
     twitchIsLive: player.twitchIsLive,
     youtubeChannel: normalizeYoutubeChannel(player.youtubeChannel),
     youtubeIsLive: player.youtubeIsLive,

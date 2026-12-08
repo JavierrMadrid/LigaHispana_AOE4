@@ -464,7 +464,26 @@ export type AdminParticipant = {
   /** Nombre de display: el que escribió quien se inscribió o el admin. */
   name: string;
   aoe4WorldName: string | null;
+  /** El canal de Twitch **declarado** en el panel; no incluye el respaldo de abajo. */
   twitchChannel: string | null;
+  /**
+   * Canal de Twitch que publica AoE4World en el perfil, **solo lectura**.
+   *
+   * Es el respaldo con el que la web resuelve el canal de quien no declaró uno
+   * (`resolveTwitchChannel()`: el declarado manda y este va detrás). El panel lo
+   * enseña para que no parezca que un participante no tiene canal cuando la
+   * portada sí le enlaza; **no** es editable y no se copia a `twitchChannel`, que
+   * sigue significando "lo declaró alguien".
+   */
+  twitchUrl: string | null;
+  /**
+   * "En directo" en Twitch, **solo lectura**.
+   *
+   * Lo escribe el worker de directos con Helix sobre el canal resuelto; sin
+   * credenciales de Twitch lo deja la ladder como respaldo. Igual que los otros
+   * dos, `false` significa "no comprobado o no en directo".
+   */
+  twitchIsLive: boolean;
   /**
    * Canales de YouTube y de Kick, tal cual están en la fila.
    *
@@ -568,6 +587,8 @@ const PARTICIPANT_SELECT = {
   name: true,
   aoe4WorldName: true,
   twitchChannel: true,
+  twitchUrl: true,
+  twitchIsLive: true,
   youtubeChannel: true,
   kickChannel: true,
   contactEmail: true,
