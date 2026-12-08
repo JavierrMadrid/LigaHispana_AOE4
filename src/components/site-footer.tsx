@@ -100,7 +100,11 @@ export function SiteFooter({ name, emblemUrl }: SiteFooterProps) {
                 </Link>
               </li>
               <li>
+                {/* El configurador queda fuera de la analítica: en pestaña nueva, el
+                    beacon ya cargado no registra la vista. */}
                 <Link
+                  target="_blank"
+                  rel="noopener noreferrer"
                   href="/overlay"
                   className="inline-flex min-h-11 items-center text-xs text-muted transition-colors hover:text-accent"
                 >
