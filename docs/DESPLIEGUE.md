@@ -30,6 +30,7 @@ Producción y desarrollo son **proyectos Supabase distintos**. Los Previews y `n
 | Workers Builds (Cloudflare) | Construye y despliega en cada push: `main` a producción, el resto a Preview. |
 | Worker `ligahispana-aoe4` | La web (Next.js empaquetado con OpenNext). |
 | Cloudflare Logs | Trazas del Worker (`observability` en `wrangler.jsonc`). |
+| Cloudflare Web Analytics | Visitas de las páginas públicas: beacon sin cookies, fuera del Worker. |
 | Hyperdrive (Cloudflare) | Pool de conexiones a Postgres delante de Supabase. |
 | Custom Domain (Cloudflare) | `laligahispana.es` apuntando al Worker. |
 | Supabase Postgres | Base de datos. |
@@ -158,7 +159,7 @@ La tabla siguiente es la de **producción**:
 | Variable | Worker (runtime) | Build |
 |---|---|---|
 | `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE` | — | Sí (obligatoria, solo para la emulación del CLI) |
-| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_SITE_URL` | — | Sí (Next las sustituye por literales al compilar) |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN` | — | Sí (Next las sustituye por literales al compilar) |
 | `DATABASE_URL` | Sí (respaldo si no hay binding de Hyperdrive) | — |
 | `CRON_SECRET`, `RATE_LIMIT_SALT`, `TURNSTILE_SECRET_KEY`, `YOUTUBE_API_KEY`, `DISCORD_*` | Sí (secretos) | Sí (por si un módulo de servidor las lee al importar) |
 | `SUPERADMIN_EMAIL` | Sí (texto) | — |
@@ -166,6 +167,9 @@ La tabla siguiente es la de **producción**:
 | `SUPABASE_SERVICE_ROLE_KEY` | Sí (secreto) | Sí (por si un módulo de servidor la lee al importar) |
 
 - `NEXT_PUBLIC_SITE_URL = https://laligahispana.es`. Si cambia el dominio, se cambia en las dos listas.
+- `NEXT_PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN` es el token del beacon de analítica: **público**
+  (viaja en el HTML), así que es variable de build y no secreto. Solo se define en producción; ver
+  [Analítica y buscadores](#analítica-y-buscadores).
 - `DISCORD_ANNOUNCE_CHANNEL_ID`, `DISCORD_OBJECTS_CHANNEL_ID`, `DISCORD_PARTICIPANT_ROLE_ID` y `DISCORD_PUBLIC_KEY` son **ids y una
   clave pública, no secretos**: van en la lista del Worker como variables de **texto** (y por tanto
   solo sobreviven a un despliegue con `keep_vars`, ver abajo). Los demás `DISCORD_*` son secretos.
@@ -199,6 +203,8 @@ mantiene las miniaturas y deja los espectadores sin confirmar. Cadencia y límit
 - **No** se configuran en Previews Base `DATABASE_URL`, `CRON_SECRET`, `DISCORD_*`, `YOUTUBE_API_KEY`
   ni `TURNSTILE_SECRET_KEY` de producción. Sin ellos el Preview degrada: no manda a Discord, no
   detecta YouTube, desactiva Turnstile y `/api/cron/sync` no se autoriza.
+- Tampoco `NEXT_PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN`: sin él el beacon no se pinta y un Preview no
+  manda visitas a las estadísticas de producción.
 - **La URL de interacciones es una sola por aplicación de Discord.** El portal acepta un único
   `Interactions Endpoint URL`, así que los Previews **no pueden recibir los botones** del privado de
   verificación: apuntan al Worker de producción. Probar esa parte requiere hacerlo contra producción o
@@ -281,6 +287,49 @@ Hay **dos** configuraciones, una por proyecto:
 4. `routes` en `wrangler.jsonc`: opcional, **no** se hizo.
 
 El orden importa: primero la build variable (solo afecta a los metadatos) y después el reloj (si falla, sí se nota). El paso de Supabase no se nota hasta el siguiente correo de Auth.
+
+## Analítica y buscadores
+
+### Cloudflare Web Analytics
+
+| Pieza | Cómo |
+|---|---|
+| Qué mide | Visitas y páginas vistas de la audiencia. Gratis, **sin cookies** y sin banner de consentimiento. |
+| Dónde va | `next/script` en `src/components/web-analytics.tsx`, montado desde `src/app/(public)/layout.tsx`: solo páginas públicas. `/admin`, `/login`, `/auth` y el overlay —configurador y tarjeta— quedan fuera. |
+| Estrategia | `afterInteractive`, fuera del primer render. |
+| Modo SPA | `data-cf-beacon` lleva `spa: true`: el App Router navega en cliente y, sin él, solo se contaría la primera carga. |
+| Snippet | Manual, **no** la inyección automática del panel: el automático no permite el modo SPA ni decidir por entorno. |
+| Token | `NEXT_PUBLIC_CLOUDFLARE_WEB_ANALYTICS_TOKEN`, build variable **pública** (viaja en el HTML, no es un secreto). Sin token el script **no se pinta**. |
+
+- El token se obtiene en el panel de Cloudflare (Web Analytics → añadir sitio) y se define **solo** en
+  la build de producción. En Previews Base no se pone (ver [Previews Base](#previews-base-desarrollo)).
+- Cambiarlo exige un build nuevo: las `NEXT_PUBLIC_*` se compilan dentro del bundle.
+- **No** es lo mismo que Workers Analytics ni Cloudflare Logs (`observability` en `wrangler.jsonc`):
+  eso es telemetría operativa del Worker (peticiones, errores, CPU), no audiencia. No dice qué páginas
+  se leen ni de dónde llega la gente.
+
+### Google Search Console
+
+1. Verificar la propiedad de **dominio** (`laligahispana.es`) con un registro **TXT** en el DNS de
+   Cloudflare. No requiere código, deploy ni variable.
+2. Enviar `https://laligahispana.es/sitemap.xml` (lo genera `src/app/sitemap.ts`).
+3. Revisar la cobertura: las páginas públicas se indexan; los Previews, el overlay
+   (`/overlay` y `/overlay/<id>`) y las rutas privadas quedan fuera.
+
+| Ruta | Por qué no se indexa |
+|---|---|
+| Previews | `X-Robots-Tag: noindex` en el Worker de Preview. |
+| `/overlay` y `/overlay/<id>` | El configurador y la tarjeta de OBS: `disallow` en `src/app/robots.ts`; la tarjeta además declara `robots: { index: false }`. |
+| `/admin`, `/api/`, `/auth/`, `/login`, `/sin-acceso` | `disallow` en `src/app/robots.ts`. |
+
+- El overlay —configurador y tarjeta— tampoco cuenta en la analítica: el beacon comprueba la ruta y
+  las salidas hacia él desde una página pública se abren en pestaña nueva, porque el modo SPA vive en
+  el documento y registraría la vista aunque el componente se desmonte.
+- El sitemap lista solo las páginas públicas estables, con URLs absolutas desde `readSiteUrl()` (la
+  única fuente del dominio). No lleva `lastModified` inventado ni las páginas dinámicas —la ficha de un
+  jugador y una noticia suelta—: el rastreador las descubre por los enlaces.
+- `robots.txt` y `sitemap.xml` se sirven desde la raíz del Worker; no pasan por el Proxy (solo cubre
+  `/admin*` y `/login`).
 
 ## Despliegue manual
 
