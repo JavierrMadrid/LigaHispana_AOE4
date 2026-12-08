@@ -1157,14 +1157,15 @@ hay nada que preguntar y la ladder sigue siendo el respaldo. La ladder escribe s
   [Helix Get Streams](https://dev.twitch.tv/docs/api/reference/streams) para los primeros **100**
   canales candidatos (todos los aprobados con canal resuelto), en un lote. Se conservan solo los
   canales de la liga que Twitch devuelve como `live`, ordenados por espectadores. Con
-  `status === "ok"` una tarjeta **añade** el directo, pero no retira la señal de la base: si Helix no
-  devuelve a alguien que la fila marca como `twitchIsLive = true`, el participante sigue en la lista
-  (sin tarjeta, sin miniatura y sin audiencia) y es el worker quien actualizará el flag en su
-  siguiente pasada.
+  `status === "ok"` Helix es **autoritativo**: si no devuelve el canal, no se pinta como directo de
+  Twitch y la tabla y el filtro «En directo» se corrigen en la misma carga. La señal de la base
+  (`twitchIsLive`) solo se usa como respaldo cuando la consulta está `unavailable`; el worker sigue
+  actualizándola para el resto de páginas.
 - Una **tarjeta de Helix cuenta como directo** aunque `twitchIsLive` de la fila sea `false`: es el
-  caso de quien emite en un canal declarado que AoE4World no tiene vinculado. La portada añade ese
-  `true` a la fila que pasa a la tabla y al filtro «En directo», solo cuando la consulta salió bien
-  (`ok`); si está `unavailable`, manda la señal de la base y no se inventa nada.
+  caso de quien emite en un canal declarado que AoE4World no tiene vinculado. La portada pone ese
+  `true` (y el `false` de los canales sin tarjeta) en la fila que pasa a la tabla y al filtro «En
+  directo», solo cuando la consulta salió bien (`ok`); si está `unavailable`, no se toca nada y manda
+  la señal de la base.
 - Solo se publica `viewer_count` si es un entero no negativo; `null` nunca se convierte en cero.
   El nombre y la miniatura enriquecidos salen de Twitch. No se extrae HTML de AoE4World.
 - Caché de resultados y fallos: **60 s** por lista de canales e instancia, hasta 20 listas por
