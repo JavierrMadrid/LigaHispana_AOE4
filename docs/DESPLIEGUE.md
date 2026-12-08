@@ -114,7 +114,10 @@ Claves de `wrangler.jsonc`:
   `nodejs_compat_populate_process_env`: ese flag **no** está activo. Por eso el runtime lee los bindings
   primero y `process.env` solo de reserva ([`src/lib/runtime-env.ts`](../src/lib/runtime-env.ts)). El aviso
   de Workers Builds pidiendo subir la fecha se puede ignorar; subirla es una decisión con riesgo.
-- `compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public"]`.
+- `compatibility_flags: ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"]`.
+  `fetch_redirect_error` es obligatorio para el lector de Twitch: pide `redirect: "error"` y, sin el
+  flag, workerd rechaza la opción y la portada y el worker caen al respaldo de la ladder sin consultar
+  Helix.
 - `triggers.crons: []`: un array vacío es lo único que borra los Cron Triggers en un deploy.
 - `hyperdrive`: binding `HYPERDRIVE`, id `04fab935a8f34fce814ccebfc4301042`.
 - `observability`: logs y trazas activos, muestreo al máximo (`head_sampling_rate: 1`).

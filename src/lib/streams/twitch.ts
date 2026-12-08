@@ -15,6 +15,8 @@ export type { TwitchStreamCard, TwitchStreamsRead } from "./twitch-data";
 const read = createTwitchStreamReader({
   now: Date.now,
   request: async (url, init) => {
+    // `redirect: "error"` exige el flag `fetch_redirect_error` del Worker (wrangler.jsonc).
+    // Sin él, workerd rechaza la opción y el lector cae al respaldo de la ladder.
     const response = await fetch(url, { ...init, cache: "no-store", redirect: "error" });
     if (!response.ok) {
       await response.body?.cancel();
