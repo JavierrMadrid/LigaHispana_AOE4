@@ -146,6 +146,19 @@ const COUNTRY_LABEL_BY_ISO: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
+ * Rótulo canónico de la lista por defecto al que apunta el ISO de AoE4World, o
+ * `null`.
+ *
+ * El ISO se pliega con `foldCountryName()`, el mismo criterio que usa
+ * `findCountryIsoConflict()`: así " CO " y "co" resuelven igual. No comprueba la
+ * lista vigente —eso es cosa de quien llama, que decide si el rótulo está en
+ * `countries`—, solo traduce el código.
+ */
+export function countryLabelFromIso(iso: string | null): string | null {
+  return COUNTRY_LABEL_BY_ISO.get(foldCountryName(iso ?? "")) ?? null;
+}
+
+/**
  * Los dos países no coinciden. Lleva los dos rótulos porque el mensaje que redacta
  * quien llama los necesita: sin nombrarlos, la contradicción no se explica.
  */

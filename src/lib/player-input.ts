@@ -89,6 +89,17 @@ const EMAIL_TLD = /^[A-Za-z]{2,}$/;
  */
 export const PROFILE_ID_MAX = 2_147_483_647;
 
+/**
+ * Aviso para un número que no cabe en `Player.profileId`: casi siempre es un
+ * Steam ID pegado desde una URL de AoE4World, no el Profile ID.
+ *
+ * Vive aquí, y no en la Server Action, porque lo usan los dos lados: el servidor
+ * como error de campo al enviar y el campo de perfil (`profile-field.tsx`) antes
+ * de enviar. Así la persona lee la misma frase en los dos sitios.
+ */
+export const PROFILE_ID_OUT_OF_RANGE_ERROR =
+  "Ese número es tu Steam ID, no tu Profile ID de AoE4World. Busca tu perfil por nombre en este mismo campo.";
+
 /** Identificador de perfil de AoE4World: solo dígitos, mayor que cero y que quepa en `int4`. */
 export function parseProfileId(value: FormDataEntryValue | null) {
   const raw = String(value ?? "").trim();

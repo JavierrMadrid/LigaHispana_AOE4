@@ -89,6 +89,11 @@
   height: 18px;
   accent-color: var(--accent);
 }
+/* Ficha del perfil elegido: sustituye al campo, así que comparte su superficie y
+   su altura, para que elegir un perfil no cambie el aspecto del formulario. */
+.league-participate .registration-picked {
+  background: #0d1728;
+}
 .league-participate .registration-surface button[type="submit"] {
   min-height: 44px;
   padding-inline: 24px;

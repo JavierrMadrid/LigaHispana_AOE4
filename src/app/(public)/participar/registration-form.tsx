@@ -1,15 +1,17 @@
 "use client";
 
 import type { ComponentPropsWithoutRef, ReactNode } from "react";
-import { useActionState, useEffect, useId, useRef } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { KickIcon } from "@/components/kick-icon";
 import { TwitchIcon } from "@/components/twitch-icon";
 import { YoutubeIcon } from "@/components/youtube-icon";
 import type { DiscordStep } from "@/lib/discord/contract";
+import type { ParticiparPlayer } from "@/lib/participar/autocomplete";
 import { CONTACT_EMAIL_MAX_LENGTH } from "@/lib/player-input";
 import { STREAM_CHANNEL_REQUIRED_FIELD_HELP } from "@/lib/stream-requirement";
 import { registerPlayer, type RegistrationFormState } from "./actions";
+import { ProfileField } from "./profile-field";
 import { TurnstileWidget, resetTurnstileWidget } from "./turnstile-widget";
 
 const initialState: RegistrationFormState = {
@@ -43,7 +45,7 @@ const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "
  * enviar.
  *
  * Los campos se agrupan en dos `fieldset` con su `legend`: los datos del jugador
- * (con el Profile ID, el nombre, el correo y el país) y los canales de directo, cuyo
+ * (con el perfil, el nombre, el correo y el país) y los canales de directo, cuyo
  * carácter —obligatorio u opcional— lo dice una sola vez el rótulo del grupo. Con el
  * **modo streamers** activo (`streamingRequired`) hay que declarar al menos uno de
  * los tres, y el error del conjunto (`fieldErrors.streamChannel`) se pinta bajo el
@@ -104,6 +106,34 @@ export function RegistrationForm({
   const formRef = useRef<HTMLFormElement>(null);
   const generalErrorRef = useRef<HTMLParagraphElement>(null);
   const streamChannelErrorRef = useRef<HTMLParagraphElement>(null);
+
+  // Nombre y país viven aquí y no en los campos porque los rellena el perfil
+  // elegido: el nombre llega precargado de AoE4World (editable) y el país se
+  // preselecciona con el del perfil, que es el que el servidor va a contrastar.
+  const [playerName, setPlayerName] = useState("");
+  const [country, setCountry] = useState("");
+  // Último nombre que puso una elección de perfil. Es lo que distingue un nombre
+  // que sigue intacto de uno que la persona ha escrito encima.
+  const autoFilledNameRef = useRef<string | null>(null);
+
+  /**
+   * Ficha elegida: precarga el nombre solo si el campo está vacío o si todavía
+   * conserva el nombre de una elección anterior, y preselecciona el país si el
+   * rótulo está en la lista viva y el desplegable aún no tiene valor. Lo que la
+   * persona ha escrito a mano no se pisa.
+   */
+  function handleProfilePick(player: ParticiparPlayer) {
+    if (playerName === "" || playerName === autoFilledNameRef.current) {
+      setPlayerName(player.name);
+      autoFilledNameRef.current = player.name;
+    }
+
+    const label = player.countryLabel;
+
+    if (label !== null && countries.includes(label)) {
+      setCountry((current) => (current === "" ? label : current));
+    }
+  }
 
   // El token de Turnstile es de un solo uso: la Server Action lo canjea contra
   // Cloudflare antes de validar los campos, así que cualquier respuesta de error
@@ -181,31 +211,7 @@ export function RegistrationForm({
         <fieldset className="min-w-0">
           <FieldLegend badge="Obligatorio">Datos del jugador</FieldLegend>
           <div className="registration-fields">
-            <TextField
-              id="profileId"
-              name="profileId"
-              label="Profile ID de AoE4World"
-              hint={
-                <>
-                  El número de tu perfil, visible en aoe4world.com/players. Su
-                  historial de partidas tiene que ser público: está en{" "}
-                  <Link
-                    href="/reglas#historial"
-                    className="text-accent underline underline-offset-4 hover:text-accent-strong"
-                  >
-                    las reglas
-                  </Link>
-                  . Si participaste antes y quedaste inactivo, vuelve con el mismo
-                  Profile ID.
-                </>
-              }
-              placeholder="1234567"
-              inputMode="numeric"
-              autoComplete="off"
-              required
-              icon={<ProfileIcon className="size-4" />}
-              error={fieldErrors.profileId}
-            />
+            <ProfileField error={fieldErrors.profileId} onPick={handleProfilePick} />
 
             <TextField
               id="name"
@@ -214,6 +220,8 @@ export function RegistrationForm({
               hint="El nombre con el que aparecerás en la clasificación. Hasta 64 caracteres."
               maxLength={64}
               autoComplete="off"
+              value={playerName}
+              onChange={(event) => setPlayerName(event.target.value)}
               required
               icon={<UserIcon className="size-4" />}
               error={fieldErrors.name}
@@ -244,6 +252,8 @@ export function RegistrationForm({
               hint="El país con el que compites en el torneo."
               placeholder="Elige tu país"
               options={countries}
+              value={country}
+              onChange={setCountry}
               required
               icon={<GlobeIcon className="size-4" />}
               error={fieldErrors.country}
@@ -592,6 +602,12 @@ type SelectFieldProps = {
   /** Texto de la opción vacía, deshabilitada: dice qué hay que hacer. */
   placeholder: string;
   options: readonly string[];
+  /**
+   * Valor controlado. Hace falta cuando algo de fuera rellena el campo —el país
+   * que trae el perfil elegido—; sin él el desplegable arranca vacío y es libre.
+   */
+  value?: string;
+  onChange?: (value: string) => void;
   /** Glifo decorativo a la izquierda del control (`aria-hidden`). */
   icon?: ReactNode;
 };
@@ -615,6 +631,8 @@ function SelectField({
   required,
   placeholder,
   options,
+  value,
+  onChange,
   icon,
 }: SelectFieldProps) {
   const messageId = `${id}-message`;
@@ -638,7 +656,13 @@ function SelectField({
           id={id}
           name={name}
           required={required}
-          defaultValue=""
+          value={value}
+          defaultValue={value === undefined ? "" : undefined}
+          onChange={
+            onChange === undefined
+              ? undefined
+              : (event) => onChange(event.target.value)
+          }
           aria-invalid={error ? true : undefined}
           aria-describedby={message ? messageId : undefined}
           className={`h-10 w-full appearance-none rounded-md border bg-background text-foreground transition-colors ${
@@ -725,26 +749,6 @@ function CheckIcon({ className }: { className?: string }) {
  * hermanar con la marca de verificación; los glifos de plataforma (Twitch,
  * YouTube, Kick, Discord) son de relleno, que es como se reconocen.
  */
-
-function ProfileIcon({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className={className}
-    >
-      <rect x="3.5" y="5" width="17" height="14" rx="2" />
-      <circle cx="9" cy="10.5" r="2" />
-      <path d="M5.9 16c.5-1.5 1.7-2.3 3.1-2.3s2.6.8 3.1 2.3" />
-      <path d="M14.5 9.5h3.5M14.5 13h3.5" />
-    </svg>
-  );
-}
 
 function UserIcon({ className }: { className?: string }) {
   return (
