@@ -21,6 +21,7 @@ import {
   parseTwitchChannel,
   parseYoutubeChannel,
   PROFILE_ID_MAX,
+  PROFILE_ID_OUT_OF_RANGE_ERROR,
 } from "@/lib/player-input";
 import {
   RESUBMITTABLE_PLAYER_STATUSES,
@@ -141,16 +142,7 @@ const DATABASE_UNAVAILABLE_MESSAGE =
   "No hemos podido registrar la inscripción ahora mismo. Inténtalo de nuevo en unos minutos.";
 
 const UNKNOWN_PROFILE_ERROR =
-  "No encontramos ese perfil en AoE4World. Revisa el número: es el que aparece " +
-  "en la URL de tu perfil, aoe4world.com/players.";
-
-/**
- * Un valor que no cabe en `Player.profileId` (`int4`) no es "un número": es el
- * número equivocado. Decirlo así evita que quien pega su SteamID crea que el
- * formulario está roto.
- */
-const PROFILE_ID_OUT_OF_RANGE_ERROR =
-  "Ese número no es el Profile ID de AoE4World: es el que aparece en la URL de tu perfil, aoe4world.com/players.";
+  "No encontramos ese perfil en AoE4World. Revisa el número o busca tu perfil por nombre.";
 
 const PROFILE_UNAVAILABLE_MESSAGE =
   "No hemos podido comprobar el perfil ahora mismo. Inténtalo en unos minutos.";

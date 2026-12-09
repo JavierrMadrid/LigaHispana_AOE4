@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_COUNTRIES, normalizeCountrySelection } from "@/lib/countries";
+import {
+  countryLabelFromIso,
+  DEFAULT_COUNTRIES,
+  normalizeCountrySelection,
+} from "@/lib/countries";
 
 /**
  * La selección de países de un formulario, validada y normalizada.
@@ -71,5 +75,26 @@ describe("normalizeCountrySelection", () => {
     const resultado = normalizeCountrySelection(DEFAULT_COUNTRIES);
 
     expect(resultado).toEqual({ ok: true, countries: [...DEFAULT_COUNTRIES] });
+  });
+});
+
+describe("countryLabelFromIso", () => {
+  it("traduce un ISO conocido al rótulo del catálogo", () => {
+    expect(countryLabelFromIso("co")).toBe("Colombia");
+  });
+
+  it("pliega mayúsculas y espacios como findCountryIsoConflict", () => {
+    expect(countryLabelFromIso(" CO ")).toBe("Colombia");
+    expect(countryLabelFromIso("Es")).toBe("España");
+  });
+
+  it("devuelve null para un ISO que no está en el diccionario", () => {
+    expect(countryLabelFromIso("gb")).toBeNull();
+    expect(countryLabelFromIso("zz")).toBeNull();
+  });
+
+  it("devuelve null sin país", () => {
+    expect(countryLabelFromIso(null)).toBeNull();
+    expect(countryLabelFromIso("")).toBeNull();
   });
 });
