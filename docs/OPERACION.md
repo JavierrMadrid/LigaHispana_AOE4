@@ -1262,6 +1262,7 @@ ni avisa.
   `streamEvidenceSamples`, `streamEvidenceVerified`, `streamEvidenceWithout` y
   `streamEvidenceError`. Un fallo **no** mueve `lastSuccessAt`: no poder comprobar un directo no ha
   parado ninguna partida.
+- **Título de la emisión.** La norma de `/reglas` exige `#LaLigaHispana` en el título (issue 283) y recomienda el comando `!laligahispana` en el chat del canal. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mira el título en Twitch ni en Kick (usa la categoría) y en YouTube lo usa solo como señal del juego, así que un título sin el hashtag no deja la partida sin verificar ni genera alerta nueva.
 - **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo y,
   en Twitch/Kick, con la categoría del juego), no sanciona, no bloquea puntos y no publica la evidencia
   en la web pública. La prueba real es el VOD o la revisión manual.
