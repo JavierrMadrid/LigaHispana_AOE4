@@ -373,8 +373,9 @@ export default async function RulesPage() {
                   </strong>{" "}
                   Es obligatorio declarar al menos un canal de Twitch, YouTube o
                   Kick y emitir las partidas del torneo en directo por alguno de
-                  ellos. La organización comprueba que el canal esté emitiendo
-                  durante las partidas, con Age of Empires IV cuando la plataforma
+                  ellos. Más del 50 % de la emisión debe ser hablado en español.
+                  La organización comprueba que el canal esté emitiendo durante
+                  las partidas, con Age of Empires IV cuando la plataforma
                   publica la categoría, y revisa el VOD en los casos sin evidencia
                   automática.
                 </li>

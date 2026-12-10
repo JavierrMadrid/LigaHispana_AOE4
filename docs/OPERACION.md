@@ -1262,6 +1262,7 @@ ni avisa.
   `streamEvidenceSamples`, `streamEvidenceVerified`, `streamEvidenceWithout` y
   `streamEvidenceError`. Un fallo **no** mueve `lastSuccessAt`: no poder comprobar un directo no ha
   parado ninguna partida.
+- **Idioma de la emisión.** La norma de `/reglas` exige que más del 50 % sea hablado en español (issue 272) y la inscripción en modo streamers lo anuncia antes de inscribirse. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mide el idioma, así que un directo en otro idioma no deja la partida sin verificar ni genera alerta nueva.
 - **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo y,
   en Twitch/Kick, con la categoría del juego), no sanciona, no bloquea puntos y no publica la evidencia
   en la web pública. La prueba real es el VOD o la revisión manual.
