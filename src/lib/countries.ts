@@ -95,6 +95,7 @@ export const DEFAULT_COUNTRIES: readonly string[] = [
   "Chile",
   "Uruguay",
   "Puerto Rico",
+  "Estados Unidos",
 ];
 
 /**
@@ -143,6 +144,7 @@ const COUNTRY_LABEL_BY_ISO: ReadonlyMap<string, string> = new Map([
   ["cl", "Chile"],
   ["uy", "Uruguay"],
   ["pr", "Puerto Rico"],
+  ["us", "Estados Unidos"],
 ]);
 
 /**

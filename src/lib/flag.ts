@@ -62,6 +62,7 @@ const ISO_BY_COUNTRY: Readonly<Record<string, string>> = {
   Chile: "cl",
   Uruguay: "uy",
   "Puerto Rico": "pr",
+  "Estados Unidos": "us",
 };
 
 /**
