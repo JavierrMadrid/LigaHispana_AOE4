@@ -287,6 +287,34 @@ enum ObjectKind {
   MONUMENTO
 }
 
+/// Qué privado de un objeto se mandó (issue 284).
+///
+/// - `HOLDER`: «has ganado el objeto», al portador cuando se crea el premio.
+/// - `TARGET`: «te han lanzado el objeto», al nuevo portador de un lanzamiento
+///   aceptado.
+/// - `RESULT`: el resultado del lanzamiento, a quien lo tiró (devuelto o aceptado).
+///
+/// Los tres se guardan en `ObjectNotice` para que el panel enseñe si el aviso salió
+/// y para poder reenviarlo.
+enum ObjectNoticeKind {
+  HOLDER
+  TARGET
+  RESULT
+}
+
+/// Cómo acabó el intento de mandar un privado de objeto.
+///
+/// - `SENT`: Discord aceptó el mensaje; `messageId` es su id.
+/// - `NO_ACCOUNT`: no hay cuenta de Discord que resolver (ni `discordUserId` ni un
+///   `@usuario` que cuadre con el roster). Reenviar no sirve hasta que se vincule.
+/// - `FAILED`: había cuenta pero el envío falló (privados cerrados, 403, red). Se
+///   puede reintentar.
+enum ObjectNoticeStatus {
+  SENT
+  NO_ACCOUNT
+  FAILED
+}
+
 model Player {
   id               String       @id @default(cuid())
   profileId        Int          @unique
@@ -672,6 +700,15 @@ model Match {
   // y no el payload entero porque lo que el motor necesita son cuatro datos, y
   // `rawJson` no lleva el summary.
   summaryAnomalies       Json?
+  // Evidencia compacta del summary para las **desventajas de objeto** (issue 284):
+  // los centros urbanos construidos y destruidos, los fuertes construidos, las
+  // unidades de monasterio, los barcos pesqueros y las unidades de combate
+  // terminadas, y los depósitos de reliquia. `null` = no hay summary o no se pudo
+  // leer; nunca "cero". Va **versionada** (`version` dentro del JSON) y guarda la
+  // evidencia compacta del `buildOrder` y de `actions`, no el payload entero. La forma
+  // exacta está en `ObjectFacts` (`src/lib/aoe4world/summary-objects.ts`) y se
+  // documenta en `docs/MODELO-DATOS.md`.
+  summaryObjectFacts     Json?
   // --- Evidencia de directo por partida (issue 261) ---
   //
   // Mientras la edición exige retransmisión, el worker muestrea el canal declarado
@@ -1550,12 +1587,97 @@ model ObjectAward {
   // Lanzamientos del objeto, del más antiguo al más reciente. El `Cascade` de
   // `ObjectThrow` los borra con él.
   throws ObjectThrow[]
+  // Borradores de lanzamiento pedidos desde Discord (`ObjectDraft`). Viven minutos
+  // y se resuelven al confirmar, al cancelar o al caducar.
+  drafts ObjectDraft[]
+  // Privados del objeto (`ObjectNotice`): el del premio, el del lanzamiento recibido
+  // y el del resultado de un lanzamiento.
+  notices ObjectNotice[]
 
   // Un objeto de cada tipo por día UTC. Es la regla, no solo un dedupe: el segundo
   // ganador del día de un tipo ya otorgado no crea fila.
   @@unique([kind, day])
   // Objetos de un portador: la consulta de la regla de exclusión y la del panel.
   @@index([holderId])
+}
+
+/// Un **borrador de lanzamiento** pedido desde Discord (issue 284): el objeto que se
+/// va a lanzar, a quién y desde qué cuenta se pidió.
+///
+/// Existe porque el lanzamiento se confirma con un botón, y entre la respuesta
+/// efímera y la pulsación pueden pasar minutos: el `custom_id` del botón solo lleva
+/// el **token**, así que la fila es lo que dice qué se iba a lanzar, quién lo pidió y
+/// si sigue vivo. Caduca en minutos y se resuelve **una sola vez** con un
+/// `updateMany` condicionado, que es lo que impide que dos pulsaciones lancen dos
+/// veces.
+model ObjectDraft {
+  id String @id @default(cuid())
+
+  // Token del `custom_id` (`po:c:<token>` / `po:x:<token>`). Es lo único que Discord
+  // devuelve al pulsar y **no se expone nunca**: no se loguea, no sale en el panel y
+  // no viaja en ningún texto.
+  token String @unique
+
+  // Objeto que se va a lanzar. El `Cascade` borra el borrador con premio, que hoy no
+  // ocurre (los premios no se borran) pero deja la tabla sin filas huérfanas.
+  awardId String
+  award   ObjectAward @relation(fields: [awardId], references: [id], onDelete: Cascade)
+
+  // `Player.id` del portador que pide el lanzamiento y `Player.id` del objetivo.
+  fromId String
+  toId   String
+
+  // Cuenta de Discord que pidió el lanzamiento: la única que puede confirmarlo o
+  // cancelarlo. Es la misma comprobación que la del privado de verificación.
+  discordUserId String
+
+  createdAt DateTime @default(now())
+  // Cuándo deja de valer. Corto a propósito: el botón se pulsa en el momento y un
+  // borrador viejo solo serviría para lanzar por sorpresa.
+  expiresAt DateTime
+  // Cuándo se resolvió (confirmado, cancelado o consumido). `null` = vivo. La
+  // reclamación se hace con `updateMany ... where resolvedAt: null`.
+  resolvedAt DateTime?
+
+  // Los borradores de un objeto (limpieza y diagnóstico) y el barrido de caducados.
+  @@index([awardId])
+  @@index([expiresAt])
+}
+
+/// El **privado** que se mandó (o se intentó mandar) por un objeto (issue 284).
+///
+/// Una fila por `(objeto, jugador, tipo)`: el premio, el lanzamiento recibido y el
+/// resultado del lanzamiento son tres mensajes distintos y cada uno tiene su estado.
+/// Se guarda el último intento, no el histórico: lo que el panel necesita es si el
+/// aviso salió, con qué cuenta y con qué `messageId`, para poder enseñarlo y
+/// reenviarlo.
+model ObjectNotice {
+  id String @id @default(cuid())
+
+  awardId String
+  award   ObjectAward @relation(fields: [awardId], references: [id], onDelete: Cascade)
+
+  // `Player.id` del destinatario.
+  playerId String
+  kind     ObjectNoticeKind
+  status   ObjectNoticeStatus
+
+  // Cuenta a la que se mandó (resuelta por `discordUserId` o por el roster del
+  // servidor) y `id` del mensaje que devolvió Discord. Los dos `null` si no se pudo
+  // mandar.
+  discordUserId String?
+  messageId     String?
+  // Por qué no salió, en texto legible para el panel: "privados cerrados", "sin
+  // cuenta de Discord"… `null` cuando salió.
+  reason String?
+
+  // Cuándo se intentó por última vez y cuándo se creó la fila.
+  attemptedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([awardId, playerId, kind])
+  @@index([playerId])
 }
 
 /// Un **lanzamiento** de un objeto utilizable: quién se lo tiró a quién, con qué
