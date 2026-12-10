@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 
+import { holdDatabaseUntil } from "@/lib/db";
 import { getDiscordConfig, isDiscordVerificationConfigured } from "@/lib/discord/env";
 import {
   DISCORD_SIGNATURE_HEADER,
   DISCORD_TIMESTAMP_HEADER,
+  autocompleteResponse,
+  deferredUpdateResponse,
+  ephemeralComponentsResponse,
   ephemeralResponse,
   parseDiscordInteraction,
   pongResponse,
@@ -11,13 +15,21 @@ import {
   verifyDiscordSignature,
 } from "@/lib/discord/interactions";
 import {
+  handleObjectAutocomplete,
+  handleObjectCommand,
+  handleObjectDraftClick,
+} from "@/lib/discord/object-command-service";
+import { OBJECT_COMMAND_NAME, parseObjectDraftCustomId } from "@/lib/discord/object-command";
+import {
   parseVerificationCustomId,
   verificationStaleText,
 } from "@/lib/discord/verification";
 import { handleVerificationClick } from "@/lib/discord/verification-resolve";
+import { readCloudflareContext } from "@/lib/runtime-env";
 
 /**
- * Endpoint de interacciones de Discord: los dos botones del privado de verificación.
+ * Endpoint de interacciones de Discord: los botones del privado de verificación, el
+ * comando `/lanzar-objeto` y sus dos botones.
  *
  * ## Público, y por eso lo primero es la firma
  *
@@ -35,8 +47,11 @@ import { handleVerificationClick } from "@/lib/discord/verification-resolve";
  * | Cuerpo que no es JSON, no es objeto o no trae `type` | `400` |
  * | `application_id` distinto del `DISCORD_CLIENT_ID` | `401` |
  * | `PING` | `200` con `{ "type": 1 }` |
- * | Botón resuelto | `200` con `{ "type": 7 }` (edita el privado y quita los botones) |
- * | Botón que ya no vale | `200` con `{ "type": 7 }` y un texto genérico |
+ * | Autocompletado de `/lanzar-objeto` | `200` con `{ "type": 8 }` y hasta 25 opciones |
+ * | `/lanzar-objeto` | `200` efímero con la confirmación y sus dos botones |
+ * | Botón de confirmar | `200` con `{ "type": 6 }` y el mensaje se edita después |
+ * | Botón de cancelar, o borrador que ya no vale | `200` con `{ "type": 7 }` |
+ * | Botón de verificación resuelto | `200` con `{ "type": 7 }` |
  * | Componente ajeno | `200` con un mensaje efímero |
  *
  * Los tres primeros son los que documenta Discord; los de componente no pueden ser
@@ -44,12 +59,13 @@ import { handleVerificationClick } from "@/lib/discord/verification-resolve";
  * fuera del `matcher` del Proxy (`src/proxy.ts` solo cubre `/admin` y `/login`), así
  * que no pasa por la sesión de Supabase.
  *
- * ## Sin gateway ni proceso residente
+ * ## El lanzamiento se contesta antes de hacerlo
  *
- * Esta es la única pieza nueva de Discord: no hay conexión persistente que escuche
- * eventos, y Discord llama aquí cuando alguien pulsa. El endpoint no calcula
- * puntuación ni roles; deja la fila aprobada o rechazada y el worker de siempre la
- * recoge en la siguiente pasada.
+ * El botón de confirmar lanza el objeto, marca la ventana, recalcula la clasificación
+ * y manda dos privados: no cabe en los tres segundos que Discord da para responder.
+ * Por eso se contesta `type 6` (diferida) y el trabajo se apunta a `ctx.waitUntil()`;
+ * el resultado se escribe con el webhook de la interacción desde el propio servicio.
+ * Sin `ctx` (desarrollo, pruebas) se deja correr la promesa.
  *
  * ## El cuerpo se lee una vez, como texto
  *
@@ -113,17 +129,88 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const componente = parseVerificationCustomId(interaction.customId);
+  if (interaction.kind === "autocomplete") {
+    if (interaction.name !== OBJECT_COMMAND_NAME) {
+      return NextResponse.json(autocompleteResponse([]));
+    }
 
-  if (componente === null) {
+    const choices = await handleObjectAutocomplete({
+      userId: interaction.userId,
+      focused: interaction.focused,
+      value: interaction.value,
+      options: interaction.options,
+    });
+
+    return NextResponse.json(autocompleteResponse(choices));
+  }
+
+  if (interaction.kind === "command") {
+    if (interaction.name !== OBJECT_COMMAND_NAME) {
+      return NextResponse.json(ephemeralResponse("Este comando no está disponible en el torneo."));
+    }
+
+    const reply = await handleObjectCommand({
+      userId: interaction.userId,
+      options: interaction.options,
+    });
+
+    return NextResponse.json(
+      reply.components === undefined
+        ? ephemeralResponse(reply.text)
+        : ephemeralComponentsResponse(reply.text, reply.components),
+    );
+  }
+
+  // Componentes: primero los del privado de verificación y después los del borrador
+  // de lanzamiento. Los `custom_id` no se solapan (`pv:` y `po:`).
+  const verificacion = parseVerificationCustomId(interaction.customId);
+
+  if (verificacion !== null) {
+    const resultado = await handleVerificationClick({
+      decision: verificacion.decision,
+      token: verificacion.token,
+      userId: interaction.userId,
+    });
+
+    return NextResponse.json(updateMessageResponse(resultado.text));
+  }
+
+  if (parseObjectDraftCustomId(interaction.customId) === null) {
     return NextResponse.json(ephemeralResponse(verificationStaleText()));
   }
 
-  const resultado = await handleVerificationClick({
-    decision: componente.decision,
-    token: componente.token,
+  const result = await handleObjectDraftClick({
+    customId: interaction.customId,
     userId: interaction.userId,
+    applicationId: interaction.applicationId,
+    interactionToken: interaction.token,
   });
 
-  return NextResponse.json(updateMessageResponse(resultado.text));
+  if (result.kind === "immediate") {
+    return NextResponse.json(updateMessageResponse(result.text));
+  }
+
+  // El lanzamiento se hace **después** de contestar: es lo único que cabe en los tres
+  // segundos de Discord y lo que permite editar el mensaje con el resultado. El
+  // trabajo se registra como *hold* **antes** de programarlo: el cierre del cliente de
+  // la base (`after()` de `db.ts`) espera a ese trabajo antes de cerrar el pool, o
+  // `$disconnect()` lo dejaría sin conexión entre dos consultas.
+  const trabajo = holdDatabaseUntil(
+    result.run().catch((error) => {
+      console.error(
+        "[discord-interactions] Fallo inesperado al confirmar el lanzamiento:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }),
+  );
+
+  const ctx = readCloudflareContext()?.ctx;
+
+  if (ctx !== undefined) {
+    ctx.waitUntil(trabajo);
+  } else {
+    void trabajo;
+  }
+
+  return NextResponse.json(deferredUpdateResponse());
 }

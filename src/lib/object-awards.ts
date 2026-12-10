@@ -1,7 +1,11 @@
 import "server-only";
 
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import type { ObjectKind } from "@/generated/prisma/enums";
+import type {
+  ObjectKind,
+  ObjectNoticeKind,
+  ObjectNoticeStatus,
+} from "@/generated/prisma/enums";
 import type { LadderCutoffsTable } from "@/lib/alerts/division-cutoffs";
 import { readDivisionCutoffs } from "@/lib/alerts/settings";
 import { db } from "@/lib/db";
@@ -11,6 +15,7 @@ import {
   OBJECT_CATALOG,
   objectDay,
   objectLost,
+  objectPenaltyText,
   pickDailyAwards,
   pickPenalty,
   sameKindBlocked,
@@ -18,7 +23,10 @@ import {
   throwReturnProbability,
   type AwardMatch,
   type KindApplication,
+  type ObjectThrowRecord,
 } from "@/lib/objects";
+import { scanPenaltyMatches } from "@/lib/object-penalties";
+import { readObjectFacts } from "@/lib/aoe4world/summary-objects";
 import { rankedMatchSql } from "@/lib/ranked-match";
 import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
 
@@ -48,6 +56,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`: la puerta de todo lo demás |
  * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo y día UTC) con el portador y la desventaja sorteados |
  * | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen dentro de la ventana abierta |
+ * | `autoFulfillObjectAwards()` | Cierra solo, con los hechos del summary, el premio pendiente cuya primera partida posterior cumple la desventaja |
  * | `disableObjectsMode()` | Cierra los premios pendientes y desbloquea todas las partidas marcadas: el efecto de apagar el modo |
  * | `throwObject()` | Anota el lanzamiento y, si no se devuelve, mueve la ventana al objetivo |
  * | `fulfillObject()` | Da la desventaja por cumplida sobre una partida y desbloquea esa y las posteriores |
@@ -385,8 +394,68 @@ export async function disableObjectsMode(
   return { closed: awards.count, unblocked: matches.count };
 }
 
-export type ThrowObjectOptions = ObjectAwardsOptions & {
-  awardId: string;
+/** Un lanzamiento tal y como lo necesitan las reglas: destino, fecha y devolución. */
+export type ObjectThrowRow = ObjectThrowRecord & { returned: boolean };
+
+/** Lo que decide si un jugador puede recibir un objeto: sus lanzamientos y su tipo. */
+export type ObjectThrowBlockers = {
+  /** Todos los lanzamientos del objeto, para `objectLost()` y la regla Y. */
+  throws: ObjectThrowRow[];
+  /** Desventajas del mismo tipo que ya están aplicadas: pendientes o recibidas hoy. */
+  applications: KindApplication[];
+};
+
+/**
+ * Todo lo que bloquea a un destino para **este** objeto, en dos consultas.
+ *
+ * Es la lectura que comparten `throwObject()` y el autocompletado del comando: la
+ * definición de "quién puede recibirlo" tiene que ser una sola, o el desplegable
+ * ofrecería nombres que el lanzamiento rechaza. No decide nada: devuelve los datos y
+ * las reglas puras (`sameTargetBlocked()` y `sameKindBlocked()`) son las que filtran.
+ */
+export async function readObjectThrowBlockers(
+  client: ObjectAwardsClient,
+  award: { id: string; kind: ObjectKind },
+  now: Date,
+): Promise<ObjectThrowBlockers> {
+  const [throws, pendingSameKind, receivedToday] = await Promise.all([
+    client.objectThrow.findMany({
+      where: { awardId: award.id },
+      select: { fromId: true, toId: true, at: true, returned: true },
+    }),
+    client.objectAward.findMany({
+      where: { kind: award.kind, exitedAt: null, holderId: { not: null } },
+      select: { kind: true, holderId: true, heldSince: true },
+    }),
+    client.objectThrow.findMany({
+      where: { returned: false, at: { gte: objectDay(now) }, award: { kind: award.kind } },
+      select: { toId: true, at: true, award: { select: { kind: true } } },
+    }),
+  ]);
+
+  return {
+    throws: throws.map((item) => ({
+      toId: item.toId,
+      at: item.at,
+      returned: item.returned,
+    })),
+    applications: [
+      ...pendingSameKind.flatMap((item) =>
+        item.holderId === null || item.heldSince === null
+          ? []
+          : [{ kind: item.kind, holderId: item.holderId, at: item.heldSince, pending: true }],
+      ),
+      ...receivedToday.map((item) => ({
+        kind: item.award.kind,
+        holderId: item.toId,
+        at: item.at,
+        pending: false,
+      })),
+    ],
+  };
+}
+
+export type ThrowObjectOptions = ObjectAwardsOptions & {  awardId: string;
   /** `Player.id` del objetivo del lanzamiento. */
   toId: string;
   now?: Date;
@@ -461,10 +530,7 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
     throw new Error("El jugador de destino no existe.");
   }
 
-  const throws = await client.objectThrow.findMany({
-    where: { awardId },
-    select: { fromId: true, toId: true, at: true, returned: true },
-  });
+  const { throws, applications } = await readObjectThrowBlockers(client, award, now);
 
   if (objectLost(throws)) {
     throw new Error(
@@ -478,31 +544,6 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
 
   // Regla de un objeto de cada tipo aplicado (issue 225): ni dos pendientes del mismo
   // tipo sobre el mismo jugador, ni dos que le hayan llegado el mismo día UTC.
-  const [pendingSameKind, receivedToday] = await Promise.all([
-    client.objectAward.findMany({
-      where: { kind: award.kind, exitedAt: null, holderId: { not: null } },
-      select: { kind: true, holderId: true, heldSince: true },
-    }),
-    client.objectThrow.findMany({
-      where: { toId, returned: false, at: { gte: objectDay(now) }, award: { kind: award.kind } },
-      select: { toId: true, at: true, award: { select: { kind: true } } },
-    }),
-  ]);
-
-  const applications: KindApplication[] = [
-    ...pendingSameKind.flatMap((item) =>
-      item.holderId === null || item.heldSince === null
-        ? []
-        : [{ kind: item.kind, holderId: item.holderId, at: item.heldSince, pending: true }],
-    ),
-    ...receivedToday.map((item) => ({
-      kind: item.award.kind,
-      holderId: item.toId,
-      at: item.at,
-      pending: false,
-    })),
-  ];
-
   if (sameKindBlocked(applications, award.kind, toId, now)) {
     throw new Error("Ese jugador ya tiene un objeto de ese tipo hoy.");
   }
@@ -636,6 +677,145 @@ export async function fulfillObject(
   return updated;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Cumplimiento automático                                                     */
+/* -------------------------------------------------------------------------- */
+
+function toErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : `Error desconocido: ${String(error)}`;
+}
+
+/** Lo que ha dejado una pasada de cumplimiento automático. */
+export type AutoFulfillObjectAwardsResult = {
+  /** Premios pendientes con portador revisados en esta pasada. */
+  checked: number;
+  /** Premios cerrados automáticamente. */
+  fulfilled: number;
+  /** `ObjectAward.id` de los cerrados, para poder avisarlos al canal. */
+  fulfilledAwardIds: string[];
+  /**
+   * Premios que se han quedado como estaban porque una partida **no tenía datos
+   * suficientes** (sin summary, `buildOrder` ilegible o una regla que no se puede
+   * decidir con esa partida). No es un fallo: es la parada de seguridad.
+   */
+  awaitingData: number;
+  /** Lo que no se ha podido hacer, en texto legible para el rastro. */
+  warnings: string[];
+};
+
+/**
+ * Cierra solo los objetos cuya desventaja se ha cumplido, **con los hechos del
+ * summary** (issue 284).
+ *
+ * ## La regla
+ *
+ * Por cada premio pendiente se leen las partidas del portador que el propio premio
+ * tiene excluidas (`excludedByAwardId = award.id`, `startedAt > heldSince`, de la más
+ * antigua a la más nueva) y la decisión la toma `scanPenaltyMatches()`
+ * (`object-penalties.ts`), que es pura y se prueba sin base. La **primera que cumple**
+ * la desventaja cierra el objeto con `fulfillObject()`: esa partida y las siguientes
+ * vuelven a puntuar. Si una partida **incumple**, se sigue con la siguiente.
+ *
+ * ## La parada
+ *
+ * Si una partida **no tiene datos suficientes** —`summaryObjectFacts` a `null`, un
+ * JSON ilegible o una regla que no se puede decidir— la pasada **se detiene en ese
+ * premio** y no mira las partidas posteriores. Una partida anterior sin summary
+ * podría cumplir la desventaja, y cerrar el objeto sobre una posterior dejaría la
+ * anterior (y las de en medio) excluidas para siempre sin motivo. El objeto se queda
+ * pendiente y lo cierra el admin a mano.
+ *
+ * ## Races y modo apagado
+ *
+ * Se relee el estado en cada pasada y `fulfillObject()` vuelve a validar el modo, que
+ * el premio siga pendiente, que la partida sea del portador y que empiece después de
+ * `heldSince`: si algo cambió entre la lectura y la escritura, lanza y aquí solo se
+ * apunta un aviso. Un fallo en un premio no impide cerrar los demás, y con el modo
+ * apagado no se lee nada.
+ *
+ * La llama el worker **después** de `applyObjectBlocks()` y antes de decidir si
+ * recalcula, en la misma pasada que rellena los summaries.
+ */
+export async function autoFulfillObjectAwards(
+  options: ObjectAwardsOptions = {},
+): Promise<AutoFulfillObjectAwardsResult> {
+  const client = options.client ?? db;
+  const result: AutoFulfillObjectAwardsResult = {
+    checked: 0,
+    fulfilled: 0,
+    fulfilledAwardIds: [],
+    awaitingData: 0,
+    warnings: [],
+  };
+
+  if (!(await isObjectsModeEnabled(client))) {
+    return result;
+  }
+
+  const awards = await client.objectAward.findMany({
+    where: { holderId: { not: null }, heldSince: { not: null }, exitedAt: null },
+    select: { id: true, holderId: true, heldSince: true, penaltyId: true },
+    orderBy: { heldSince: "asc" },
+  });
+
+  for (const award of awards) {
+    if (award.holderId === null || award.heldSince === null) {
+      continue;
+    }
+
+    result.checked += 1;
+
+    try {
+      const matches = await client.match.findMany({
+        where: {
+          playerId: award.holderId,
+          excludedByAwardId: award.id,
+          // Estricto, como `isMatchBlocked()` y `fulfillObject()`: una partida ya
+          // empezada cuando llegó el objeto no lo puede cumplir.
+          startedAt: { gt: award.heldSince },
+        },
+        orderBy: [{ startedAt: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          result: true,
+          durationSeconds: true,
+          winReason: true,
+          summaryObjectFacts: true,
+        },
+      });
+
+      // La decisión es pura (`scanPenaltyMatches()`): recorre en orden y se para en la
+      // primera partida sin datos, para no cerrar sobre una posterior.
+      const scan = scanPenaltyMatches(
+        award.penaltyId,
+        matches.map((match) => ({
+          matchId: match.id,
+          facts: readObjectFacts(match.summaryObjectFacts),
+          match: {
+            result: match.result,
+            durationSeconds: match.durationSeconds,
+            winReason: match.winReason,
+          },
+        })),
+      );
+
+      if (scan.kind === "stopped") {
+        result.awaitingData += 1;
+      } else if (scan.kind === "fulfilled") {
+        await fulfillObject({ awardId: award.id, matchId: scan.matchId, client });
+        result.fulfilled += 1;
+        result.fulfilledAwardIds.push(award.id);
+      }
+    } catch (error) {
+      result.warnings.push(
+        `objeto ${award.id}: no se ha podido cerrar automáticamente (${toErrorMessage(error)})`,
+      );
+    }
+  }
+
+  return result;
+}
+
 /** Un jugador de la vista del panel: el nombre y el perfil ya resueltos. */
 export type ObjectAwardPlayerView = {
   playerId: string;
@@ -644,6 +824,26 @@ export type ObjectAwardPlayerView = {
   avatarUrl: string | null;
   /** Enlace al perfil en AoE4World; `null` si el jugador ya no existe. */
   profileUrl: string | null;
+  /** `Player.discordUserId`: la cuenta vinculada por OAuth, o `null`. */
+  discordUserId: string | null;
+  /** `Player.discordUsername`: el `@usuario` sin arroba, o `null`. */
+  discordUsername: string | null;
+};
+
+/**
+ * El último privado de un objeto, tal y como lo enseña el panel.
+ *
+ * `status` distingue "salió" de "no hay cuenta" y de "falló": son tres cosas
+ * distintas y la tercera se puede reintentar. `discordUserId` es la cuenta a la que
+ * se intentó mandar, ya resuelta, y `reason` el motivo cuando no salió.
+ */
+export type ObjectAwardNoticeView = {
+  kind: ObjectNoticeKind;
+  status: ObjectNoticeStatus;
+  discordUserId: string | null;
+  messageId: string | null;
+  reason: string | null;
+  attemptedAt: Date;
 };
 
 /** Un lanzamiento tal y como lo pinta el panel. */
@@ -688,6 +888,12 @@ export type ObjectAwardAdminView = {
   } | null;
   /** Lanzamientos del objeto, del más antiguo al más reciente. */
   throws: ObjectThrowView[];
+  /**
+   * El último privado que se intentó mandar al **portador actual**, o `null` si no
+   * consta ninguno (un objeto anterior a esta funcionalidad). Lo elige el servicio:
+   * el aviso del premio, el del lanzamiento recibido o el del resultado.
+   */
+  holderNotice: ObjectAwardNoticeView | null;
 };
 
 /** Ventana de la lista del panel: los últimos 14 días de objetos. */
@@ -697,7 +903,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Un jugador sin fila en `Player` (borrado): la vista queda con lo que se sabe. */
 function missingPlayer(playerId: string): ObjectAwardPlayerView {
-  return { playerId, profileId: null, name: null, avatarUrl: null, profileUrl: null };
+  return {
+    playerId,
+    profileId: null,
+    name: null,
+    avatarUrl: null,
+    profileUrl: null,
+    discordUserId: null,
+    discordUsername: null,
+  };
 }
 
 /**
@@ -720,7 +934,10 @@ export async function listObjectAwardsForAdmin(
   const awards = await client.objectAward.findMany({
     where: { day: { gte: since } },
     orderBy: [{ day: "desc" }, { kind: "asc" }],
-    include: { throws: { orderBy: { at: "asc" } } },
+    include: {
+      throws: { orderBy: { at: "asc" } },
+      notices: { orderBy: { attemptedAt: "desc" } },
+    },
   });
 
   const playerIds = new Set<string>();
@@ -747,7 +964,14 @@ export async function listObjectAwardsForAdmin(
       ? Promise.resolve([])
       : client.player.findMany({
           where: { id: { in: [...playerIds] } },
-          select: { id: true, profileId: true, name: true, avatarUrl: true },
+          select: {
+            id: true,
+            profileId: true,
+            name: true,
+            avatarUrl: true,
+            discordUserId: true,
+            discordUsername: true,
+          },
         }),
     matchIds.length === 0
       ? Promise.resolve([])
@@ -771,12 +995,13 @@ export async function listObjectAwardsForAdmin(
           name: player.name,
           avatarUrl: player.avatarUrl,
           profileUrl: aoe4WorldProfileUrl(player.profileId),
+          discordUserId: player.discordUserId,
+          discordUsername: player.discordUsername,
         };
   };
 
   return awards.map((award) => {
     const definition = OBJECT_CATALOG[award.kind];
-    const penalty = definition.penalties.find((entry) => entry.id === award.penaltyId);
     const satisfiedBy =
       award.satisfiedByMatchId === null
         ? null
@@ -788,7 +1013,7 @@ export async function listObjectAwardsForAdmin(
       kindName: definition.name,
       obtainedBy: definition.obtainedBy,
       day: award.day,
-      penalty: { id: award.penaltyId, text: penalty?.text ?? null },
+      penalty: { id: award.penaltyId, text: objectPenaltyText(award.kind, award.penaltyId) },
       winner: view(award.winnerId),
       holder: award.holderId === null ? null : view(award.holderId),
       heldSince: award.heldSince,
@@ -804,6 +1029,12 @@ export async function listObjectAwardsForAdmin(
               startedAt: satisfiedBy.startedAt,
               result: satisfiedBy.result,
             },
+      // El último aviso **del portador actual**: después de un lanzamiento aceptado
+      // ese es el del objetivo, y si se devolvió, el del resultado al lanzador.
+      holderNotice:
+        award.holderId === null
+          ? null
+          : (award.notices.find((notice) => notice.playerId === award.holderId) ?? null),
       throws: award.throws.map((item) => ({
         id: item.id,
         from: view(item.fromId),

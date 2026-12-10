@@ -37,9 +37,11 @@ import {
   type ScoringLastRunState,
   type SyncRunTrace,
 } from "@/lib/settings";
-import { announceNewObjectAwards } from "@/lib/object-announcements";
+import { announceNewObjectAwards, announceObjectFulfillment } from "@/lib/object-announcements";
+import { notifyNewObjectHolders } from "@/lib/discord/object-notices";
 import {
   applyObjectBlocks,
+  autoFulfillObjectAwards,
   syncDailyObjectAwards,
   type SyncDailyObjectAwardsResult,
 } from "@/lib/object-awards";
@@ -227,6 +229,12 @@ export type RecomputeScoresInput = {
   objectAwardsCreated: number;
   /** Partidas marcadas como excluidas por una desventaja de objeto en esta pasada. */
   objectMatchesBlocked: number;
+  /**
+   * Objetos cerrados por **cumplimiento automático** en esta pasada
+   * (`autoFulfillObjectAwards()`): la desventaja se cumplió y sus partidas
+   * desbloqueadas cambian la clasificación.
+   */
+  objectAwardsFulfilled: number;
   /** El pool de mapas se ha reescrito: cambia `por-tierra-y-agua`. */
   mapPoolUpdated: boolean;
   /** Jugadores con un metadato cambiado que lee la vista de objetivos. */
@@ -237,9 +245,10 @@ export type RecomputeScoresInput = {
  * ¿Hay algo que justifique recalcular la clasificación en esta pasada?
  *
  * Es la lista **cerrada** de lo que `recomputeScores()` lee y puede haber
- * cambiado por debajo: partidas, summaries, premios de objeto y sus partidas
- * excluidas, pool de mapas, el número de aprobados y los tres metadatos de jugador
- * que publica la vista de objetivos. Con todo a cero y las mismas versiones,
+ * cambiado por debajo: partidas, summaries, premios de objeto, sus partidas
+ * excluidas y los objetos cerrados por cumplimiento automático, pool de mapas, el
+ * número de aprobados y los tres metadatos de jugador que publica la vista de
+ * objetivos. Con todo a cero y las mismas versiones,
  * recalcular solo gasta CPU para escribir exactamente lo mismo.
  *
  * El número de aprobados entra porque aprobar y rechazar **no recalculan** en su
@@ -289,6 +298,7 @@ export function shouldRecomputeScores(input: RecomputeScoresInput): boolean {
     input.summariesFetched > 0 ||
     input.objectAwardsCreated > 0 ||
     input.objectMatchesBlocked > 0 ||
+    input.objectAwardsFulfilled > 0 ||
     input.mapPoolUpdated ||
     input.playersChanged > 0
   );
@@ -822,10 +832,16 @@ export type SyncSummary = {
   /** Partidas marcadas como excluidas por una desventaja de objeto en esta pasada. */
   objectsBlocked: number;
   /**
+   * Objetos que se han cerrado solos porque la desventaja se cumplió con el summary
+   * (`autoFulfillObjectAwards()`). Las partidas que desbloquea cambian la
+   * clasificación, así que fuerza el recálculo como los bloqueos.
+   */
+  objectsFulfilled: number;
+  /**
    * Por qué no se pudieron actualizar los objetos, si no se pudo (crear premios,
-   * aplicar bloqueos o los dos). Va al rastro pero **no** mueve `lastSuccessAt`:
-   * un fallo de los objetos deja la clasificación sin la exclusión de ese día,
-   * no ha parado ninguna partida.
+   * aplicar bloqueos, cerrar lo cumplido o varios de los tres). Va al rastro pero
+   * **no** mueve `lastSuccessAt`: un fallo de los objetos deja la clasificación sin
+   * la exclusión de ese día, no ha parado ninguna partida.
    */
   objectsError: string | null;
   /** Páginas leídas del endpoint masivo en la pasada. */
@@ -2542,6 +2558,21 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
         `[sync] No se han podido avisar los premios de objeto: ${toErrorMessage(error)}`,
       );
     }
+
+    // Y el privado al portador, **después** del canal (issue 284): el canal es la
+    // fuente pública y el privado, el recordatorio con el comando. Es tolerante por
+    // premio: un jugador sin cuenta deja su fila en `ObjectNotice` y el panel lo ve.
+    try {
+      const sent = await notifyNewObjectHolders(objectAwards.awards);
+
+      if (sent > 0) {
+        console.info(`[sync] Objetos: ${sent} privado(s) de premio enviado(s).`);
+      }
+    } catch (error) {
+      console.warn(
+        `[sync] No se han podido mandar los privados de los premios de objeto: ${toErrorMessage(error)}`,
+      );
+    }
   }
 
   try {
@@ -2556,6 +2587,45 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     const message = toErrorMessage(error);
     objectsError = objectsError === null ? message : `${objectsError} ${message}`;
     console.warn(`[sync] No se han podido aplicar los bloqueos de objeto: ${message}`);
+  }
+
+  // El **cumplimiento automático** va justo después de marcar las ventanas y antes
+  // de decidir si se recalcula: lee los hechos que acaba de escribir el paso del
+  // summary, cierra con `fulfillObject()` el primer premio cuya partida cumple la
+  // desventaja y deja el resto pendiente. Es tolerante: un premio sin datos no
+  // tumba la pasada (se queda para el admin) y el motivo va al rastro.
+  let objectsFulfilled = 0;
+
+  try {
+    const autoFulfilled = await autoFulfillObjectAwards();
+
+    objectsFulfilled = autoFulfilled.fulfilled;
+
+    for (const warning of autoFulfilled.warnings) {
+      console.warn(`[sync] ${warning}`);
+    }
+
+    if (autoFulfilled.fulfilled > 0) {
+      console.info(
+        `[sync] Objetos: ${autoFulfilled.fulfilled} desventaja(s) cumplida(s) con el summary.`,
+      );
+
+      // El aviso al canal va **fuera** del paso de objetos, como el de los premios
+      // nuevos: que Discord falle no puede contarse como un fallo del cumplimiento.
+      for (const awardId of autoFulfilled.fulfilledAwardIds) {
+        try {
+          await announceObjectFulfillment({ awardId });
+        } catch (error) {
+          console.warn(
+            `[sync] No se ha podido avisar del objeto ${awardId}: ${toErrorMessage(error)}`,
+          );
+        }
+      }
+    }
+  } catch (error) {
+    const message = toErrorMessage(error);
+    objectsError = objectsError === null ? message : `${objectsError} ${message}`;
+    console.warn(`[sync] No se ha podido cerrar ningún objeto automáticamente: ${message}`);
   }
 
   // La **elegibilidad de los eventos puntuales** que exigen Discord se congela
@@ -2635,6 +2705,7 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     summariesFetched: summaries?.fetched ?? 0,
     objectAwardsCreated: objectAwards?.created ?? 0,
     objectMatchesBlocked,
+    objectAwardsFulfilled: objectsFulfilled,
     mapPoolUpdated: mapPool?.status === "updated",
     playersChanged,
   });
@@ -2995,6 +3066,7 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     summariesError,
     objects: objectAwards,
     objectsBlocked: objectMatchesBlocked,
+    objectsFulfilled,
     objectsError,
     gamesPagesRead: bulkResult.pagesRead,
     gamesBatchesIncomplete: bulkResult.batchesIncomplete,

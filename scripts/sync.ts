@@ -49,7 +49,8 @@ async function main(): Promise<void> {
   }
   console.log(
     `Objetos: ${summary.objects?.created ?? 0} premio(s) nuevo(s), ` +
-      `${summary.objectsBlocked} partida(s) excluida(s)` +
+      `${summary.objectsBlocked} partida(s) excluida(s), ` +
+      `${summary.objectsFulfilled} desventaja(s) cumplida(s)` +
       (summary.objectsError === null ? "" : ` — ERROR: ${summary.objectsError}`),
   );
   console.log(

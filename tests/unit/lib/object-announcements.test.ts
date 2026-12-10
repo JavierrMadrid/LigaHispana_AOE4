@@ -5,7 +5,6 @@ import {
   formatReturnProbability,
   newObjectAwardAnnouncementText,
   objectFulfillmentAnnouncementText,
-  objectPenaltyText,
   objectThrowAnnouncementText,
 } from "@/lib/object-announcements";
 
@@ -122,14 +121,16 @@ describe("formatReturnProbability", () => {
   });
 });
 
-describe("objectPenaltyText", () => {
-  it("resuelve el id contra el catálogo del objeto", () => {
-    expect(objectPenaltyText(ObjectKind.MONUMENTO, "sin-fuertes")).toBe(
-      "No se pueden construir fuertes.",
-    );
-  });
-
-  it("devuelve null si el id no está en el catálogo de ese objeto", () => {
-    expect(objectPenaltyText(ObjectKind.MONUMENTO, "sin-2tc")).toBeNull();
+describe("una desventaja retirada", () => {
+  it("el aviso de un premio histórico la sigue nombrando", () => {
+    // Issue 284: `sin-fuerte-toda-la-partida` ya no se sortea, pero un premio
+    // anterior que lo lleve tiene que seguir siendo legible en el canal.
+    expect(
+      newObjectAwardAnnouncementText({
+        kind: ObjectKind.MONUMENTO,
+        winnerName: "BeastWizard",
+        penaltyId: "sin-fuerte-toda-la-partida",
+      }),
+    ).toContain("Desventaja: No se puede construir un fuerte en toda la partida.");
   });
 });

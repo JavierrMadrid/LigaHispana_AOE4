@@ -7,11 +7,12 @@
  * que se pide desde `fetchGameSummary()` cuando `AOE4WORLD_MOCK` está activo.
  *
  * Que sea una **generación** y no una tabla de datos tiene un motivo concreto: lo
- * que hay que ejercitar es el lector de `summary.ts` (`parseGameSummary`) y el de
- * `summary-anomalies.ts` (`parseSummaryAnomalies`) y, con ellos, los objetivos y
- * las alertas nuevas. Una fixture escrita a mano con los campos ya resueltos pasaría
- * por el motor sin tocar el parseo, y un cambio en la forma del payload de la API no
- * se notaría hasta producción.
+ * que hay que ejercitar es el lector de `summary.ts` (`parseGameSummary`), el de
+ * `summary-anomalies.ts` (`parseSummaryAnomalies`) y el de `summary-objects.ts`
+ * (`parseGameSummaryObjectFacts`) y, con ellos, los objetivos, las alertas y las
+ * desventajas de objeto. Una fixture escrita a mano con los campos ya resueltos
+ * pasaría por el motor sin tocar el parseo, y un cambio en la forma del payload de la
+ * API no se notaría hasta producción.
  *
  * Es determinista por construcción: el mismo `(profileId, gameId)` da siempre el
  * mismo summary, así que `npm run mock:tournament` se puede repetir sin que las
@@ -79,6 +80,48 @@ function created(pbgid: number, seconds: number[]): Record<string, unknown> {
 }
 
 /**
+ * Los `pbgid` de los edificios y unidades que miran las desventajas de objeto (issue
+ * 284). Son variaciones concretas de `github.com/aoe4world/data`, y el test del
+ * módulo comprueba que la fixture los reconoce: si alguno dejara de estar en su
+ * conjunto, la prueba lo diría.
+ */
+const TC_PBGID = 188_762; // centro urbano inglés (`town-center.json`)
+const KEEP_PBGID = 166_243; // fuerte inglés (`keep.json`)
+const MONK_PBGID = 166_408; // monje inglés (`monastery`)
+const FISHING_BOAT_PBGID = 193_116; // barco pesquero inglés (`fishing-boat.json`)
+const LONGBOWMAN_PBGID = 166_389; // arquero largo inglés, unidad de combate
+const SCOUT_PBGID = 166_412; // explorador inglés: **no** es unidad de combate
+
+/** Una entrada de `buildOrder` de edificio, con `constructed` y `finished`. */
+function building(
+  pbgid: number,
+  constructed: number[],
+  finished: number[],
+  destroyed: number[] = [],
+): Record<string, unknown> {
+  return {
+    id: `edificio-${pbgid}`,
+    pbgid,
+    type: "Building",
+    icon: `https://data.aoe4world.com/images/buildings/${pbgid}.png`,
+    constructed,
+    finished,
+    ...(destroyed.length === 0 ? {} : { destroyed }),
+  };
+}
+
+/** Una entrada de `buildOrder` de unidad, con solo `finished`. */
+function unit(pbgid: number, finished: number[]): Record<string, unknown> {
+  return {
+    id: `unidad-${pbgid}`,
+    pbgid,
+    type: "Unit",
+    icon: `https://data.aoe4world.com/images/units/${pbgid}.png`,
+    finished,
+  };
+}
+
+/**
  * Retrasa un índice durante un tramo: lo usan las series congeladas.
  *
  * Entre `from` y `to` devuelve siempre `from`, de modo que el acumulado se queda
@@ -141,6 +184,18 @@ export function mockGameSummaryPayload(profileId: number, gameId: string): unkno
   const creaAldeanos = pick(seed, "arranque", 2) === 0;
   const creados = creaAldeanos ? [0, 21, 41, 62, 83, 104, 125, 146, 167] : [0];
 
+  // Lo que miran las desventajas de objeto (issue 284), repartido por bandas para
+  // que la simulación enseñe las reglas cumplidas y las incumplidas, no una foto
+  // plana. El segundo centro urbano va **antes** de que se pueda destruir el
+  // primero, que es el caso que incumple `sin-2tc`.
+  const segundoTc = pick(seed, "segundotc", 3) === 0;
+  const derribaTc = pick(seed, "derribatc", 4) === 0;
+  const fuerte = pick(seed, "fuerte", 3) === 0;
+  const monje = pick(seed, "monje", 4) === 0;
+  const barcoPesquero = pick(seed, "pesquero", 5) === 0;
+  const militarTemprano = pick(seed, "combate", 3) !== 0;
+  const depositaReliquia = pick(seed, "reliquia", 3) === 0;
+
   return {
     gameId: Number(gameId),
     duration,
@@ -158,6 +213,10 @@ export function mockGameSummaryPayload(profileId: number, gameId: string): unkno
           // Solo una de cada cinco partidas llega al imperial: el umbral de 960 s
           // se cumple o no según cuándo se llegó, que es lo que mide el objetivo.
           imperialAge: pick(seed, "llegaimperial", 5) === 0 ? [imperial] : [],
+          // Una reliquia recogida siempre y depositada solo a veces: `pickupRelic` no
+          // cuenta para `sin-guarecer-reliquias`, el depósito sí.
+          pickupRelic: [900],
+          ...(depositaReliquia ? { depositRelic: [Math.min(1_000, duration - 120)] } : {}),
         },
         // Los tres `pbgid` son de los conjuntos de `summary-anomalies.ts` (aldeano,
         // aldeano dorado y aldeano montado) y el test del módulo comprueba que esta
@@ -171,6 +230,25 @@ export function mockGameSummaryPayload(profileId: number, gameId: string): unkno
           destroyed(9004039, pick(seed, "montados", 2)),
           // Y aparte, los que se crean: es lo que lee `firstVillagerSeconds`.
           created(129272, creados),
+          // El centro urbano **inicial**: existe desde el segundo 0 y no cuenta como
+          // construido. El segundo se levanta a los 400 s y el primero se derriba a
+          // los 900, si la partida lo hace: el segundo llega antes, así que los dos
+          // están activos a la vez.
+          building(TC_PBGID, [0], [0], derribaTc ? [900] : []),
+          ...(segundoTc ? [building(TC_PBGID, [400], [520])] : []),
+          // Un fuerte en una de cada tres partidas.
+          ...(fuerte ? [building(KEEP_PBGID, [720], [860])] : []),
+          // Un monje, producido por el monasterio, en una de cada cuatro.
+          ...(monje ? [unit(MONK_PBGID, [610])] : []),
+          // Un barco pesquero en una de cada cinco.
+          ...(barcoPesquero ? [unit(FISHING_BOAT_PBGID, [330])] : []),
+          // El explorador existe desde el segundo 0 y **no** es unidad de combate: no
+          // puede disparar `sin-militares-5min`.
+          unit(SCOUT_PBGID, [0]),
+          // Un arquero largo inicial (`finished: [0]`), que tampoco cuenta, y uno
+          // creado a los 120 s o a los 480: dentro o fuera de los cinco minutos.
+          unit(LONGBOWMAN_PBGID, [0]),
+          unit(LONGBOWMAN_PBGID, [militarTemprano ? 120 : 480]),
         ],
         resources: {
           timestamps,

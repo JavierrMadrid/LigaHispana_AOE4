@@ -27,9 +27,10 @@ import { ObjectKind } from "@/generated/prisma/enums";
  *    y `exitedAt` cerrado para el portador anterior.
  * 4. Mientras un objeto está pendiente, **las partidas del portador no puntúan**
  *    (`isMatchBlocked()`): quedan fuera de la clasificación y de los objetivos. La
- *    desventaja se da por **cumplida** cuando el admin la marca sobre una partida
- *    concreta: esa partida cuenta y `exitedAt` se cierra en su `startedAt`, así que
- *    la siguiente vuelve a puntuar.
+ *    desventaja se da por **cumplida** con la primera partida posterior que la
+ *    respete —lo decide el worker con los hechos del summary, `object-penalties.ts`—
+ *    o a mano el admin como respaldo: esa partida cuenta y `exitedAt` se cierra en
+ *    su `startedAt`, así que la siguiente vuelve a puntuar.
  * 5. Si el jugador estaba **en partida** cuando el objeto le llegó, no le afecta
  *    hasta la siguiente: la comparación es `startedAt > heldSince`, estricta.
  *
@@ -65,7 +66,7 @@ export type ObjectDefinition = {
   name: string;
   /** Con qué victoria se obtiene, en una línea para el panel y la documentación. */
   obtainedBy: string;
-  /** Las tres desventajas del POC, en el orden en que se sortean. */
+  /** Las desventajas del objeto, en el orden en que se sortean. */
   penalties: readonly ObjectPenalty[];
 };
 
@@ -114,13 +115,36 @@ export const OBJECT_CATALOG: Record<ObjectKind, ObjectDefinition> = {
     penalties: [
       { id: "sin-fuertes", text: "No se pueden construir fuertes." },
       { id: "victoria-minuto-25", text: "Debes ganar la partida a partir del minuto 25." },
-      {
-        id: "sin-fuerte-toda-la-partida",
-        text: "No se puede construir un fuerte en toda la partida.",
-      },
     ],
   },
 };
+
+/**
+ * El texto de las desventajas **retiradas** del catálogo, por id.
+ *
+ * Se retiró `sin-fuerte-toda-la-partida` (issue 284) porque duplicaba `sin-fuertes`:
+ * la misma construcción incumplía las dos. El id no se sortea, pero los premios
+ * históricos que lo llevan tienen que seguir enseñando su texto: el panel, el
+ * historial público y la API del overlay lo resuelven con `objectPenaltyText()` y no
+ * con `OBJECT_CATALOG`, que ya no lo tiene.
+ */
+export const RETIRED_PENALTY_TEXTS: ReadonlyMap<string, string> = new Map([
+  ["sin-fuerte-toda-la-partida", "No se puede construir un fuerte en toda la partida."],
+]);
+
+/**
+ * El texto de una desventaja, resuelto contra el catálogo y los alias retirados.
+ *
+ * `null` si el id no está en ninguno de los dos: el premio se guarda con su id y el
+ * catálogo puede cambiar de redacción o perder una entrada, y quien pinta no puede
+ * inventarse el texto. Esta es la **única** resolución de la desventaja: la usan los
+ * avisos del bot, el historial público, la API del overlay y el panel.
+ */
+export function objectPenaltyText(kind: ObjectKind, penaltyId: string): string | null {
+  const current = OBJECT_CATALOG[kind].penalties.find((penalty) => penalty.id === penaltyId);
+
+  return current?.text ?? RETIRED_PENALTY_TEXTS.get(penaltyId) ?? null;
+}
 
 /**
  * Lo que decide si el guardado de la configuración puede encender el modo de objetos
@@ -165,11 +189,18 @@ export function objectDay(at: Date): Date {
 }
 
 /**
+ * Los tokens de la **victoria sagrada o religiosa**. Están aparte porque además de
+ * dar la reliquia los usa la desventaja `sin-victoria-sagrada` (issue 284), que tiene
+ * que saber si una victoria fue de ese tipo sin depender de qué objeto se ganó.
+ */
+const SACRED_WIN_REASON_TOKENS: readonly string[] = ["religious", "sacred", "sagrad"];
+
+/**
  * Los tokens de cada objeto. Van en el orden en que se prueban, aunque no se
  * solapan: el orden solo importa si algún día se añade un token compartido.
  */
 const WIN_REASON_TOKENS: readonly (readonly [ObjectKind, readonly string[]])[] = [
-  [ObjectKind.RELIQUIA, ["religious", "sacred", "sagrad"]],
+  [ObjectKind.RELIQUIA, SACRED_WIN_REASON_TOKENS],
   [ObjectKind.MONEDA, ["conquest", "conquista", "elimination"]],
   [ObjectKind.MONUMENTO, ["wonder", "maravilla"]],
 ];
@@ -226,11 +257,7 @@ export function objectKindForWinReason(
     return null;
   }
 
-  const normalized = winReason
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .trim()
-    .toLowerCase();
+  const normalized = normalizeWinReason(winReason);
 
   const match = WIN_REASON_TOKENS.find(([, tokens]) =>
     tokens.some((token) => normalized.includes(token)),
@@ -241,6 +268,33 @@ export function objectKindForWinReason(
   }
 
   return surrenderObjectKind(normalized, durationSeconds);
+}
+
+/** El motivo de la victoria en minúsculas y sin acentos, para comparar por tokens. */
+function normalizeWinReason(winReason: string): string {
+  return winReason
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * ¿El motivo de la victoria es una **victoria sagrada o religiosa**?
+ *
+ * Es el mismo criterio que da la reliquia (`SACRED_WIN_REASON_TOKENS`), en su propia
+ * función porque la desventaja `sin-victoria-sagrada` lo necesita sin pasar por el
+ * catálogo de objetos. `null` (no hay motivo) es `false`: no se puede afirmar que
+ * fuera sagrada.
+ */
+export function isSacredWinReason(winReason: string | null): boolean {
+  if (winReason === null) {
+    return false;
+  }
+
+  const normalized = normalizeWinReason(winReason);
+
+  return SACRED_WIN_REASON_TOKENS.some((token) => normalized.includes(token));
 }
 
 /**
@@ -472,8 +526,9 @@ export function throwReturnProbability({
  * La desventaja que le toca al objeto, con el azar inyectado.
  *
  * `draw` devuelve un número en `[0, 1)` y el índice sale de repartir ese rango en
- * tercios. Se acota el índice para que un `draw()` de 1 (o fuera de rango) no
- * devuelva `undefined` en vez de la última desventaja.
+ * partes iguales, una por desventaja del catálogo. Se acota el índice para que un
+ * `draw()` de 1 (o fuera de rango) no devuelva `undefined` en vez de la última
+ * desventaja.
  */
 export function pickPenalty(kind: ObjectKind, draw: () => number): ObjectPenalty {
   const { penalties } = OBJECT_CATALOG[kind];

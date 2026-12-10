@@ -65,7 +65,8 @@ info:
     `rol` vale `lanzable` (es el ganador original y todavía puede lanzarlo) o `desventaja` (lo
     porta para cumplirla, porque se lo lanzaron o porque se le devolvió). `objeto` es el id en
     minúsculas, el mismo que `objeto.id` de `/objetos`, y `desventaja` es el **texto** del
-    catálogo, con `""` si el id guardado ya no existe o si el premio aún no tiene desventaja asignada.
+    catálogo (las retiradas conservan su texto), con `""` si el id guardado ya no existe o si el
+    premio aún no tiene desventaja asignada.
     Solo se publica lo activo y en manos del jugador; un jugador tiene como mucho uno de cada tipo.
 
     `rango` es anulable: `null` cuando el jugador no tiene ELO, división o subrango conocido.

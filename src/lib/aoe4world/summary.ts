@@ -9,6 +9,7 @@ import {
   readInteger,
   type SummaryAnomalies,
 } from "./summary-anomalies";
+import { parseGameSummaryObjectFacts, type ObjectFacts } from "./summary-objects";
 
 export {
   GILDED_VILLAGER_PBGID,
@@ -85,6 +86,12 @@ export {
  * **La evidencia de comportamiento sale de `buildOrder` y de `resources`** y la
  * lee `parseSummaryAnomalies()` (`summary-anomalies.ts`): no se guarda el payload,
  * sino los cuatro datos que el motor de alertas necesita.
+ *
+ * **La evidencia de las desventajas de objeto** sale de `buildOrder` y de `actions`
+ * y la lee `parseGameSummaryObjectFacts()` (`summary-objects.ts`): los centros
+ * urbanos, los fuertes, las unidades de monasterio, los barcos pesqueros, las
+ * unidades de combate y los depósitos de reliquia, también como resumen versionado y
+ * no como payload.
  *
  * El payload se lee **sin `as`**, como el resto de la frontera de confianza
  * (`parse.ts`): un campo con la forma inesperada devuelve `null` y quien llama
@@ -390,8 +397,9 @@ export type SummaryFetchOptions = {
  * Qué se ha podido sacar de pedir el summary de una partida.
  *
  * - `summary`: se ha leído. Es el único desenlace que escribe métricas, y trae
- *   también la evidencia de comportamiento (`anomalies`), que puede ser `null` si el
- *   payload no se pudo leer para anomalías aunque las métricas sí.
+ *   también la evidencia de comportamiento (`anomalies`) y la de las desventajas de
+ *   objeto (`objectFacts`), que pueden ser `null` si esa parte del payload no se pudo
+ *   leer aunque las métricas sí.
  * - `none`: la partida **no tiene** summary (un 404 del sitio). Es una respuesta
  *   válida y concluyente: se apunta que se comprobó y no se vuelve a preguntar.
  * - `failure`: no se ha podido saber (timeout, 5xx, red, una respuesta que no se
@@ -405,7 +413,12 @@ export type SummaryFetchOptions = {
  * y `null` si no lo dijo.
  */
 export type SummaryOutcome =
-  | { kind: "summary"; metrics: GameSummaryMetrics; anomalies: SummaryAnomalies | null }
+  | {
+      kind: "summary";
+      metrics: GameSummaryMetrics;
+      anomalies: SummaryAnomalies | null;
+      objectFacts: ObjectFacts | null;
+    }
   | { kind: "none"; reason: string | null }
   | { kind: "failure"; reason: string; throttled: boolean; retryAfterMs: number | null };
 
@@ -449,6 +462,7 @@ export async function fetchGameSummary(
           kind: "summary",
           metrics,
           anomalies: parseSummaryAnomalies(payload, profileId),
+          objectFacts: parseGameSummaryObjectFacts(payload, profileId),
         };
   }
 
@@ -533,7 +547,12 @@ export async function fetchGameSummary(
           throttled: false,
           retryAfterMs: null,
         }
-      : { kind: "summary", metrics, anomalies: parseSummaryAnomalies(payload, profileId) };
+      : {
+          kind: "summary",
+          metrics,
+          anomalies: parseSummaryAnomalies(payload, profileId),
+          objectFacts: parseGameSummaryObjectFacts(payload, profileId),
+        };
   } catch (error) {
     return {
       kind: "failure",
@@ -561,6 +580,14 @@ export type SummaryBackfillCandidate = {
   summaryCheckedAt: Date | null;
   /** Última vez que se pidió, con cualquier desenlace; `null` = nunca. */
   summaryLastAttemptAt: Date | null;
+  /**
+   * ¿Su jugador **porta ahora un objeto pendiente** y esta partida empezó después de
+   * que le llegara? Los summaries de esas partidas van primero: son las únicas que
+   * pueden cerrar una desventaja y devolver los puntos a la clasificación (ver
+   * `autoFulfillObjectAwards()` en `object-awards.ts`). Lo decide la consulta con un
+   * `exists` sobre `ObjectAward`.
+   */
+  objectAwardPending: boolean;
 };
 
 export type SummaryBackfillPlanOptions = {
@@ -572,7 +599,8 @@ export type SummaryBackfillPlanOptions = {
 };
 
 /**
- * Qué summaries pide esta pasada, **de la partida más nueva a la más vieja**.
+ * Qué summaries pide esta pasada: **primero los portadores**, y dentro de cada
+ * grupo de la partida más nueva a la más vieja.
  *
  * ## El orden
  *
@@ -585,6 +613,17 @@ export type SummaryBackfillPlanOptions = {
  * rellena la tabla. La "cola de relleno" —el histórico que aún no se ha pedido— no
  * es una lista aparte: es lo que queda al final de este mismo orden, y va llegando
  * una pasada detrás de otra.
+ *
+ * ## La prioridad de los portadores
+ *
+ * Los summaries de un jugador que **porta un objeto pendiente** van antes que el
+ * resto, por delante de la antigüedad: sin el summary de su partida no se puede
+ * detectar el cumplimiento de la desventaja, y mientras no se cierre el objeto sus
+ * partidas no puntúan. Solo cuentan las partidas empezadas **después** de que le
+ * llegara el objeto, que son las únicas que pueden cumplirla. El presupuesto sigue
+ * siendo el de siempre, así que esto solo
+ * **reordena** la cola; no añade peticiones ni salta la ventana de revisión. Dentro
+ * de cada grupo el orden es el de siempre.
  *
  * ## Cuándo se reintenta
  *
@@ -626,6 +665,7 @@ export function planSummaryBackfill(
     })
     .sort(
       (a, b) =>
+        Number(b.objectAwardPending) - Number(a.objectAwardPending) ||
         b.finishedAt.getTime() - a.finishedAt.getTime() ||
         (a.gameId < b.gameId ? -1 : a.gameId > b.gameId ? 1 : 0) ||
         (a.playerId < b.playerId ? -1 : a.playerId > b.playerId ? 1 : 0),

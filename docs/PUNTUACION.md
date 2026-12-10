@@ -18,7 +18,9 @@ Una partida puntúa si cumple **todo** esto:
 - **No anulada por una actuación de la organización**: la marca es reversible y la partida sigue en el
   histórico.
 - **No excluida por una desventaja de objeto**: mientras un participante porta un objeto pendiente,
-  sus partidas no puntúan (ver [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas)).
+  sus partidas no puntúan; la ventana se cierra con la primera partida que cumple la desventaja según su
+  resumen (ver [`OBJETOS.md`](./OBJETOS.md#cumplimiento-automático)), y desde esa partida vuelve a
+  puntuar (ver [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas)).
 - **Equipo equilibrado** (solo partidas por equipos): ningún compañero está a **dos escalones o
   más** de división del jugador (ver abajo).
 - El jugador está `APPROVED`.

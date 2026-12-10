@@ -71,13 +71,34 @@ de que empiece el torneo (ver [`OBJETOS.md`](./OBJETOS.md#modo-configurable)).
 | Una **retirada temprana** del rival también la otorga: con 3 minutos o menos, como victoria sagrada; entre 3 y 5, como victoria por maravilla. | Motor |
 | Hay **un objeto de cada tipo por día UTC**. | Motor (índice único `(kind, day)`) |
 | Mientras la desventaja está pendiente, las partidas del portador **no puntúan** ni dan objetivos. | Motor |
-| El portador puede **lanzar** el objeto a otro participante; la desventaja viaja con él. Una **devolución** deja la desventaja en el lanzador y pierde el objeto. | Panel |
-| La desventaja se da por **cumplida** sobre una partida concreta y desde esa partida el portador vuelve a puntuar. | Panel |
+| El portador **lanza** el objeto a otro participante con el comando `/lanzar-objeto` de Discord (o desde el panel, como respaldo); la desventaja viaja con él. Una **devolución** deja la desventaja en el lanzador y pierde el objeto. | Bot y panel |
+| El **objetivo recibe un privado** cuando el lanzamiento no se devuelve, con la desventaja y el aviso de que la partida ya en juego no se ve afectada y la siguiente sí. | Bot |
+| El portador que gana un objeto recibe otro privado con la desventaja y el comando para lanzarlo. | Bot |
+| La desventaja se da por **cumplida** con la primera partida posterior que la respete, según el **resumen de la partida**: no hay depósito de reliquia, unidad de monasterio, segundo centro urbano solapado, unidad de combate en los cinco primeros minutos, barco pesquero ni fuerte, según cuál sea; y `victoria-minuto-25` exige ganar con 25 minutos o más. Desde esa partida el portador vuelve a puntuar. | Motor |
+| Una **derrota** cumple la desventaja, salvo `victoria-minuto-25`, que exige victoria. | Motor |
+| El admin puede dar la desventaja por cumplida **a mano** cuando el resumen no basta: partida sin resumen, resumen ilegible o corrección. | Panel (respaldo) |
 | Apagar el modo **levanta las exclusiones** pendientes y no borra el histórico. | Panel (configuración de la edición) |
 
-El catálogo de desventajas, la probabilidad de devolución, las ventanas de exclusión y la operación
-están en [`OBJETOS.md`](./OBJETOS.md). La página `/reglas` recoge esta sección y `/objetos` publica el
-historial de premios, lanzamientos, devoluciones y cumplimientos.
+Cada objeto sortea una de sus desventajas. Se comprueban con el **resumen de la partida**:
+
+| Desventaja | Qué prohíbe |
+|---|---|
+| `sin-guarecer-reliquias` | Guarecer reliquias: ningún depósito de reliquia en la partida |
+| `sin-unidades-monasterio` | Crear unidades del monasterio |
+| `sin-victoria-sagrada` | Ganar por victoria sagrada o religiosa (una derrota se admite) |
+| `sin-2tc` | Tener dos centros urbanos activos a la vez (reconstruir tras derribar se admite) |
+| `sin-militares-5min` | Crear unidades de combate en los cinco primeros minutos |
+| `sin-barcos-pesqueros` | Crear barcos pesqueros |
+| `sin-fuertes` | Construir un fuerte, el Keep genérico |
+| `victoria-minuto-25` | No ganar antes del minuto 25: la victoria tiene que durar 25 minutos o más |
+
+`sin-fuerte-toda-la-partida` **se retiró** por duplicar `sin-fuertes`: ya no se sortea, pero los
+premios anteriores que la llevan se siguen leyendo con su texto.
+
+El catálogo de desventajas —con el criterio de cada una y la que quedó retirada por duplicada—, la
+probabilidad de devolución, las ventanas de exclusión, el **cumplimiento automático con el resumen** y la
+operación están en [`OBJETOS.md`](./OBJETOS.md). La página `/reglas` recoge esta sección y `/objetos`
+publica el historial de premios, lanzamientos, devoluciones y cumplimientos.
 
 ### Normas
 

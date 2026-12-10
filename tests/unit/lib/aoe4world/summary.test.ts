@@ -228,6 +228,13 @@ describe("fetchGameSummary", () => {
       firstVillagerSeconds: null,
       militaryNoGrowth: [{ fromSeconds: 0, toSeconds: 40 }],
     });
+    // El mismo 200 trae los hechos de las desventajas de objeto, en el mismo
+    // desenlace: no hay una petición aparte para ellos.
+    expect(outcome.objectFacts).toMatchObject({
+      version: 1,
+      townCentersBuilt: [],
+      relicDeposits: [],
+    });
   });
 
   it("un 404 es `none`: la partida no tiene summary, y es concluyente", async () => {
@@ -331,6 +338,20 @@ describe("fetchGameSummary", () => {
     expect(typeof metrics?.gildedVillagersLost).toBe("number");
     expect(typeof metrics?.mountedVillagersLost).toBe("number");
     expect(VILLAGER_PBGIDS.has(VILLAGER_PBGID)).toBe(true);
+
+    // Y la misma fixture trae los hechos de las desventajas de objeto (issue 284).
+    const outcome = await fetchGameSummary(PROFILE, "9123456", {
+      ...OPCIONES,
+      fetch: (async () => new Response(null, { status: 404 })) as typeof globalThis.fetch,
+      mock: true,
+    });
+
+    if (outcome.kind !== "summary") {
+      throw new Error("se esperaba un summary");
+    }
+
+    expect(outcome.objectFacts).not.toBeNull();
+    expect(outcome.objectFacts?.combatUnitsFinished?.length).toBeGreaterThan(0);
   });
 
   it("la fixture del mock ejercita el lector de anomalías en los dos sentidos", () => {
@@ -366,7 +387,11 @@ describe("planSummaryBackfill", () => {
   function candidate(
     gameId: string,
     finishedAt: string,
-    options: { checkedAt?: string | null; attemptedAt?: string | null } = {},
+    options: {
+      checkedAt?: string | null;
+      attemptedAt?: string | null;
+      objectAwardPending?: boolean;
+    } = {},
     profileId = 1,
     playerId = `p${profileId}`,
   ): SummaryBackfillCandidate {
@@ -380,6 +405,7 @@ describe("planSummaryBackfill", () => {
       finishedAt: new Date(finishedAt),
       summaryCheckedAt: checked === null ? null : new Date(checked),
       summaryLastAttemptAt: attempted === null ? null : new Date(attempted),
+      objectAwardPending: options.objectAwardPending ?? false,
     };
   }
 
@@ -495,5 +521,31 @@ describe("planSummaryBackfill", () => {
     const plan = planSummaryBackfill([candidate("1", "2026-10-01T10:00:00.000Z")], { now: NOW });
 
     expect(ids(plan)).toEqual(["1"]);
+  });
+
+  it("los summaries de un portador con objeto pendiente van primero", () => {
+    // Sin el summary de su partida no se puede cerrar la desventaja, así que su
+    // summary adelanta a partidas más nuevas de otros jugadores.
+    const plan = planSummaryBackfill(
+      [
+        candidate("nueva", "2026-10-17T11:00:00.000Z"),
+        candidate("portador", "2026-10-16T08:00:00.000Z", { objectAwardPending: true }),
+        candidate("media", "2026-10-17T09:00:00.000Z"),
+      ],
+      { now: NOW },
+    );
+
+    expect(ids(plan)).toEqual(["portador", "nueva", "media"]);
+  });
+
+  it("la prioridad solo reordena: el presupuesto sigue siendo el mismo", () => {
+    const rows = [
+      candidate("nueva", "2026-10-17T11:00:00.000Z"),
+      candidate("portador", "2026-10-16T08:00:00.000Z", { objectAwardPending: true }),
+    ];
+
+    expect(planSummaryBackfill(rows, { now: NOW, budget: 1 }).map((item) => item.gameId)).toEqual([
+      "portador",
+    ]);
   });
 });

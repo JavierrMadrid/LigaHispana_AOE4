@@ -88,9 +88,10 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               <span aria-hidden="true">02</span>Mientras lo lleva
             </h3>
             <p>
-              El portador carga con una de las tres desventajas del objeto. Mientras
-              no la cumpla, sus partidas no puntúan: quedan fuera de la clasificación
-              y de los objetivos, aunque se jueguen y se registren.
+              Al ganarlo, el portador recibe un privado con la desventaja que le ha
+              tocado y el comando para lanzarlo. Mientras no la cumpla, sus partidas no
+              puntúan: quedan fuera de la clasificación y de los objetivos, aunque se
+              jueguen y se registren.
             </p>
           </section>
 
@@ -99,12 +100,19 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               <span aria-hidden="true">03</span>Lanzar y devolver
             </h3>
             <p>
-              El portador puede lanzar el objeto a otro participante; la desventaja
-              viaja con el objeto y el nuevo portador queda en la misma situación.
+              El portador lo lanza a otro participante con el comando /lanzar-objeto
+              desde Discord, que elige objeto y objetivo con autocompletado y pide
+              confirmación. La organización puede lanzarlo desde el panel como respaldo.
+              La desventaja viaja con el objeto y el nuevo portador queda en la misma
+              situación; si el lanzamiento prospera, recibe un privado.
             </p>
             <p>
-              Si se lo devuelven, la desventaja se queda con quien lo lanzó y el
-              objeto se pierde: no vuelve a su mano.
+              La partida que el objetivo ya tenga en juego no se ve afectada; la
+              siguiente que empiece, sí.
+            </p>
+            <p>
+              Si se lo devuelven, la desventaja se queda con quien lo lanzó y el objeto se
+              pierde: no vuelve a su mano.
             </p>
           </section>
 
@@ -113,16 +121,21 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               <span aria-hidden="true">04</span>Cómo se cumple
             </h3>
             <p>
-              El portador supera la desventaja en una partida y la organización lo
-              valida sobre esa partida concreta. Desde ella, sus partidas vuelven a
-              puntuar.
+              El sistema la comprueba solo con el resumen de la partida: la primera que
+              respete la condición la da por cumplida y, desde ella, las partidas del
+              portador vuelven a puntuar. La organización puede revisarlo o corregirlo a
+              mano.
+            </p>
+            <p className="objects-help-footnote">
+              Una derrota cumple la desventaja, salvo «ganar a partir del minuto 25», que
+              exige victoria.
             </p>
           </section>
 
           <section className="objects-help-step">
             <h3>Los tres objetos</h3>
             <p>
-              Cada objeto reparte por sorteo una de sus tres desventajas posibles.
+              Cada objeto reparte por sorteo una de las desventajas de su catálogo.
             </p>
 
             <ul className="objects-help-catalog">

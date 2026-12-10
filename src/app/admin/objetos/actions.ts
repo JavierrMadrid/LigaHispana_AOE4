@@ -4,8 +4,20 @@ import { revalidatePath } from "next/cache";
 
 import type { ObjectActionState } from "@/app/admin/objetos/state";
 import { requireAdmin } from "@/lib/auth";
+import { db } from "@/lib/db";
 import { logDatabaseFailure } from "@/lib/db-errors";
-import { fulfillObject, throwObject, type ThrowObjectResult } from "@/lib/object-awards";
+import {
+  applyObjectBlocks,
+  fulfillObject,
+  throwObject,
+  type ThrowObjectResult,
+} from "@/lib/object-awards";
+import {
+  resendObjectNotice,
+  sendResultNotice,
+  sendTargetNotice,
+} from "@/lib/discord/object-notices";
+import { invalidatePublicCache } from "@/lib/public";
 import {
   announceObjectFulfillment,
   announceObjectThrow,
@@ -24,10 +36,15 @@ import { recomputeScores } from "@/lib/scoring";
  *
  * La lógica de qué se puede lanzar, qué partida cumple la desventaja y qué escribe
  * cada operación vive en `src/lib/object-awards.ts`; aquí solo se valida la entrada,
- * se llama al servicio y se decide qué contar. Después del cambio se llama a
- * `recomputeScores()` **fuera** de cualquier transacción: el objeto ya está guardado y
- * un fallo del recálculo no lo deshace, solo deja la clasificación para la siguiente
- * pasada.
+ * se llama al servicio y se decide qué contar. Después del cambio se marcan las
+ * ventanas abiertas (`applyObjectBlocks()`, que es lo que excluye las partidas del
+ * nuevo portador) y se llama a `recomputeScores()` **fuera** de cualquier
+ * transacción: el objeto ya está guardado y un fallo del recálculo no lo deshace,
+ * solo deja la clasificación para la siguiente pasada.
+ *
+ * Desde la issue 284 el lanzamiento normal llega por el comando de Discord
+ * (`/lanzar-objeto`); este formulario es el **respaldo** del panel y hace el mismo
+ * trabajo que aquel, para que las dos vías dejen el mismo estado.
  *
  * El estado de los formularios y sus valores iniciales viven en `./state.ts`: un
  * fichero `"use server"` solo puede exportar funciones asíncronas.
@@ -61,6 +78,14 @@ function successState(message: string): ObjectActionState {
  * quien lo pulsó que la tabla que ve todavía es la anterior.
  */
 async function recomputeAfterObjectChange(): Promise<boolean> {
+  // El bloqueo va antes: si se recalculara primero, la clasificación publicaría
+  // puntos de una partida que la ventana nueva ya excluye.
+  try {
+    await applyObjectBlocks();
+  } catch (error) {
+    logDatabaseFailure("admin/objetos/bloqueo", error);
+  }
+
   try {
     await recomputeScores();
 
@@ -87,9 +112,80 @@ function recomputeNote(recomputed: boolean): string {
  * servir la copia anterior.
  */
 function revalidateObjectViews(): void {
+  // La TTL de 30 s del isolate, además de las rutas de Next: el lanzamiento ya está
+  // escrito y la clasificación recalculada, y la portada no puede seguir sirviendo la
+  // copia anterior hasta que venza la ventana.
+  invalidatePublicCache();
   revalidatePath("/admin/objetos");
   revalidatePath("/");
   revalidatePath("/(public)", "layout");
+}
+
+/** El portador y su nombre **antes** de lanzar, para el privado del resultado. */
+type PreviousHolder = {
+  playerId: string;
+  name: string | null;
+};
+
+async function readPreviousHolder(awardId: string): Promise<PreviousHolder | null> {
+  try {
+    const award = await db.objectAward.findUnique({
+      where: { id: awardId },
+      select: { holderId: true },
+    });
+
+    if (award === null || award.holderId === null) {
+      return null;
+    }
+
+    const player = await db.player.findUnique({
+      where: { id: award.holderId },
+      select: { name: true },
+    });
+
+    return { playerId: award.holderId, name: player?.name ?? null };
+  } catch (error) {
+    // Sin el portador anterior no hay privado del resultado, pero el lanzamiento
+    // sigue: la fila del premio lo dirá igual.
+    logDatabaseFailure("admin/objetos/portador-anterior", error);
+
+    return null;
+  }
+}
+
+/**
+ * Los **privados** de un lanzamiento hecho desde el panel, iguales que los del
+ * comando (issue 284): el resultado a quien lo lanzó y, solo si **no** se devolvió,
+ * el aviso al objetivo. Se guardan en `ObjectNotice`, así que el panel los enseña y
+ * los puede reenviar como los de `/lanzar-objeto`, y el estado queda igual por las
+ * dos vías.
+ *
+ * Es tolerante: los privados nunca tumban una acción que ya está escrita.
+ */
+async function notifyThrow(
+  awardId: string,
+  previous: PreviousHolder | null,
+  toId: string,
+  returned: boolean,
+): Promise<void> {
+  if (previous === null) {
+    return;
+  }
+
+  try {
+    await sendResultNotice({
+      awardId,
+      fromId: previous.playerId,
+      toId,
+      returned,
+    });
+
+    if (!returned) {
+      await sendTargetNotice({ awardId, fromName: previous.name });
+    }
+  } catch (error) {
+    logDatabaseFailure("admin/objetos/privados", error);
+  }
 }
 
 /**
@@ -114,6 +210,10 @@ export async function throwObjectAction(
     return errorState("Selecciona el objeto y el jugador de destino.");
   }
 
+  // El portador **anterior** se lee antes del lanzamiento: después, la fila ya tiene
+  // al nuevo y el privado del resultado no sabría a quién va. Es el mismo aviso que
+  // manda el comando.
+  const previous = await readPreviousHolder(awardId);
   let result: ThrowObjectResult;
 
   try {
@@ -134,6 +234,8 @@ export async function throwObjectAction(
     returned: result.returned,
     probability: result.probability,
   });
+
+  await notifyThrow(awardId, previous, toId, result.returned);
 
   revalidateObjectViews();
 
@@ -176,4 +278,33 @@ export async function fulfillObjectAction(
   return successState(
     `La desventaja se ha dado por cumplida: la partida vuelve a puntuar y la siguiente también.${recomputeNote(recomputed)}`,
   );
+}
+
+/**
+ * Reenvía el último privado del portador actual (issue 284).
+ *
+ * Es el respaldo de los privados: si el premio o el lanzamiento no llegaron —sin
+ * cuenta vinculada, privados cerrados, un fallo de Discord— el panel puede volver a
+ * mandarlo. El tipo del aviso lo decide el servicio (`resendObjectNotice()`), que
+ * mira el último que consta para ese portador; sin ninguno, manda el del premio.
+ *
+ * No recalcula ni bloquea nada: un privado no cambia lo que puntúa.
+ */
+export async function resendObjectNoticeAction(
+  _prevState: ObjectActionState,
+  formData: FormData,
+): Promise<ObjectActionState> {
+  await requireAdmin();
+
+  const awardId = readField(formData, "awardId");
+
+  if (awardId === "") {
+    return errorState("Selecciona el objeto cuyo privado quieres reenviar.");
+  }
+
+  const result = await resendObjectNotice(awardId);
+
+  revalidatePath("/admin/objetos");
+
+  return result.ok ? successState("Privado reenviado.") : errorState(result.message);
 }

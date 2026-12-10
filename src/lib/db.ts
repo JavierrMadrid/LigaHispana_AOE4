@@ -74,9 +74,39 @@ import {
  * un `try`/`catch` que, si algún día faltara `waitUntil` en algún runtime,
  * degrada a "el socket lo cierra el runtime" en vez de tumbar la primera lectura
  * de la base de datos de la petición.
+ *
+ * ## El trabajo diferido de la petición
+ *
+ * Un `after()` que cierra el *pool* en cuanto se envía la respuesta chocaría con el
+ * trabajo que corre en `ctx.waitUntil` y sigue usando el mismo cliente: el botón de
+ * confirmar de `/lanzar-objeto` lanza el objeto, marca la ventana y recalcula la
+ * clasificación **después** de contestar a Discord. Por eso el cierre **espera** a
+ * las promesas registradas con `holdDatabaseUntil()` antes del `$disconnect()`.
+ * Quien programa trabajo diferido tiene que envolverlo con `holdDatabaseUntil()`
+ * antes de pasarlo a `ctx.waitUntil`; si no, el *pool* puede cerrarse bajo sus pies.
+ * Ver el checklist manual E2E de `docs/OPERACION.md`.
  */
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
+
+/**
+ * Lo que mantiene viva la base de una invocación del Worker.
+ *
+ * El cliente se cierra con `after()` cuando la respuesta está enviada, pero desde la
+ * issue 284 hay **trabajo diferido** que sigue usando ese mismo cliente después de
+ * responder: el botón de confirmar de `/lanzar-objeto` lanza el objeto, marca la
+ * ventana y recalcula la clasificación dentro de `ctx.waitUntil`. Si el `after()` no
+ * espera a ese trabajo, el `pool.end()` puede cerrar el *pool* entre dos de sus
+ * consultas y la confirmación se queda a medias (o cuelga hasta que Cloudflare mata
+ * la invocación).
+ *
+ * `holds` son las promesas diferidas de esta invocación: `holdDatabaseUntil()` las
+ * registra y el cierre las espera antes del `$disconnect()`.
+ */
+type InvocationDatabase = {
+  client: PrismaClient;
+  holds: Set<Promise<unknown>>;
+};
 
 /**
  * Un cliente por invocación del Worker, indexado por el contexto de Cloudflare.
@@ -86,7 +116,17 @@ const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
  * `WeakMap`, el cliente se va con la petición y no queda ninguna referencia que
  * lo retenga entre invocaciones.
  */
-const porInvocacion = new WeakMap<CloudflareRequestContext, PrismaClient>();
+const porInvocacion = new WeakMap<CloudflareRequestContext, InvocationDatabase>();
+
+/**
+ * Tope de espera del cierre por los trabajos diferidos.
+ *
+ * Si un *hold* no termina, la invocación está condenada de todas formas (el runtime
+ * la mata por tiempo), así que el cierre no puede quedarse esperando para siempre y
+ * convertir una respuesta ya entregada en un 1101. A los 30 s se cierra igual y se
+ * deja el aviso en el log.
+ */
+const HOLDS_TIMEOUT_MS = 30_000;
 
 /** Ya se ha avisado de que `after()` no está disponible, para no repetirlo. */
 let avisoAfterAusente = false;
@@ -144,7 +184,8 @@ function createPrismaClient(): PrismaClient {
 }
 
 /**
- * Cierra el *pool* del cliente cuando la respuesta esté enviada.
+ * Cierra el *pool* del cliente cuando la respuesta esté enviada **y** hayan
+ * terminado los trabajos diferidos de la invocación.
  *
  * `after()` es lo que da el momento; en el Worker, además, mantiene viva la
  * invocación mientras el `pool.end()` se ejecuta. Si no estuviera disponible (no
@@ -152,12 +193,25 @@ function createPrismaClient(): PrismaClient {
  * funcional: el socket lo cierra el runtime al terminar la invocación, que es
  * justo el fallo que el cliente por petición ya evita. Se avisa **una vez** para
  * no llenar el log de peticiones, y se sigue.
+ *
+ * **La espera a los *holds* es la parte que no sobra.** El trabajo diferido del
+ * botón de confirmar de `/lanzar-objeto` (`object-command-service.ts`) usa este
+ * mismo cliente después de responder; sin esperarlo, `$disconnect()` cerraría el
+ * *pool* entre dos de sus consultas. Se espera en bucle porque un *hold* puede
+ * registrar otro mientras corre, y con un tope de tiempo porque una consulta
+ * colgada no puede convertir una respuesta correcta en un error de invocación.
+ *
+ * Esto **no se puede probar con Vitest puro**: hace falta un Worker de verdad
+ * (`ctx.waitUntil` y el `after()` de Next). La comprobación está en el checklist
+ * manual E2E de `docs/OPERACION.md`.
  */
-function closeWhenRequestEnds(client: PrismaClient): void {
+function closeWhenRequestEnds(invocation: InvocationDatabase): void {
   try {
     after(async () => {
+      await waitForHolds(invocation.holds);
+
       try {
-        await client.$disconnect();
+        await invocation.client.$disconnect();
       } catch (error) {
         logDatabaseFailure("db/cierre", error);
       }
@@ -168,6 +222,68 @@ function closeWhenRequestEnds(client: PrismaClient): void {
       logDatabaseFailure("db/lifecycle", error);
     }
   }
+}
+
+/**
+ * Espera a que los *holds* de la invocación terminen, con un tope de tiempo.
+ *
+ * Se espera **una vez por promesa**: si un *hold* registra otro mientras corre, la
+ * ronda siguiente espera solo al nuevo. Comparar por identidad evita volver a
+ * esperar promesas ya resueltas, que en un bucle ingenuo sería un giro de CPU (y el
+ * plan del Worker cobra la CPU). El tope corta el caso de una consulta colgada, que
+ * condenaría la invocación de todas formas.
+ */
+async function waitForHolds(holds: Set<Promise<unknown>>): Promise<void> {
+  if (holds.size === 0) {
+    return;
+  }
+
+  const vaciado = (async () => {
+    let pendientes = [...holds];
+
+    while (pendientes.length > 0) {
+      const esperadas = pendientes;
+      const vistas = new Set(esperadas);
+
+      await Promise.allSettled(esperadas);
+      pendientes = [...holds].filter((hold) => !vistas.has(hold));
+    }
+  })();
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const tope = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), HOLDS_TIMEOUT_MS);
+  });
+
+  try {
+    const resultado = await Promise.race([vaciado.then(() => "done" as const), tope]);
+
+    if (resultado === "timeout") {
+      console.warn(
+        `[db] El cierre esperó ${HOLDS_TIMEOUT_MS} ms a trabajos diferidos que no terminaron: se cierra el pool igualmente.`,
+      );
+    }
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function invocationDatabase(invocation: CloudflareRequestContext): InvocationDatabase {
+  const cached = porInvocacion.get(invocation);
+
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  const created: InvocationDatabase = { client: createPrismaClient(), holds: new Set() };
+
+  porInvocacion.set(invocation, created);
+  closeWhenRequestEnds(created);
+
+  return created;
 }
 
 function prisma(): PrismaClient {
@@ -181,18 +297,43 @@ function prisma(): PrismaClient {
     return globalForPrisma.prisma;
   }
 
-  const cached = porInvocacion.get(invocation);
+  return invocationDatabase(invocation).client;
+}
 
-  if (cached !== undefined) {
-    return cached;
+/**
+ * Registra un trabajo que seguirá usando la base **después** de responder.
+ *
+ * Quien lo llame tiene que encadenarlo al trabajo diferido (el mismo valor que pasa
+ * a `ctx.waitUntil`) y llamarlo **antes** de programarlo: así el cierre de la
+ * invocación lo ve y espera. Devuelve la misma promesa, para poder escribir
+ * `ctx.waitUntil(holdDatabaseUntil(work))` sin cambiar el tipo.
+ *
+ * Fuera del Worker (Node, `next dev`, scripts) no hay cliente por invocación ni
+ * cierre que esperar: devuelve la promesa tal cual. Si la invocación todavía no
+ * tenía cliente —no ha tocado la base—, se crea aquí: así el cierre queda
+ * registrado antes de que el trabajo empiece y no hay ventana en la que el
+ * `after()` no sepa de él.
+ */
+export function holdDatabaseUntil<T>(work: Promise<T>): Promise<T> {
+  const invocation = readCloudflareContext();
+
+  if (invocation === undefined) {
+    return work;
   }
 
-  const client = createPrismaClient();
+  const { holds } = invocationDatabase(invocation);
 
-  porInvocacion.set(invocation, client);
-  closeWhenRequestEnds(client);
+  holds.add(work);
 
-  return client;
+  const liberar = () => {
+    holds.delete(work);
+  };
+
+  // Las dos ramas liberan: un *hold* rechazado no puede quedarse en el conjunto ni
+  // provocar un rechazo sin dueño al derivar la promesa.
+  void work.then(liberar, liberar);
+
+  return work;
 }
 
 /**

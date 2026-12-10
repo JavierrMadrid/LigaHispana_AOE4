@@ -1291,6 +1291,152 @@ de `<home-leaderboard>` con el JSON escapado.
 - Dónde mirar: `mapPoolError` en el rastro (`[sync] No se ha podido refrescar el pool de mapas: …`).
   **No** mueve `lastSuccessAt`.
 
+## Objetos utilizables
+
+El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo opera
+[`OBJETOS.md`](./OBJETOS.md). Su parte de worker, desde la issue 284:
+
+| Paso | Cuándo | Qué hace |
+|---|---|---|
+| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea el premio del día por tipo y sortea la desventaja |
+| `applyObjectBlocks()` | Acto seguido | Marca `Match.excludedByAwardId` en las partidas de la ventana abierta |
+| `autoFulfillObjectAwards()` | Acto seguido, antes de decidir el recálculo | Cierra el premio cuya primera partida posterior cumple la desventaja con los hechos del resumen |
+| Privados del premio | Tras el aviso a `#objetos` | Manda al portador el objeto, la desventaja y el comando, y deja su estado en `ObjectNotice` |
+
+- **El orden importa.** El cumplimiento va **después** de marcar las ventanas (lee las
+  partidas excluidas, que son las candidatas) y **después** del resumen de partida
+  (necesita los hechos de la misma pasada). Si cierra algo, fuerza el recálculo:
+  desbloquea partidas y la clasificación cambia en esa misma pasada.
+- **Una partida sin resumen detiene la evaluación** de ese objeto, y no se mira ninguna
+  posterior: una anterior sin datos podría cumplir la desventaja y cerrar sobre una
+  posterior la dejaría excluida para siempre. La partida sin resumen suele ser un 404
+  definitivo o una que pasó la ventana de revisión, así que el objeto se queda pendiente
+  a propósito.
+- **Respaldo manual.** `/admin/objetos` conserva el cumplimiento manual para esos casos
+  (y para corregir). Su aviso sale al canal `#objetos` igual que el automático.
+- **Dónde mirar**: `objectsFulfilled` y `objectsBlocked` en el resumen de `npm run sync`
+  y en `Setting["sync.lastRun"]`, y los avisos `[sync] Objetos: … desventaja(s)
+  cumplida(s) con el summary` y `… privado(s) de premio enviado(s)`. Un fallo de
+  cualquiera de los pasos de escritura va a `objectsError` y **no** mueve
+  `lastSuccessAt`; el de un privado se queda en su `ObjectNotice`.
+
+## Comando `/lanzar-objeto`
+
+El lanzamiento de un objeto se hace desde Discord (issue 284): el portador ejecuta el
+comando, elige objeto y objetivo con autocompletado y confirma con un botón. El panel
+conserva el mismo lanzamiento como respaldo.
+
+| Qué | Dónde |
+|---|---|
+| Definición del comando y textos | `src/lib/discord/object-command.ts` |
+| Base, autocompletado y confirmación | `src/lib/discord/object-command-service.ts` |
+| Privados | `src/lib/discord/object-notices.ts` |
+| Endpoint | `POST /api/discord/interactions` (firma Ed25519, `application_id` y el flujo de botones de siempre) |
+| Registro | `npm run discord:commands` ([`scripts/register-discord-commands.ts`](../scripts/register-discord-commands.ts)) |
+
+- **Registro.** `PUT /applications/{DISCORD_CLIENT_ID}/commands` con **toda** la lista de
+  comandos del proyecto (hoy, uno). Es una sobrescritura: lo que no esté en el código
+  desaparece del bot. El script no imprime ni el token ni la URL con credenciales.
+- **Propagación.** Los comandos **globales** pueden tardar **hasta una hora** en
+  aparecer en los clientes. No hace falta desplegar de nuevo: el comando ya está
+  registrado y el endpoint ya lo atiende. Para probar antes, el portal permite
+  registrarlo en un servidor concreto, pero entonces **no** aparece en el privado del
+  bot, que es donde se pide usarlo.
+- **El scope `applications.commands`.** Sin él, Discord no muestra el comando aunque
+  esté registrado. Se comprueba en el portal (OAuth2 → URL Generator) y se arregla
+  **re-invitando** al bot con `scope=bot applications.commands`; no toca el resto de
+  permisos ni el token.
+- **El privado del bot.** El comando declara los contextos de servidor, privado del bot
+  y canal privado (`contexts: [0, 1, 2]`, `dm_permission: true`) y la instalación en
+  servidor (`integration_types: [0]`). En el privado no hay servidor, así que el bot
+  resuelve al participante por `discordUserId` y, si la fila solo tiene `@usuario`, por
+  el roster cacheado; al resolverlo escribe el `discordUserId`.
+- **El límite de tres segundos.** El comando contesta en el acto; la confirmación se
+  aplaza (`type 6`) y el resultado se escribe con el webhook de la interacción
+  (`PATCH /webhooks/{app}/{token}/messages/@original`). El trabajo va en
+  `ctx.waitUntil()`, así que el recálculo no choca con el límite.
+- **El cierre de la base espera al trabajo diferido.** `db.ts` cierra el cliente por
+  petición en un `after()`; el trabajo del botón sigue usando ese mismo cliente
+  después de responder. Por eso se registra con `holdDatabaseUntil()` antes de
+  `ctx.waitUntil()` y el `after()` espera a los *holds* (con un tope de 30 s) antes
+  del `$disconnect()`. Sin eso, el `pool.end()` podría cerrar el *pool* entre dos
+  consultas del lanzamiento. Los avisos que también van en `waitUntil` (inscripción
+  aceptada y actuaciones) usan el mismo *hold*.
+- **El orden que no se puede cambiar**: `throwObject()` → `applyObjectBlocks()` →
+  `recomputeScores()`. La ventana del portador nuevo tiene que estar escrita antes del
+  recálculo.
+- **La frescura** no espera a la pasada del worker: la confirmación vacía la caché
+  pública del isolate y revalida `/`, el layout público y `/admin/objetos`; el overlay
+  lee directo y sondea cada 30 s.
+- **Si falla**, el mensaje dice el motivo y el borrador vuelve a quedar vivo; el objeto
+  no se toca.
+
+### Privados de los objetos
+
+| Privado | Cuándo | Si no sale |
+|---|---|---|
+| Del premio al portador | Tras el aviso a `#objetos`, desde el worker | `ObjectNotice` queda `NO_ACCOUNT` o `FAILED` con el motivo |
+| Del lanzamiento recibido | Al lanzar un objeto aceptado, **por el comando o desde el panel** | Igual |
+| Del resultado al lanzador | Al lanzar, se devuelva o no, **por el comando o desde el panel** | Igual |
+
+Una fila por `(objeto, jugador, tipo)`: `HOLDER` solo lo manda el worker al crear el
+premio, `TARGET` solo un lanzamiento aceptado y `RESULT` solo a quien lanzó. Reenviar
+o reintentar **actualiza** la fila; no se acumulan mensajes ni se cruzan avisos.
+
+- **Privados cerrados** (el usuario no acepta DMs del bot): Discord contesta `403` y la
+  fila queda `FAILED` con ese motivo. No hay nada que reintentar por API hasta que la
+  persona abra los privados; el aviso del canal y el panel siguen siendo la fuente.
+- **Sin cuenta vinculada**: `NO_ACCOUNT`. Se arregla vinculando la cuenta por la
+  inscripción o corrigiendo el `@usuario`; después, «Reenviar privado» en el panel.
+- **Reenvío**: `resendObjectNoticeAction` desde `/admin/objetos`. Manda el último aviso
+  del portador actual (premio, lanzamiento o resultado) y no recalcula nada.
+- **El estado se ve en el panel**: `SENT` con su `messageId`, `NO_ACCOUNT` o `FAILED`
+  con el motivo. La tarjeta del portador lo pinta y ofrece el reenvío cuando procede.
+
+### Puesta en marcha manual
+
+Por orden, y el 1 **antes** de desplegar el código:
+
+| # | Paso | Cómo se comprueba |
+|---|---|---|
+| 1 | **Migración**: `npm run db:push` y `npm run db:security -- --check` | `db:check` sale limpio; las tablas nuevas (`ObjectDraft`, `ObjectNotice`) aparecen cerradas |
+| 2 | **Registro del comando**: `npm run discord:commands` | Devuelve `lanzar-objeto` |
+| 3 | **Scope del bot**: `applications.commands` en la invitación | El comando aparece en el servidor y en el privado del bot |
+| 4 | **Propagación**: esperar hasta una hora | `/lanzar-objeto` autocompleta `objeto` y `objetivo` |
+| 5 | **Privados**: con un premio pendiente, el portador lo recibe | `ObjectNotice` en `SENT` con su `messageId` |
+| 6 | **Prueba E2E** (checklist de abajo) | Un lanzamiento real cierra el flujo completo |
+| 7 | **Objetos pendientes anteriores al despliegue**: cerrarlos a mano | El panel los enseña y `fulfillObjectAction` los cierra |
+
+### Checklist manual E2E
+
+Lo que no se puede automatizar, porque es la interacción real con Discord:
+
+1. En el **servidor**, `/lanzar-objeto` con un portador que tenga objeto: aparecen las
+   dos opciones con autocompletado y la `objeto` enseña tipo y desventaja.
+2. En el **privado del bot**, el mismo comando: aparece y funciona igual.
+3. Elegir un objetivo y confirmar que la respuesta efímera lleva el aviso de
+   definitivo, la desventaja y los dos botones.
+4. Pulsar **Cancelar** y comprobar que el mensaje dice que no se ha lanzado nada.
+5. Repetir y pulsar **Confirmar**: el mensaje se edita con el resultado y, en menos de
+   un minuto, la clasificación de la web y la tarjeta del overlay lo reflejan.
+6. Comprobar en `#objetos` el aviso del lanzamiento y los dos privados (lanzador y
+   objetivo); el objetivo **no** lo recibe si se devolvió.
+7. Pulsar dos veces seguidas el botón de confirmar (o desde dos clientes): solo se
+   lanza una vez; la segunda pulsación dice que el borrador ya no vale.
+8. Dejar caducar un borrador (15 minutos) y pulsar: dice que ya no vale.
+9. **Trabajo diferido y pool**: en los logs de la invocación del botón de confirmar
+   no puede aparecer un aviso de `[db]` de cierre ni un cuelgue/1101, y el mensaje se
+   edita siempre. El cierre del cliente de la base espera a los trabajos diferidos
+   (`holdDatabaseUntil()` en `src/lib/db.ts`), que no se puede comprobar con tests
+   puros.
+10. Pulsar el botón desde **otra cuenta** (reenviando el privado): dice que no es suyo.
+11. Con un objeto **perdido** (devuelto antes), comprobar que no aparece en el
+    autocompletado; forzando el valor, la confirmación contesta el motivo.
+12. Lanzar el mismo objeto desde el **panel** (respaldo) y comprobar que llegan los
+    mismos dos privados que por el comando y que `ObjectNotice` queda igual.
+13. Reenviar un privado desde el panel y comprobar que llega otro mensaje y que
+    `ObjectNotice` se actualiza.
+
 ## Resumen de partida
 
 Cinco objetivos —`ansioso`, los tres `avance-relampago-*` y `defensor-del-pueblo`— se cobran con datos
@@ -1305,14 +1451,19 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
 | Petición | Una por partida a `…/players/{profileId}/games/{gameId}/summary?camelize=true`, con el `User-Agent` del proyecto |
 | Partidas por pasada | **10** (`SUMMARY_MAX_PER_RUN`; `AOE4WORLD_SUMMARY_MAX_PER_RUN`) |
 | Ritmo | **2 s** entre peticiones (`AOE4WORLD_SUMMARY_MIN_INTERVAL_MS`) |
-| Orden | De la partida **más nueva a la más vieja**, con el histórico rellenándose por detrás |
+| Orden | Primero los **portadores de un objeto pendiente**; dentro de cada grupo, de la partida **más nueva a la más vieja**, con el histórico rellenándose por detrás |
 | Reintento | Un fallo se reintenta pasada **1 h** (`AOE4WORLD_SUMMARY_RETRY_DELAY_MS`) |
 | Ventana de revisión | **24 h** (`AOE4WORLD_SUMMARY_REVIEW_WINDOW_HOURS`): pasada esa edad sin respuesta concluyente, la partida deja de pedirse y se avisa de que quedó **sin revisar** |
-| Columnas | Las siete métricas del resumen (`apm` … `mountedVillagersLost`), `winReason`, `summaryAnomalies` y las dos marcas de control (ver [`MODELO-DATOS.md`](./MODELO-DATOS.md)) |
+| Columnas | Las siete métricas del resumen (`apm` … `mountedVillagersLost`), `winReason`, `summaryAnomalies`, `summaryObjectFacts` y las dos marcas de control (ver [`MODELO-DATOS.md`](./MODELO-DATOS.md)) |
 
 - **Qué partidas**: exactamente las que puntúan (el mismo `rankedMatchSql()` que la clasificación) y de
   un jugador que no tenga el historial cerrado. El filtro `historyPublic is distinct from false` deja
   pasar el "sin comprobar" y descarta a quien consta que no publica partidas.
+- **La prioridad de los portadores** (issue 284): la consulta marca con un `exists` sobre `ObjectAward`
+  las partidas de quien porta un objeto pendiente **que empezaron después de que le llegara**, y el
+  planificador las pone delante. Sin el resumen de su partida no se puede cerrar la desventaja, y
+  mientras siga abierta sus partidas no puntúan. Solo
+  **reordena**: el presupuesto y la ventana de revisión siguen siendo los mismos.
 - **Dos marcas, dos significados**: `summaryCheckedAt` es una respuesta **concluyente** (200 o 404) y
   saca la partida de la cola para siempre; `summaryLastAttemptAt` es **cualquier intento** (200, 404,
   fallo o 429) y es lo que sostiene el reintento de una hora y la detección de lo no revisado. `null` en
@@ -1335,6 +1486,12 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
 - **`summaryAnomalies`** guarda la evidencia compacta para las alertas (si el `buildOrder` se pudo leer,
   el primer aldeano y los dos tramos sin progreso). No sustituye a las métricas ni se escribe nunca sin
   un 200: es un resumen de cuatro datos, no el payload.
+- **`summaryObjectFacts`** guarda la evidencia compacta para el **cumplimiento automático de las
+  desventajas de objeto** (issue 284): centros urbanos construidos y destruidos, fuertes, unidades de
+  monasterio, barcos pesqueros, unidades de combate y depósitos de reliquia, versionada. Se escribe en el
+  mismo `update` que las métricas; en un 404 o en un fallo **no se escribe**, así que una partida sin
+  resumen deja el objeto pendiente en vez de darlo por cumplido. La forma y las reglas están en
+  [`OBJETOS.md`](./OBJETOS.md#cumplimiento-automático).
 - Con `AOE4WORLD_MOCK=1` **no sale a la red**: se sirve una fixture determinista por partida, con la
   misma forma que el resumen de verdad (series incluidas), para que los lectores, los objetivos y las
   alertas se ejerciten en las simulaciones.

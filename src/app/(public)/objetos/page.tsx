@@ -105,8 +105,8 @@ export default async function ObjectsPage({
               <div>
                 <dt>Lanzamiento</dt>
                 <dd>
-                  Su portador lo manda a otro participante, que carga con la
-                  desventaja.
+                  Su portador lo lanza desde Discord con un comando; quien lo recibe
+                  carga con la desventaja tras un privado.
                 </dd>
               </div>
               <div>
@@ -116,7 +116,8 @@ export default async function ObjectsPage({
               <div>
                 <dt>Cumplimiento</dt>
                 <dd>
-                  El portador supera la desventaja y sus partidas vuelven a puntuar.
+                  Se comprueba con el resumen de la partida; desde la que la respeta, sus
+                  partidas vuelven a puntuar.
                 </dd>
               </div>
             </dl>

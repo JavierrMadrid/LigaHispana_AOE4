@@ -21,6 +21,11 @@ type FulfillFormProps = {
 /**
  * Formulario para dar la desventaja por cumplida sobre una partida concreta.
  *
+ * Es la **corrección manual** del cumplimiento automático (issue 284): el worker
+ * cierra solo el objeto con la primera partida que respete la condición según el
+ * resumen, y esto existe para cuando no hay resumen, es ilegible o hay que revisar
+ * el cierre.
+ *
  * La lista solo trae partidas del portador empezadas después de recibir el
  * objeto, que son las que el servicio acepta; la etiqueta de cada una lleva
  * fecha, rival, mapa, resultado y si la partida cuenta o está excluida. El aviso
@@ -58,10 +63,15 @@ export function FulfillForm({ awardId, objectName, matches }: FulfillFormProps) 
   return (
     <form
       action={formAction}
-      aria-label={`Dar por cumplida la desventaja de ${objectName}`}
+      aria-label={`Dar por cumplida a mano la desventaja de ${objectName} (respaldo)`}
       className="mt-3 flex flex-col gap-3"
     >
       <input type="hidden" name="awardId" value={awardId} />
+
+      <p className="max-w-[60ch] text-xs leading-relaxed text-muted">
+        Normalmente la cumple el sistema solo, con el resumen de la partida. Esto es la
+        corrección manual.
+      </p>
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor={selectId} className="text-sm text-muted">
@@ -92,7 +102,7 @@ export function FulfillForm({ awardId, objectName, matches }: FulfillFormProps) 
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <SubmitButton idleLabel="Dar por cumplida" pendingLabel="Guardando…" />
+        <SubmitButton idleLabel="Dar por cumplida a mano" pendingLabel="Guardando…" />
         <p
           role="status"
           aria-live="polite"

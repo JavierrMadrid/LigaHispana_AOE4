@@ -218,6 +218,24 @@ export function isCacheablePublicRead<T>(read: PublicRead<T>): boolean {
 }
 
 /**
+ * Vacía la caché pública de este isolate.
+ *
+ * Es lo que hace que un cambio escrito desde fuera del worker —un lanzamiento de
+ * objeto confirmado desde Discord, que recalcula la clasificación en el acto— no
+ * espere los 30 s de la ventana para verse en la web. **No cruza isolates**: la
+ * caché vive en el `Map` del módulo, así que esto limpia el que atiende la petición
+ * y los demás se enteran al vencer su ventana (o al arrancar en frío). El overlay no
+ * pasa por aquí: lee directo y sondea cada 30 s.
+ *
+ * Es deliberadamente total y sin argumentos: lo que se invalida es "lo público", no
+ * una lectura concreta, porque quien escribe no sabe qué páginas se van a pedir
+ * después.
+ */
+export function invalidatePublicCache(): void {
+  publicCache.clear();
+}
+
+/**
  * Ejecuta una lectura pública con la caché de 30 s delante.
  *
  * El `scope` hace de clave y de etiqueta del log: es el mismo texto que antes

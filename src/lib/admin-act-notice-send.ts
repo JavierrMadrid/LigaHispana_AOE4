@@ -12,6 +12,7 @@ import {
   type DiscordDmTarget,
 } from "@/lib/discord/dm";
 import { adminNoticePlan } from "@/lib/admin-notices";
+import { holdDatabaseUntil } from "@/lib/db";
 import { getDiscordConfig } from "@/lib/discord/env";
 import { createDiscordHttpClient } from "@/lib/discord/http";
 import { readEditionConfig } from "@/lib/edition";
@@ -142,9 +143,13 @@ async function notifyAdminAct(request: AdminActNoticeRequest): Promise<void> {
  * dueño.
  */
 export function dispatchAdminActNotice(request: AdminActNoticeRequest): void {
-  const promise = notifyAdminAct(request).catch((error) => {
-    console.error(`${LOG_PREFIX} Fallo inesperado al avisar: ${toErrorMessage(error)}`);
-  });
+  // Lee la edición y el listado de participantes en la base **después** de responder:
+  // va como *hold* para que el cierre del cliente espere (ver `db.ts`).
+  const promise = holdDatabaseUntil(
+    notifyAdminAct(request).catch((error) => {
+      console.error(`${LOG_PREFIX} Fallo inesperado al avisar: ${toErrorMessage(error)}`);
+    }),
+  );
 
   const ctx = readCloudflareContext()?.ctx;
 

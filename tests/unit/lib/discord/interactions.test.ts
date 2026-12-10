@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   DISCORD_TIMESTAMP_TOLERANCE_SECONDS,
+  autocompleteResponse,
+  deferredUpdateResponse,
+  ephemeralComponentsResponse,
   ephemeralResponse,
   hexToBytes,
   parseDiscordInteraction,
@@ -211,6 +214,7 @@ describe("parseDiscordInteraction", () => {
         applicationId: "app",
         customId: "pv:c:token",
         userId: "123",
+        token: null,
       },
     });
   });
@@ -244,6 +248,91 @@ describe("parseDiscordInteraction", () => {
     });
   });
 
+  it("lee un comando con sus opciones, su token y su usuario", () => {
+    expect(
+      parseDiscordInteraction(
+        JSON.stringify({
+          type: 2,
+          application_id: "app",
+          token: "interaction-token",
+          data: {
+            name: "lanzar-objeto",
+            options: [
+              { name: "objeto", type: 3, value: "award-1" },
+              { name: "objetivo", type: 3, value: "player-1" },
+            ],
+          },
+          member: { user: { id: "456" } },
+        }),
+      ),
+    ).toEqual({
+      ok: true,
+      interaction: {
+        kind: "command",
+        applicationId: "app",
+        name: "lanzar-objeto",
+        options: { objeto: "award-1", objetivo: "player-1" },
+        token: "interaction-token",
+        userId: "456",
+      },
+    });
+  });
+
+  it("lee un autocompletado con la opción enfocada y lo escrito", () => {
+    expect(
+      parseDiscordInteraction(
+        JSON.stringify({
+          type: 4,
+          application_id: "app",
+          token: "interaction-token",
+          data: {
+            name: "lanzar-objeto",
+            options: [
+              { name: "objeto", type: 3, value: "award-1" },
+              { name: "objetivo", type: 3, value: "bea", focused: true },
+            ],
+          },
+          user: { id: "123" },
+        }),
+      ),
+    ).toEqual({
+      ok: true,
+      interaction: {
+        kind: "autocomplete",
+        applicationId: "app",
+        name: "lanzar-objeto",
+        options: { objeto: "award-1", objetivo: "bea" },
+        focused: "objetivo",
+        value: "bea",
+        token: "interaction-token",
+        userId: "123",
+      },
+    });
+  });
+
+  it("un comando sin opciones sale con el mapa vacío y la opción enfocada ausente", () => {
+    const comando = parseDiscordInteraction(
+      JSON.stringify({ type: 2, application_id: "app", data: { name: "lanzar-objeto" } }),
+    );
+    const autocompletado = parseDiscordInteraction(
+      JSON.stringify({ type: 4, application_id: "app", data: { name: "lanzar-objeto" } }),
+    );
+
+    expect(comando.ok && comando.interaction.kind === "command" && comando.interaction.options).toEqual(
+      {},
+    );
+    expect(
+      autocompletado.ok &&
+        autocompletado.interaction.kind === "autocomplete" &&
+        autocompletado.interaction.focused,
+    ).toBeNull();
+    expect(
+      autocompletado.ok &&
+        autocompletado.interaction.kind === "autocomplete" &&
+        autocompletado.interaction.value,
+    ).toBeNull();
+  });
+
   it("un componente sin custom_id sale con la cadena vacía, no como error", () => {
     const leido = parseDiscordInteraction(
       JSON.stringify({ type: 3, application_id: "app", data: {}, user: { id: "1" } }),
@@ -269,6 +358,27 @@ describe("respuestas", () => {
     expect(ephemeralResponse("no")).toEqual({
       type: 4,
       data: { content: "no", flags: 64 },
+    });
+  });
+
+  it("el autocompletado contesta tipo 8 con sus opciones y recorta a 25", () => {
+    const muchas = Array.from({ length: 30 }, (_, index) => ({
+      name: `Opción ${index}`,
+      value: `v${index}`,
+    }));
+
+    expect(autocompleteResponse(muchas.slice(0, 2))).toEqual({
+      type: 8,
+      data: { choices: muchas.slice(0, 2) },
+    });
+    expect(autocompleteResponse(muchas).data.choices).toHaveLength(25);
+  });
+
+  it("la confirmación se aplaza con tipo 6 y con botones se contesta efímero", () => {
+    expect(deferredUpdateResponse()).toEqual({ type: 6 });
+    expect(ephemeralComponentsResponse("confirma", [{ type: 1 }])).toEqual({
+      type: 4,
+      data: { content: "confirma", flags: 64, components: [{ type: 1 }] },
     });
   });
 });

@@ -296,21 +296,28 @@ export default async function RulesPage() {
                 por día.
               </p>
               <p>
-                Mientras el portador no cumple la desventaja,{" "}
+                El portador recibe un privado con la desventaja y el comando para
+                lanzarlo. Mientras no la cumpla, sus{" "}
                 <strong className="font-semibold text-foreground">
-                  sus partidas no puntúan
+                  partidas no puntúan
                 </strong>{" "}
-                ni cuentan para los objetivos. Puede{" "}
-                <strong className="font-semibold text-foreground">lanzarlo</strong> a
-                otro participante, y la desventaja viaja con el objeto. Si se lo
-                devuelven, la desventaja se queda con quien lo lanzó y el objeto se
-                pierde.
+                ni cuentan para los objetivos. Lo normal es que{" "}
+                <strong className="font-semibold text-foreground">él mismo</strong> lance
+                el objeto a otro participante con el comando /lanzar-objeto en Discord;
+                la organización puede hacerlo desde el panel como respaldo. Si el
+                lanzamiento prospera, el objetivo recibe un privado y la desventaja viaja
+                con el objeto: la partida que ya tenga en juego no se ve afectada y la
+                siguiente que empiece, sí. Si se lo devuelven, la desventaja se queda con
+                quien lo lanzó y el objeto se pierde.
               </p>
               <p>
-                La desventaja se da por{" "}
-                <strong className="font-semibold text-foreground">cumplida</strong>{" "}
-                cuando el portador la supera en una partida y la organización lo
-                valida; desde esa misma partida vuelve a puntuar.
+                La desventaja{" "}
+                <strong className="font-semibold text-foreground">se cumple sola</strong>
+                : el sistema la comprueba con el resumen de la partida y cierra el objeto
+                en la primera que respete la condición. Desde esa partida el portador
+                vuelve a puntuar. Una derrota cumple, salvo «ganar a partir del minuto
+                25», que exige victoria. La organización puede revisarlo o corregirlo a
+                mano cuando el resumen no basta.
               </p>
             </div>
 

@@ -5,9 +5,11 @@ import {
   OBJECT_CATALOG,
   OBJECT_KINDS,
   isMatchBlocked,
+  isSacredWinReason,
   objectDay,
   objectKindForWinReason,
   objectLost,
+  objectPenaltyText,
   objectsModeActivationBlocked,
   pickDailyAwards,
   pickPenalty,
@@ -227,8 +229,22 @@ describe("objectKindForWinReason", () => {
   });
 });
 
-describe("pickDailyAwards", () => {
-  it("de cada tipo y día gana la partida más temprana", () => {
+describe("isSacredWinReason", () => {
+  it("reconoce la victoria sagrada en sus variantes", () => {
+    for (const reason of ["Sacred Victory", "Religious Victory", "VICTORIA SAGRADA", " sagrada "]) {
+      expect(isSacredWinReason(reason)).toBe(true);
+    }
+  });
+
+  it("no la confunde con otros motivos, y `null` no es sagrado", () => {
+    expect(isSacredWinReason("Conquest")).toBe(false);
+    expect(isSacredWinReason("Wonder")).toBe(false);
+    expect(isSacredWinReason("Surrender")).toBe(false);
+    expect(isSacredWinReason(null)).toBe(false);
+  });
+});
+
+describe("pickDailyAwards", () => {  it("de cada tipo y día gana la partida más temprana", () => {
     const awards = pickDailyAwards([
       match({ id: "m-tarde", playerId: "tarde", startedAt: at("2026-11-04T18:00:00.000Z") }),
       match({ id: "m-primera", playerId: "primera", startedAt: at("2026-11-04T09:00:00.000Z") }),
@@ -363,16 +379,28 @@ describe("pickPenalty", () => {
       const { penalties } = OBJECT_CATALOG[kind];
 
       expect(pickPenalty(kind, () => 0)).toBe(penalties[0]);
-      expect(pickPenalty(kind, () => 0.999)).toBe(penalties[2]);
+      expect(pickPenalty(kind, () => 0.999)).toBe(penalties[penalties.length - 1]);
       // Un draw de 1 se acota en vez de devolver `undefined`.
-      expect(pickPenalty(kind, () => 1)).toBe(penalties[2]);
+      expect(pickPenalty(kind, () => 1)).toBe(penalties[penalties.length - 1]);
     }
   });
 
-  it("reparte el rango en tercios", () => {
+  it("reparte el rango en partes iguales", () => {
     const ids = [0, 0.34, 0.67].map((draw) => pickPenalty(ObjectKind.MONEDA, () => draw).id);
 
     expect(ids).toEqual(["sin-2tc", "sin-militares-5min", "sin-barcos-pesqueros"]);
+  });
+
+  it("el monumento sortea entre dos: el fuerte de toda la partida se retiró", () => {
+    // Issue 284: `sin-fuerte-toda-la-partida` duplicaba `sin-fuertes`.
+    const ids = new Set<string>();
+
+    for (let draw = 0; draw < 1; draw += 0.01) {
+      ids.add(pickPenalty(ObjectKind.MONUMENTO, () => draw).id);
+    }
+
+    expect([...ids].sort()).toEqual(["sin-fuertes", "victoria-minuto-25"]);
+    expect(ids.has("sin-fuerte-toda-la-partida")).toBe(false);
   });
 
   it("consume el azar una sola vez", () => {
@@ -387,7 +415,7 @@ describe("pickPenalty", () => {
     expect(calls).toBe(1);
   });
 
-  it("el catálogo es el del POC: tres objetos, tres desventajas y nueve ids únicos", () => {
+  it("el catálogo del POC: tres objetos, ocho desventajas y ocho ids únicos", () => {
     const ids = new Set<string>();
 
     expect(OBJECT_KINDS).toHaveLength(3);
@@ -397,7 +425,7 @@ describe("pickPenalty", () => {
 
       expect(definition.kind).toBe(kind);
       expect(definition.name.length).toBeGreaterThan(0);
-      expect(definition.penalties).toHaveLength(3);
+      expect(definition.penalties.length).toBeGreaterThanOrEqual(2);
 
       for (const penalty of definition.penalties) {
         expect(ids.has(penalty.id)).toBe(false);
@@ -406,7 +434,29 @@ describe("pickPenalty", () => {
       }
     }
 
-    expect(ids.size).toBe(9);
+    expect(ids.size).toBe(8);
+    expect(ids.has("sin-fuerte-toda-la-partida")).toBe(false);
+  });
+});
+
+describe("objectPenaltyText", () => {
+  it("resuelve el texto de una desventaja vigente", () => {
+    expect(objectPenaltyText(ObjectKind.MONUMENTO, "sin-fuertes")).toBe(
+      "No se pueden construir fuertes.",
+    );
+  });
+
+  it("una desventaja retirada sigue teniendo texto, para el histórico", () => {
+    // Los premios anteriores a la issue 284 llevan este id: el panel, el historial y
+    // la API del overlay tienen que poder seguir pintando su redacción.
+    expect(objectPenaltyText(ObjectKind.MONUMENTO, "sin-fuerte-toda-la-partida")).toBe(
+      "No se puede construir un fuerte en toda la partida.",
+    );
+  });
+
+  it("un id que no está en ningún sitio devuelve null, no se inventa el texto", () => {
+    expect(objectPenaltyText(ObjectKind.MONUMENTO, "ya-no-existe")).toBeNull();
+    expect(objectPenaltyText(ObjectKind.MONEDA, "sin-fuertes")).toBeNull();
   });
 });
 

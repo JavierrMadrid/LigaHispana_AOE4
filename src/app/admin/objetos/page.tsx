@@ -20,11 +20,13 @@ import {
   listObjectThrowTargetsForAdmin,
   type ObjectAwardAdminView,
   type ObjectAwardMatchView,
+  type ObjectAwardNoticeView,
   type ObjectAwardPlayerView,
   type ObjectThrowTargetView,
 } from "@/lib/object-awards";
 import { sameKindBlocked, sameTargetBlocked } from "@/lib/objects";
 import { FulfillForm, type FulfillMatchOption } from "./fulfill-form";
+import { ResendForm } from "./resend-form";
 import { ThrowForm, type ThrowTargetOption } from "./throw-form";
 
 export const metadata: Metadata = {
@@ -35,10 +37,16 @@ export const metadata: Metadata = {
  * Operación de los objetos utilizables (issue 134).
  *
  * La página no decide nada: lee las tres vistas de `object-awards.ts` y pinta lo
- * que dicen. Los premios los crea el worker, el lanzamiento y el cumplimiento los
- * validan las Server Actions (`./actions.ts`), y aquí solo se elige el destino o
- * la partida y se enseña el resultado tal cual llega. La mecánica completa está en
- * `docs/OBJETOS.md`.
+ * que dicen. Los premios los crea el worker, el cumplimiento lo detecta solo el
+ * resumen de la partida y el lanzamiento normal llega por el comando de Discord
+ * (issue 284); las Server Actions (`./actions.ts`) son el **respaldo** del panel y
+ * aquí solo se elige el destino o la partida y se enseña el resultado tal cual
+ * llega. La mecánica completa está en `docs/OBJETOS.md`.
+ *
+ * Cada tarjeta enseña además el **estado del privado** del portador actual
+ * (`holderNotice`): si salió, si no hay cuenta o si Discord lo rechazó, con el
+ * reenvío al lado. Es el dato que explica por qué alguien no se enteró de su
+ * objeto, y por eso no se esconde en el historial.
  *
  * Dos bloques con el modo encendido: **Pendientes ahora**, una tarjeta por objeto que
  * todavía no se ha cerrado, con su desventaja, sus lanzamientos y las acciones que
@@ -55,10 +63,12 @@ export const metadata: Metadata = {
  * absoluta en el `title`, como en el resto del panel. El día del premio va en UTC
  * porque es el día con el que se creó y con el que se comparan las reglas.
  *
- * Los dos formularios son componentes de cliente y publican su éxito en la banda
- * de `ActionFeedbackProvider`: al revalidar, el objeto puede dejar de estar
- * pendiente y su tarjeta desaparecer, y el mensaje del servicio tiene que sobrevivir
- * a ese refresco. Los errores se quedan dentro del formulario.
+ * Los formularios —lanzar, cumplir y reenviar el privado— son componentes de
+ * cliente y publican su éxito en la banda de `ActionFeedbackProvider`: al revalidar,
+ * el objeto puede dejar de estar pendiente y su tarjeta desaparecer, y el mensaje del
+ * servicio tiene que sobrevivir a ese refresco. Los errores se quedan dentro del
+ * formulario, salvo el del reenvío, que va a la misma banda porque su tarjeta no
+ * cambia de sitio.
  *
  * Una lectura fallida se pinta como «no se han podido leer», nunca como «no hay
  * objetos»: un corte de la base dejaría las dos secciones vacías y parecería que
@@ -75,7 +85,7 @@ export default async function AdminObjectsPage() {
       <div className="flex flex-col gap-4">
         <AdminPageHeader
           title="Objetos"
-          description="Objetos que reparten desventaja: aquí se lanzan y se dan por cumplidos."
+          description="Objetos que reparten desventaja: el portador los lanza desde Discord y el sistema comprueba el cumplimiento con el resumen de la partida. Aquí quedan el respaldo, el estado de los privados y el histórico."
         />
 
         {data !== null && !data.objectsEnabled ? (
@@ -214,8 +224,8 @@ function PendingSection({
         </div>
         <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted">
           {enabled
-            ? "El portador puede lanzarlo; si el objeto ya se ha perdido, solo queda cerrar la desventaja sobre una partida suya posterior."
-            : "El modo está apagado: estas tarjetas no ofrecen lanzar ni dar por cumplida la desventaja."}
+            ? "El portador lo lanza con el comando de Discord; desde aquí se lanza por él si no puede y se corrige el cumplimiento. Si el objeto ya se ha perdido, solo queda cerrar la desventaja sobre una partida suya posterior."
+            : "El modo está apagado: estas tarjetas no ofrecen lanzar, reenviar privados ni dar por cumplida la desventaja."}
         </p>
       </div>
 
@@ -223,7 +233,7 @@ function PendingSection({
         <EmptyState
           variant="flat"
           title="Ningún objeto pendiente"
-          body="Los objetos se crean solos cuando alguien gana la primera partida del día con una victoria sagrada, de conquista o de maravilla. Cuando lo haga, aparecerá aquí con su desventaja y las dos acciones."
+          body="Los objetos se crean solos cuando alguien gana la primera partida del día con una victoria sagrada, de conquista o de maravilla. Cuando lo haga, aparecerá aquí con su desventaja, el estado de su privado y las acciones de respaldo."
         />
       ) : (
         <ul className="flex flex-col gap-4">
@@ -392,10 +402,16 @@ function PendingAwardCard({
         </dl>
       </div>
 
+      <HolderNoticeSection award={award} now={now} actionsEnabled={actionsEnabled} />
+
       {actionsEnabled ? (
         <div className="grid border-t border-line lg:grid-cols-2">
           <div className="px-4 py-4 lg:border-r lg:border-line">
-            <h4 className="text-sm font-semibold text-foreground">Lanzar el objeto</h4>
+            <h4 className="text-sm font-semibold text-foreground">
+              {award.lost
+                ? "El objeto ya no se puede lanzar"
+                : "Lanzar en nombre del portador (respaldo)"}
+            </h4>
 
             {award.lost ? (
               <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-muted">
@@ -409,9 +425,11 @@ function PendingAwardCard({
             ) : (
               <>
                 <p className="mt-1 max-w-[60ch] text-xs leading-relaxed text-muted">
-                  Nunca a quien ya recibió este objeto hoy ni a quien ya tenga uno de
-                  este tipo. Si la tirada se devuelve, la desventaja se queda en el
-                  portador y el objeto se pierde: no se puede volver a lanzar.
+                  Lo normal es que lo lance {holder === null ? "el portador" : playerName(holder)}{" "}
+                  con el comando de Discord: este formulario deja el mismo estado y manda
+                  los mismos privados. Nunca a quien ya recibió este objeto hoy ni a quien
+                  ya tenga uno de este tipo. Si la tirada se devuelve, la desventaja se
+                  queda en el portador y el objeto se pierde: no se puede volver a lanzar.
                 </p>
 
                 {holder === null ? (
@@ -447,11 +465,13 @@ function PendingAwardCard({
 
           <div className="border-t border-line px-4 py-4 lg:border-t-0">
             <h4 className="text-sm font-semibold text-foreground">
-              Dar por cumplida la desventaja
+              Dar por cumplida a mano (respaldo)
             </h4>
             <p className="mt-1 max-w-[60ch] text-xs leading-relaxed text-muted">
-              Se cierra sobre una partida del portador empezada después de recibir el
-              objeto. La partida elegida y las posteriores vuelven a puntuar.
+              El sistema la detecta solo con el resumen de la primera partida que respete
+              la condición; esto es la corrección para cuando no hay resumen o hay que
+              revisarla. Se cierra sobre una partida del portador empezada después de
+              recibir el objeto: la elegida y las posteriores vuelven a puntuar.
             </p>
 
             {holder === null ? (
@@ -475,9 +495,9 @@ function PendingAwardCard({
       ) : (
         <div className="border-t border-line px-4 py-4">
           <p className="max-w-[70ch] text-sm leading-relaxed text-muted">
-            El modo de objetos está apagado: esta tarjeta no ofrece lanzar ni dar por
-            cumplida la desventaja. Vuelve a guardar la configuración de la edición
-            para cerrarla.
+            El modo de objetos está apagado: esta tarjeta no ofrece lanzar, reenviar
+            privados ni dar por cumplida la desventaja. Vuelve a guardar la configuración
+            de la edición para cerrarla.
           </p>
         </div>
       )}
@@ -509,6 +529,171 @@ function PendingAwardCard({
       </div>
     </li>
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Privado del portador                                                       */
+/* -------------------------------------------------------------------------- */
+
+const NOTICE_STATUS_STYLES: Record<ObjectAwardNoticeView["status"], string> = {
+  SENT: "border-win/40 text-win",
+  NO_ACCOUNT: "border-accent/40 text-accent",
+  FAILED: "border-loss/40 text-loss",
+};
+
+const NOTICE_STATUS_LABELS: Record<ObjectAwardNoticeView["status"], string> = {
+  SENT: "Privado enviado",
+  NO_ACCOUNT: "Sin cuenta de Discord",
+  FAILED: "No se pudo enviar",
+};
+
+const NOTICE_KIND_LABELS: Record<ObjectAwardNoticeView["kind"], string> = {
+  HOLDER: "Premio",
+  TARGET: "Lanzamiento recibido",
+  RESULT: "Resultado del lanzamiento",
+};
+
+/**
+ * El estado del privado del portador actual y el reenvío.
+ *
+ * Responde a la pregunta operativa de la tarjeta: «¿se enteró?». El servicio
+ * guarda el **último** aviso de cada portador, así que un objeto lanzado enseña el
+ * aviso que le llegó a quien lo tiene ahora, no el del ganador. Con `null` se dice
+ * que no consta aviso en vez de fingir un envío: son los objetos anteriores a la
+ * funcionalidad.
+ *
+ * El reenvío solo se ofrece con el objeto pendiente, con portador y con el modo
+ * encendido: uno cumplido ya no tiene a quién avisar, y sin portador no hay
+ * destinatario. El formulario es de cliente porque la Server Action necesita
+ * `useActionState`; el estado y el texto del aviso se resuelven aquí.
+ */
+function HolderNoticeSection({
+  award,
+  now,
+  actionsEnabled,
+}: {
+  award: ObjectAwardAdminView;
+  now: Date;
+  actionsEnabled: boolean;
+}) {
+  const holder = award.holder;
+  const notice = award.holderNotice;
+
+  return (
+    <div className="border-t border-line px-4 py-4">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h4 className="text-sm font-semibold text-foreground">Privado al portador</h4>
+        {notice === null ? (
+          <span className="inline-block whitespace-nowrap rounded-full border border-line-strong px-2 py-0.5 text-xs font-medium text-muted">
+            Sin aviso registrado
+          </span>
+        ) : (
+          <span
+            className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium ${NOTICE_STATUS_STYLES[notice.status]}`}
+          >
+            {NOTICE_STATUS_LABELS[notice.status]}
+          </span>
+        )}
+        {notice === null ? null : (
+          <span className="text-xs text-muted">
+            {NOTICE_KIND_LABELS[notice.kind]} ·{" "}
+            <time
+              dateTime={notice.attemptedAt.toISOString()}
+              title={formatAbsoluteTime(notice.attemptedAt)}
+            >
+              {formatRelativeTime(notice.attemptedAt, now)}
+            </time>
+          </span>
+        )}
+      </div>
+
+      {holder === null ? (
+        <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-muted">
+          El objeto no tiene portador: no hay privado que mostrar ni reenviar.
+        </p>
+      ) : (
+        <>
+          <p className="mt-2 text-xs text-muted">
+            Cuenta de Discord:{" "}
+            <DiscordAccount
+              username={holder.discordUsername}
+              userId={holder.discordUserId}
+            />
+          </p>
+          <p className="mt-1 max-w-[60ch] text-sm leading-relaxed text-muted">
+            {holderNoticeMessage(notice, holder)}
+          </p>
+          {actionsEnabled && award.pending ? (
+            <ResendForm
+              awardId={award.id}
+              objectName={award.kindName}
+              holderName={playerName(holder)}
+            />
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** La cuenta de Discord del portador: `@usuario`, su id como respaldo, o nada. */
+function DiscordAccount({
+  username,
+  userId,
+}: {
+  username: string | null;
+  userId: string | null;
+}) {
+  if (username !== null) {
+    return <span className="break-all text-foreground">@{username}</span>;
+  }
+
+  if (userId !== null) {
+    return <span className="break-all text-foreground">{userId}</span>;
+  }
+
+  return <span>sin cuenta</span>;
+}
+
+/**
+ * Qué decir del último privado, según su estado y su tipo.
+ *
+ * `FAILED` enseña el motivo que guardó el servicio («privados cerrados», «403»…).
+ * `NO_ACCOUNT` no repite el motivo: la causa es la cuenta sin vincular y lo que hay
+ * que hacer es vincularla. El reenvío lo ofrece la sección, no este texto.
+ */
+function holderNoticeMessage(
+  notice: ObjectAwardNoticeView | null,
+  holder: ObjectAwardPlayerView,
+): string {
+  if (notice === null) {
+    return "Este objeto no tiene ningún aviso apuntado: es anterior a los privados o el premio no llegó a avisar.";
+  }
+
+  if (notice.status === "SENT") {
+    if (notice.kind === "HOLDER") {
+      return "Le llegó el aviso del premio, con la desventaja y el comando para lanzarlo.";
+    }
+
+    if (notice.kind === "TARGET") {
+      return "Le llegó el aviso del lanzamiento recibido, con la desventaja y que la partida en juego no se ve afectada.";
+    }
+
+    return "Le llegó el resultado de su lanzamiento.";
+  }
+
+  if (notice.status === "NO_ACCOUNT") {
+    const hint =
+      "que la vincule desde la inscripción para recibir sus avisos. Mientras no lo haga, reenviar no puede salir.";
+
+    if (holder.discordUsername === null) {
+      return `No tiene una cuenta de Discord: ${hint}`;
+    }
+
+    return `@${holder.discordUsername} no está vinculado a una cuenta de Discord: ${hint}`;
+  }
+
+  return `Discord no aceptó el mensaje${notice.reason === null ? "" : `: ${notice.reason}`}.`;
 }
 
 /* -------------------------------------------------------------------------- */

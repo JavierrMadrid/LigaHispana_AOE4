@@ -23,3 +23,11 @@ export type ObjectActionState = {
 export const INITIAL_THROW_OBJECT_STATE: ObjectActionState = { ok: true, message: "" };
 
 export const INITIAL_FULFILL_OBJECT_STATE: ObjectActionState = { ok: true, message: "" };
+
+/**
+ * Estado del botón de **reenviar el privado** (issue 284).
+ *
+ * Es otro formulario y otro mensaje, así que no comparte estado con los de lanzar y
+ * cumplir: el aviso de uno no puede quedar pegado al otro.
+ */
+export const INITIAL_RESEND_OBJECT_STATE: ObjectActionState = { ok: true, message: "" };

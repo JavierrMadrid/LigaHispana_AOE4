@@ -26,7 +26,7 @@ import { DivisionIcon, divisionLabel } from "@/components/division-icon";
 import { LeagueIcon, rankLevelToLeague } from "@/components/league-icon";
 import { ObjectiveIcon } from "@/components/objective-icon";
 import { ObjectIcon } from "@/components/object-icon";
-import { OBJECT_CATALOG } from "@/lib/objects";
+import { OBJECT_CATALOG, objectPenaltyText } from "@/lib/objects";
 import { countryFlagUrl } from "@/lib/flag";
 import { normalizeSearchText as normalize } from "@/lib/format";
 import { HomeDivisionFilter } from "@/components/home-division-filter";
@@ -100,8 +100,7 @@ function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
         const object = OBJECT_CATALOG[badge.kind];
         const penalty =
           badge.role === "disadvantage" && badge.penaltyId
-            ? object.penalties.find((entry) => entry.id === badge.penaltyId)
-                ?.text
+            ? objectPenaltyText(badge.kind, badge.penaltyId)
             : null;
         const text =
           badge.role === "throwable"
