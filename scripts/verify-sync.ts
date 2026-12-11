@@ -128,6 +128,7 @@ const EXPECTED_COUNTRIES = [
   "Chile",
   "Uruguay",
   "Puerto Rico",
+  "Estados Unidos",
 ];
 
 /** La lista fuente de la siembra, en la raíz del repositorio. */
@@ -169,6 +170,7 @@ const EXPECTED_COUNTRY_ISOS: Readonly<Record<string, string>> = {
   Chile: "cl",
   Uruguay: "uy",
   "Puerto Rico": "pr",
+  "Estados Unidos": "us",
 };
 
 /**
@@ -4181,6 +4183,7 @@ async function checkRegistrationCountries(): Promise<void> {
     assert.equal(parseCountry("España", DEFAULT_COUNTRIES), "España");
     assert.equal(parseCountry("Colombia", DEFAULT_COUNTRIES), "Colombia");
     assert.equal(parseCountry("Puerto Rico", DEFAULT_COUNTRIES), "Puerto Rico");
+    assert.equal(parseCountry("Estados Unidos", DEFAULT_COUNTRIES), "Estados Unidos");
 
     // Elegido bien y escrito de otra manera: no está mal, está escrito distinto, y
     // guardarlo tal cual haría que el mismo país tuviera dos formas en la tabla.
@@ -4202,9 +4205,9 @@ async function checkRegistrationCountries(): Promise<void> {
     );
 
     // Lo que no está en la lista no se admite, por escrito parecido que sea: un
-    // desplegable de 22 países no puede convertirse en "cualquier texto que se
+    // desplegable de 23 países no puede convertirse en "cualquier texto que se
     // parezca a uno de ellos".
-    assert.equal(parseCountry("Estados Unidos", DEFAULT_COUNTRIES), null);
+    assert.equal(parseCountry("Atlántida", DEFAULT_COUNTRIES), null);
     assert.equal(parseCountry("Espana", ["Colombia", "España"]), "España");
     assert.equal(parseCountry("España", []), null, "sin lista no se admite nada");
 
@@ -4360,7 +4363,7 @@ async function checkCountryIsoConflict(): Promise<void> {
   });
 
   await check("un ISO que no se puede traducir se deja pasar", () => {
-    for (const iso of ["gb", "us", "fr", "de", "zz", "", "   "]) {
+    for (const iso of ["gb", "fr", "de", "zz", "", "   "]) {
       assert.equal(
         findCountryIsoConflict({
           aoe4WorldCountry: iso,
