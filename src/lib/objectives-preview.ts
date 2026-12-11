@@ -93,7 +93,7 @@ function histories(meta: PlayerMeta, index: number, nowMs: number, ruleset: Scor
     const civIndex = index < 2 ? Math.floor(game / 6) : Math.floor(game / 4) + index;
     rows.push({
       ...meta, mode, result, gameId: `${meta.playerId}-${game + 1}`, leaderboard: `rm_${format}`,
-      kind: `rm_${format}`, startedAtMs, finishedAtMs, durationSeconds,
+      kind: `rm_${format}`, startedAtMs, finishedAtMs, durationSeconds, paysVictoryPoints: true,
       civ: index === 16 ? null : CIVILIZATION_IDS[civIndex % CIVILIZATION_IDS.length],
       civRandomized: false,
       map: index === 16 ? null : DEFAULT_MAP_POOL[game % Math.max(1, DEFAULT_MAP_POOL.length - (index < 2 ? 0 : index % 7))],

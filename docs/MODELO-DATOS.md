@@ -173,7 +173,7 @@ puntúa lo aplica el motor, no el importador.
 | `streamManualUrl`, `streamManualAt` | `String?`, `DateTime?` | VOD e instante de la revisión manual del admin. Se escriben juntos desde `verifyMatchStream` y se limpian al deshacerla. El worker no los toca. |
 | `points` | `Int` (`0`) | Puntos que aporta según el ruleset: `pointsPerWin` en una victoria clasificatoria, 0 en el resto. Solo lo escribe el motor. |
 | `revertedAt` | `DateTime?` | Marca de "deja de puntuar" (reversible). `null` = puntúa. |
-| `excludedByAwardId` | `String?` | Marca de exclusión por una **desventaja de objeto** (`ObjectAward.id`): la partida la jugó el portador mientras el objeto estaba pendiente. `null` = no está excluida. La escribe `applyObjectBlocks()` y la quita `fulfillObject()`; el motor la lee como una condición más. Ver [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas). |
+| `excludedByAwardId` | `String?` | Marca de una **desventaja de objeto** (`ObjectAward.id`): la partida la jugó el portador mientras el objeto estaba pendiente. `null` = no hay desventaja que la marque. La escribe `applyObjectBlocks()` y la quita `fulfillObject()`. **No excluye la partida del torneo**: cuenta para los objetivos, `wins`, `matches`, `streak` y los desempates; solo deja de cobrar los puntos de victoria y el bono de evento (`paysVictoryPoints()` / `victoryPointsSql()`). Ver [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas). |
 | `rawJson` | `Json` | La partida tal cual la devolvió la API. **No se borra nunca.** De aquí salen los compañeros y su rating para la condición de equipo. |
 | `createdAt` | `DateTime` | |
 
@@ -625,7 +625,7 @@ pendiente. Es el estado; las reglas están en
 | `winnerId`, `winnerMatchId` | `String` | `Player.id` y `Match.id` de la partida que lo otorga (la primera del día UTC con un motivo que mapee). |
 | `holderId` | `String?` | `Player.id` del portador actual. `null` = todavía sin portador. |
 | `heldSince` | `DateTime?` | Cuándo le llegó al portador. `null` = sin portador. La exclusión compara con `>`: una partida empezada en el mismo instante no se excluye. |
-| `exitedAt` | `DateTime?` | Cuándo dejó de estar pendiente. `null` = sigue pendiente y las partidas del portador posteriores a `heldSince` no puntúan. Se cierra en el `startedAt` de la partida que cumple la desventaja. |
+| `exitedAt` | `DateTime?` | Cuándo dejó de estar pendiente. `null` = sigue pendiente y las victorias del portador posteriores a `heldSince` no cobran los puntos de victoria. Se cierra en el `startedAt` de la partida que cumple la desventaja. |
 | `satisfiedByMatchId` | `String?` | `Match.id` de la partida con la que se dio la desventaja por cumplida. `null` mientras siga pendiente o si se cerró sin una partida concreta. |
 | `createdAt` | `DateTime` | Rastro de proceso, no fecha del torneo: la fecha que manda es `day`. |
 
@@ -644,16 +644,17 @@ anterior y se reabre con el nuevo portador. Al devolverse, no se tocan —la des
 sigue en el lanzador— pero el objeto se pierde. Los estados y
 la mecánica completa están en [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker).
 
-**La exclusión.** Mientras `exitedAt` es `null`, las partidas del portador con
-`startedAt > heldSince` no puntúan; si `exitedAt` está informado, solo las de
-`heldSince < startedAt < exitedAt`. Las dos comparaciones son estrictas: la partida
-que le dio el objeto y la que cumple la desventaja **cuentan**. El worker lo
-materializa en `Match.excludedByAwardId` (`applyObjectBlocks()`) y `fulfillObject()`
-desbloquea las de `startedAt >= exitedAt`. La ventana la cierra el **cumplimiento
-automático** con la primera partida que respeta la desventaja según su resumen
-(`autoFulfillObjectAwards()`, ver [`OBJETOS.md`](./OBJETOS.md#cumplimiento-automático)),
-o el admin a mano como respaldo. Una partida que llega a la base después
-de cerrar la ventana ya no se marca: es una limitación conocida del diseño.
+**La exclusión.** Mientras `exitedAt` es `null`, las victorias del portador con
+`startedAt > heldSince` no cobran los puntos de victoria; si `exitedAt` está
+informado, solo las de `heldSince < startedAt < exitedAt`. Las dos comparaciones son
+estrictas: la partida que le dio el objeto y la que cumple la desventaja **cobran**.
+El worker lo materializa en `Match.excludedByAwardId` (`applyObjectBlocks()`) y
+`fulfillObject()` desbloquea las de `startedAt >= exitedAt`. La ventana la cierra el
+**cumplimiento automático** con la primera **victoria** que respeta la desventaja
+según su resumen (`autoFulfillObjectAwards()`, ver
+[`OBJETOS.md`](./OBJETOS.md#cumplimiento-automático)), o el admin a mano como
+respaldo. Una partida que llega a la base después de cerrar la ventana ya no se
+marca: es una limitación conocida del diseño.
 
 **Aplicadas.** Estas dos tablas y `Match.excludedByAwardId` ya están en el esquema y en
 la base de desarrollo (a fecha de la comprobación, 2 premios y 4 lanzamientos), y

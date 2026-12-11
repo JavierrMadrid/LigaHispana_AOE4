@@ -87,10 +87,10 @@ describe("sin-victoria-sagrada", () => {
     }
   });
 
-  it("una derrota cumple: no se ganó por victoria sagrada", () => {
+  it("una derrota no cumple: solo se cumple ganando", () => {
     expect(
       penaltySatisfied("sin-victoria-sagrada", facts(), match({ result: "LOSS", winReason: null })),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("sin motivo o sin resultado no decide", () => {
@@ -249,7 +249,7 @@ describe("victoria-minuto-25", () => {
     ).toBe(false);
   });
 
-  it("una derrota la incumple: es la única desventaja que exige ganar", () => {
+  it("una derrota la incumple aunque dure más de 25 minutos", () => {
     expect(
       penaltySatisfied(
         "victoria-minuto-25",
@@ -355,6 +355,17 @@ describe("scanPenaltyMatches", () => {
 
     expect(scan).toEqual({ kind: "stopped", matchId: "m1" });
   });
+
+  it("una derrota no detiene aunque no haya resumen: no puede cumplir", () => {
+    // Antes una partida sin datos cortaba el recorrido. Una derrota ya no: la
+    // desventaja solo se cumple ganando, así que el worker sigue con la siguiente.
+    const scan = scanPenaltyMatches("sin-fuertes", [
+      candidate("m1", { facts: null, match: { result: "LOSS" } }),
+      candidate("m2"),
+    ]);
+
+    expect(scan).toEqual({ kind: "fulfilled", matchId: "m2" });
+  });
 });
 
 describe("el resto", () => {
@@ -366,7 +377,7 @@ describe("el resto", () => {
     expect(penaltySatisfied("desventaja-que-no-existe", facts(), match())).toBeNull();
   });
 
-  it("una derrota cumple todas las desventajas menos la del minuto 25", () => {
+  it("una derrota no cumple ninguna desventaja, ni siquiera con los hechos limpios", () => {
     const derrota = match({ result: "LOSS", winReason: "Conquest" });
 
     for (const id of [
@@ -377,10 +388,9 @@ describe("el resto", () => {
       "sin-militares-5min",
       "sin-barcos-pesqueros",
       "sin-fuertes",
+      "victoria-minuto-25",
     ]) {
-      expect(penaltySatisfied(id, facts(), derrota)).toBe(true);
+      expect(penaltySatisfied(id, facts(), derrota), id).toBe(false);
     }
-
-    expect(penaltySatisfied("victoria-minuto-25", facts(), derrota)).toBe(false);
   });
 });

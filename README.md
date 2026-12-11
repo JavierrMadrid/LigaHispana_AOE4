@@ -87,7 +87,7 @@ Con el modo de **objetos** encendido, el bot es también la vía para lanzarlos:
 recibe un **privado** con la desventaja, ejecuta `/lanzar-objeto` (en el servidor o en el privado del
 bot), elige objeto y objetivo con autocompletado y confirma con un botón; el lanzamiento es definitivo
 y puede devolverse. Quien lo recibe recibe otro privado, y su desventaja se cumple sola con la primera
-partida que la respete según el resumen del juego. El panel conserva el lanzamiento y el cumplimiento
+victoria que la respete según el resumen del juego. El panel conserva el lanzamiento y el cumplimiento
 manual como respaldo. El detalle está en [`docs/OBJETOS.md`](docs/OBJETOS.md).
 
 ## Cómo se compite
