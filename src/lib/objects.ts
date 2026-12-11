@@ -98,7 +98,7 @@ export const OBJECT_CATALOG: Record<ObjectKind, ObjectDefinition> = {
   [ObjectKind.MONEDA]: {
     kind: ObjectKind.MONEDA,
     name: "Moneda del Rey falsificada",
-    obtainedBy: "conquista",
+    obtainedBy: "conquista o eliminación",
     penalties: [
       { id: "sin-2tc", text: "No se puede hacer 2TC." },
       {
@@ -111,7 +111,7 @@ export const OBJECT_CATALOG: Record<ObjectKind, ObjectDefinition> = {
   [ObjectKind.MONUMENTO]: {
     kind: ObjectKind.MONUMENTO,
     name: "Monumento",
-    obtainedBy: "maravilla, o retirada del rival con 5 minutos o menos",
+    obtainedBy: "maravilla, o retirada del rival de más de 3 y hasta 5 minutos",
     penalties: [
       { id: "sin-fuertes", text: "No se pueden construir fuertes." },
       { id: "victoria-minuto-25", text: "Debes ganar la partida a partir del minuto 25." },
@@ -225,9 +225,9 @@ const SURRENDER_SACRED_SECONDS = 3 * 60;
  * Segundos de partida con los que una retirada del rival cuenta como victoria por
  * maravilla (issue 227).
  *
- * Las dos reglas forman **bandas** y no se solapan: por debajo de los 3 minutos la
- * retirada da la reliquia (sagrada), que es la condición más exigente; entre esos 3 y
- * estos 5, el monumento. Una retirada por encima de los 5 minutos ya no da objeto.
+ * Las dos reglas forman **bandas** y no se solapan: con 3 minutos o menos la
+ * retirada da la reliquia (sagrada), que es la condición más exigente; con más de 3 y
+ * hasta 5, el monumento. Una retirada por encima de los 5 minutos ya no da objeto.
  */
 const SURRENDER_WONDER_SECONDS = 5 * 60;
 
@@ -241,8 +241,8 @@ const SURRENDER_WONDER_SECONDS = 5 * 60;
  * porque los tokens de los tres objetos no se solapan.
  *
  * Una **retirada** no da objeto por sí sola, pero sí cuenta como victoria si fue muy
- * temprana, con dos bandas que no se solapan (issues 226 y 227): hasta 3 minutos, la
- * reliquia; de 3 a 5, el monumento (`SURRENDER_SACRED_SECONDS` y
+ * temprana, con dos bandas que no se solapan (issues 226 y 227): 3 minutos o menos,
+ * la reliquia; más de 3 y hasta 5, el monumento (`SURRENDER_SACRED_SECONDS` y
  * `SURRENDER_WONDER_SECONDS`). Para eso hace falta la duración de la partida; sin ella
  * (`null`) la retirada no mapea.
  *

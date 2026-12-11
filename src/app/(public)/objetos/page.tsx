@@ -105,13 +105,16 @@ export default async function ObjectsPage({
               <div>
                 <dt>Lanzamiento</dt>
                 <dd>
-                  Su portador lo lanza desde Discord con un comando; quien lo recibe
-                  carga con la desventaja tras un privado.
+                  Su portador lo lanza desde Discord con un comando. El lanzamiento es
+                  definitivo: quien lo recibe carga con la desventaja.
                 </dd>
               </div>
               <div>
                 <dt>Devolución</dt>
-                <dd>Se lanzó y se le devolvió: el objeto se pierde.</dd>
+                <dd>
+                  Se lanzó y se le devolvió: la desventaja se queda en el lanzador y
+                  el objeto se pierde.
+                </dd>
               </div>
               <div>
                 <dt>Cumplimiento</dt>

@@ -25,9 +25,10 @@ Una partida puntúa si cumple **todo** esto:
   más** de división del jugador (ver abajo).
 - El jugador está `APPROVED`.
 
-El filtro es **uno solo**: vive en `src/lib/ranked-match.ts` y decide las victorias por partida, el
-agregado de la clasificación **y** los objetivos. Así no se puede ganar un objetivo con partidas que
-no puntúan. El worker guarda **todo** el histórico: el filtro se aplica al puntuar, no al importar.
+El filtro de partida es **uno solo**: vive en `src/lib/ranked-match.ts` y decide las victorias por
+partida, el agregado de la clasificación **y** los objetivos. Así no se puede ganar un objetivo con
+partidas que no puntúan. El estado `APPROVED` lo aplica cada consulta que publica. El worker guarda
+**todo** el histórico: el filtro se aplica al puntuar, no al importar.
 
 Ese módulo tiene tres formas —`countsAsRanked()` fila a fila, `rankedMatchWhere()` como filtro de
 Prisma y `rankedMatchSql()` como predicado SQL—, pero la condición de equipo solo cabe en **dos**:
@@ -72,11 +73,10 @@ defecto, 122 y 3.292 puntos). No hay cifras escritas a mano en el copy. Con la b
 resumen no se pinta y los párrafos caen a su forma genérica, en vez de enseñar los números de la
 edición anterior.
 
-La suma de 3.292 es la de los objetivos de **premio fijo** del catálogo (cada uno contado una vez,
-`imparable` a su tope): `victorias` queda fuera, porque no reparte un premio sino `pointsPerWin` por
-victoria y sin tope
-(ver [`OBJETIVOS.md`](./OBJETIVOS.md#total-de-puntos)). El criterio está en código (`hasFixedPrize()`);
-en una tarjeta ya resuelta se reconoce en `kind === "achievement" && target === null`.
+El **total nominal** del catálogo es de **3.292 puntos**: cada objetivo de premio fijo contado una
+vez, `imparable` a su tope de 14 y cada `maestro-<civ>` a su máximo de 5. `victorias` queda fuera
+porque no reparte un premio fijo, sino `pointsPerWin` por victoria y sin tope. El criterio está en
+`hasFixedPrize()`; el desglose, en [`OBJETIVOS.md`](./OBJETIVOS.md#total-de-puntos).
 
 En la subpestaña `Fechas` (`/admin/administracion/fechas`, acción `saveTournamentWindow`) la ventana
 se escribe como **fecha y hora local de Europe/Madrid** (`datetime-local`), que es la zona con la que
@@ -133,12 +133,11 @@ La clasificación publica el total partido en dos columnas, y las dos suman **si
 | **Temporales** | Las **competiciones** (`kind: "competition"`), que se deciden al cierre y pueden cambiar de dueño. |
 
 El motor guarda, por objetivo cobrado, su importe real y sus repeticiones (`breakdown.objectives.awards`),
-así que el total es exacto. Para repartirlo entre las dos columnas, las competiciones salen de sumar su
-precio de catálogo —su precio es fijo— recortado al total de objetivos, y los logros son **el resto**
-hasta el total de la fila, que ya incluye el bono de eventos: `imparable` reparte 1 punto por día con
-tope, `victorias` paga por victoria, y sumar precios de logros se quedaría con puntos que aquella fila
-no cobró. De ahí sale exacto también `imparable`. Como el bono de eventos tampoco es una competición,
-cae en la misma columna de permanentes. La diferencia entre competición y logro está en [`OBJETIVOS.md`](./OBJETIVOS.md).
+así que el total es exacto. Para repartirlo entre las dos columnas, las competiciones suman su precio de
+catálogo —su precio es fijo— recortado al total de objetivos; los logros, incluidos `imparable`
+(1 punto por día, con tope) y `victorias` (paga por victoria), son **el resto** hasta el total de la
+fila. El bono de eventos tampoco es una competición, así que cae también en permanentes. La diferencia
+entre competición y logro está en [`OBJETIVOS.md`](./OBJETIVOS.md).
 
 ## Eventos puntuales
 
@@ -210,11 +209,10 @@ El ruleset activo vive en `Setting`, clave **`scoring.ruleset`**:
 
 - **La versión la fija el código** (`RULESET_VERSION` en `src/lib/scoring.ts`, hoy **4**): cambiar un
   número no exige despliegue, cambiar la estructura sí.
-- **Un documento de la versión anterior se migra**, no se descarta. La v3 no tenía
-  `disabledObjectives`, así que se lee entera y el campo que falta queda vacío (catálogo completo
-  activo); `ensureRuleset()` publica una vez el documento migrado para que la migración no se repita en
-  cada lectura. Una versión **desconocida o futura** sí se descarta con aviso: el motor avisa y usa los
-  valores por defecto **sin pisar lo guardado**.
+- **Un documento de la versión anterior se migra**, no se descarta: un documento v3 se lee entero y
+  `disabledObjectives` queda vacío (catálogo completo activo); `ensureRuleset()` publica una vez el
+  documento migrado para que la migración no se repita en cada lectura. Una versión **desconocida o
+  futura** se descarta con aviso: el motor usa los valores por defecto **sin pisar lo guardado**.
 - **`disabledObjectives`** es la lista de objetivos **apagados** (ids del catálogo). Uno apagado no se
   computa, no se publica en `/objetivos`, no reparte puntos y sus eventos de `ObjectiveEvent` se borran
   en la siguiente reconciliación. Un id que no exista o repetido se avisa y se ignora, sin tumbar el

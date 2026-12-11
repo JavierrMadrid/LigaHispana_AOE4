@@ -38,7 +38,7 @@ describe("newObjectAwardAnnouncementText", () => {
         penaltyId: "sin-2tc",
       }),
     ).toBe(
-      "Objeto nuevo: «Moneda del Rey falsificada» para un participante, por conquista. Desventaja: No se puede hacer 2TC.",
+      "Objeto nuevo: «Moneda del Rey falsificada» para un participante, por conquista o eliminación. Desventaja: No se puede hacer 2TC.",
     );
   });
 

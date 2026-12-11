@@ -41,10 +41,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Miles con el separador de español, el punto. Con CLDR, `es-ES` no agrupa las
- * cifras de cuatro dígitos —3292, no 3.292—, así que el total del torneo se lee
- * entero y solo los millones llevan punto.
+ * cifras de cuatro dígitos —3292, no 3.292—, así que `useGrouping: "always"` lo
+ * fuerza y el total del torneo se lee 3.292.
  */
-const countFormat = new Intl.NumberFormat("es-ES");
+const countFormat = new Intl.NumberFormat("es-ES", { useGrouping: "always" });
 
 export default async function ScoringPage() {
   const [windowRead, objectivesRead, editionRead] = await Promise.all([
@@ -175,7 +175,8 @@ export default async function ScoringPage() {
                   0
                 </span>
                 <span>
-                  Una partida sin terminar, abandonada o revertida no cuenta.
+                  Una partida sin resultado no cuenta. Una derrota por abandono sí
+                  cuenta y suma 0.
                 </span>
               </li>
             </ul>
@@ -245,6 +246,14 @@ export default async function ScoringPage() {
               <li>
                 <Check size={16} aria-hidden="true" />
                 <span>No está revertida por la organización.</span>
+              </li>
+              <li>
+                <Check size={16} aria-hidden="true" />
+                <span>
+                  No está excluida por un objeto pendiente: mientras el jugador porta
+                  una desventaja sin cumplir, sus partidas no puntúan.{" "}
+                  <Link href="/reglas#objetos">Reglas de los objetos</Link>.
+                </span>
               </li>
               <li>
                 <Check size={16} aria-hidden="true" />
@@ -322,9 +331,13 @@ export default async function ScoringPage() {
               icon={<Scales size={19} />}
             />
             <p>
-              Si dos jugadores empatan a puntos, se aplican estos criterios en orden.
+              La clasificación se ordena por estos criterios, en orden. El primero es
+              el total: cuando dos jugadores lo tienen igual, deciden los siguientes.
             </p>
             <ol className="scoring-tiebreaks">
+              <li>
+                <strong>Total de puntos.</strong>
+              </li>
               <li>
                 <strong>Tasa de victorias</strong> (victorias entre partidas jugadas).
               </li>

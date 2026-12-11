@@ -80,11 +80,31 @@ export default async function ObjectivesPage({
       </>
     );
   return (
-    <ObjectivesBrowser
-      options={objectives.options}
-      groupLabels={OBJECTIVE_GROUP_LABELS}
-      standings={standings}
-      mapPool={objectives.mapPool}
-    />
+    <>
+      <ObjectivesBrowser
+        options={objectives.options}
+        groupLabels={OBJECTIVE_GROUP_LABELS}
+        standings={standings}
+        mapPool={objectives.mapPool}
+      />
+      <section
+        aria-labelledby="objetivos-objetos-heading"
+        className="mt-8 border-t border-line pt-4 lg:pl-[216px]"
+      >
+        <h2
+          id="objetivos-objetos-heading"
+          className="text-sm font-semibold text-foreground"
+        >
+          Los objetos no son objetivos
+        </h2>
+        <p className="mt-1 max-w-[72ch] text-sm text-muted">
+          Un objeto es la carga que se gana con ciertas victorias y reparte una
+          desventaja: no se cobra ni reparte puntos, así que no aparece en este
+          catálogo. Mientras un participante la tiene pendiente, sus partidas tampoco
+          cuentan para ningún objetivo.{" "}
+          <Link href="/reglas#objetos">Reglas de los objetos</Link>.
+        </p>
+      </section>
+    </>
   );
 }

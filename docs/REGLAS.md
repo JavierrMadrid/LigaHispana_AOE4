@@ -61,44 +61,72 @@ cierre, sino una ventana que se juega y se cobra. Cómo se suma a la puntuación
 
 ### Objetos
 
-Una **carga** que se gana con ciertas victorias del día y que llega con una **desventaja**. Es un
-ajuste de edición: solo existe si el modo de objetos está encendido, y solo se puede encender antes
-de que empiece el torneo (ver [`OBJETOS.md`](./OBJETOS.md#modo-configurable)).
+Un **objeto** es una carga que se gana con ciertas victorias del día y que reparte una **desventaja** a
+quien lo porta hasta que la cumple. Es un ajuste de edición: solo existe si el modo de objetos está
+encendido, y solo se puede encender antes de que empiece el torneo (ver
+[`OBJETOS.md`](./OBJETOS.md#modo-configurable)).
 
-| Regla | Cómo se controla |
+| Objeto | Se gana con la primera victoria del día UTC que sea... |
 |---|---|
-| Se gana con la **primera victoria del día UTC** de su tipo: sagrada o religiosa (reliquia), conquista (moneda) o maravilla (monumento). | Motor |
-| Una **retirada temprana** del rival también la otorga: con 3 minutos o menos, como victoria sagrada; entre 3 y 5, como victoria por maravilla. | Motor |
-| Hay **un objeto de cada tipo por día UTC**. | Motor (índice único `(kind, day)`) |
-| Mientras la desventaja está pendiente, las partidas del portador **no puntúan** ni dan objetivos. | Motor |
-| El portador **lanza** el objeto a otro participante con el comando `/lanzar-objeto` de Discord (o desde el panel, como respaldo); la desventaja viaja con él. Una **devolución** deja la desventaja en el lanzador y pierde el objeto. | Bot y panel |
-| El **objetivo recibe un privado** cuando el lanzamiento no se devuelve, con la desventaja y el aviso de que la partida ya en juego no se ve afectada y la siguiente sí. | Bot |
-| El portador que gana un objeto recibe otro privado con la desventaja y el comando para lanzarlo. | Bot |
-| La desventaja se da por **cumplida** con la primera partida posterior que la respete, según el **resumen de la partida**: no hay depósito de reliquia, unidad de monasterio, segundo centro urbano solapado, unidad de combate en los cinco primeros minutos, barco pesquero ni fuerte, según cuál sea; y `victoria-minuto-25` exige ganar con 25 minutos o más. Desde esa partida el portador vuelve a puntuar. | Motor |
-| Una **derrota** cumple la desventaja, salvo `victoria-minuto-25`, que exige victoria. | Motor |
-| El admin puede dar la desventaja por cumplida **a mano** cuando el resumen no basta: partida sin resumen, resumen ilegible o corrección. | Panel (respaldo) |
-| Apagar el modo **levanta las exclusiones** pendientes y no borra el histórico. | Panel (configuración de la edición) |
+| **Reliquia pagana** | sagrada o religiosa |
+| **Moneda del Rey falsificada** | conquista (incluida la eliminación) |
+| **Monumento** | maravilla |
 
-Cada objeto sortea una de sus desventajas. Se comprueban con el **resumen de la partida**:
+Una **retirada temprana** del rival también lo otorga, según la duración de la partida: **3 minutos o
+menos**, como victoria sagrada (reliquia); **más de 3 y hasta 5 minutos**, como victoria por maravilla
+(monumento). Pasados los 5 minutos no da objeto. Hay **un objeto de cada tipo por día UTC**.
 
-| Desventaja | Qué prohíbe |
-|---|---|
-| `sin-guarecer-reliquias` | Guarecer reliquias: ningún depósito de reliquia en la partida |
-| `sin-unidades-monasterio` | Crear unidades del monasterio |
-| `sin-victoria-sagrada` | Ganar por victoria sagrada o religiosa (una derrota se admite) |
-| `sin-2tc` | Tener dos centros urbanos activos a la vez (reconstruir tras derribar se admite) |
-| `sin-militares-5min` | Crear unidades de combate en los cinco primeros minutos |
-| `sin-barcos-pesqueros` | Crear barcos pesqueros |
-| `sin-fuertes` | Construir un fuerte, el Keep genérico |
-| `victoria-minuto-25` | No ganar antes del minuto 25: la victoria tiene que durar 25 minutos o más |
+Cada objeto sortea **una** de las desventajas de su catálogo. Se comprueba con el **resumen de la
+partida**:
 
-`sin-fuerte-toda-la-partida` **se retiró** por duplicar `sin-fuertes`: ya no se sortea, pero los
-premios anteriores que la llevan se siguen leyendo con su texto.
+| Objeto | Desventaja | Qué prohíbe | Cumple cuando |
+|---|---|---|---|
+| Reliquia pagana | `sin-guarecer-reliquias` | Guarecer reliquias | No hay ningún depósito de reliquia en la partida; recoger una reliquia no cuenta |
+| Reliquia pagana | `sin-unidades-monasterio` | Crear unidades del monasterio | No se termina ninguna unidad del monasterio |
+| Reliquia pagana | `sin-victoria-sagrada` | Ganar por victoria sagrada o religiosa | Se pierde, o se gana con otro motivo |
+| Moneda del Rey falsificada | `sin-2tc` | Tener dos centros urbanos activos a la vez | Nunca hay dos activos a la vez; reconstruir tras derribar se admite |
+| Moneda del Rey falsificada | `sin-militares-5min` | Crear unidades de combate en los cinco primeros minutos | No se termina ninguna unidad de combate entre el segundo 1 y el 300 |
+| Moneda del Rey falsificada | `sin-barcos-pesqueros` | Crear barcos pesqueros | No se termina ningún barco pesquero |
+| Monumento | `sin-fuertes` | Construir un fuerte, el Keep genérico | No se construye ninguno en toda la partida |
+| Monumento | `victoria-minuto-25` | Ganar antes del minuto 25 | Se gana con 25 minutos o más de partida |
 
-El catálogo de desventajas —con el criterio de cada una y la que quedó retirada por duplicada—, la
-probabilidad de devolución, las ventanas de exclusión, el **cumplimiento automático con el resumen** y la
-operación están en [`OBJETOS.md`](./OBJETOS.md). La página `/reglas` recoge esta sección y `/objetos`
-publica el historial de premios, lanzamientos, devoluciones y cumplimientos.
+Mientras la desventaja está pendiente, las partidas del portador **no puntúan** ni cuentan para los
+objetivos. La partida que ya estaba en juego cuando le llegó el objeto no se ve afectada; la siguiente
+que empiece, sí.
+
+El portador **lanza** el objeto a otro participante con el comando `/lanzar-objeto` de Discord (el panel
+permite el mismo lanzamiento como respaldo). El lanzamiento es definitivo y puede devolverse. La
+probabilidad de que se devuelva es:
+
+```text
+min(0,99, max(0,01, (puestoObjetivo - puestoLanzador) / totalJugadores))
+```
+
+El **puesto** es el de la clasificación (`1` = primero) y `totalJugadores` son los clasificados. Lanzar
+a alguien **peor clasificado** (un puesto mayor) sube la probabilidad; lanzar a alguien mejor la reduce.
+La probabilidad nunca es `0` ni `1`: si falta el puesto de alguno de los dos o no hay clasificados, es
+`0,01`.
+
+Si **se devuelve**, la desventaja se queda en el lanzador y el objeto **se pierde**: no vuelve a su mano
+y no se puede relanzar. El objetivo no llega a recibirlo. Si **no se devuelve**, el objetivo pasa a ser
+el portador y la desventaja viaja con el objeto.
+
+Al ganarlo, el portador recibe un privado con la desventaja y el comando para lanzarlo. Si el
+lanzamiento no se devuelve, el objetivo recibe otro con la desventaja y el aviso de que la partida ya
+en juego no se ve afectada y la siguiente sí.
+
+La desventaja se da por **cumplida** con la primera partida posterior que la respete, según el resumen
+de la partida; desde esa partida el portador vuelve a puntuar. Las desventajas que miran el resumen se
+cumplen por lo que pasó en la partida, gane o pierda el portador; `sin-victoria-sagrada` se cumple
+también con una derrota, y `victoria-minuto-25` es la única que exige ganar. Una partida sin resumen
+suficiente no cumple ni incumple: el objeto sigue pendiente, y la organización puede darlo por cumplido
+**a mano** (partida sin resumen, resumen ilegible o corrección).
+
+Apagar el modo **levanta las exclusiones** pendientes y no borra el histórico.
+
+El detalle técnico —criterios exactos, sorteo, ventanas de exclusión, cumplimiento automático y
+operación— está en [`OBJETOS.md`](./OBJETOS.md). `/objetos` publica el historial de premios,
+lanzamientos, devoluciones y cumplimientos.
 
 ### Normas
 
