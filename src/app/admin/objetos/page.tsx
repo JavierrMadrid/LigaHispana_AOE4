@@ -338,6 +338,8 @@ function PendingAwardCard({
   const matchOptions: FulfillMatchOption[] = matches.map((match) => ({
     matchId: match.matchId,
     label: fulfillMatchLabel(match, award.id),
+    verdict: match.verdict,
+    verdictReason: match.verdictReason,
   }));
 
   return (
@@ -471,7 +473,8 @@ function PendingAwardCard({
               El sistema la detecta solo con el resumen de la primera partida que respete
               la condición; esto es la corrección para cuando no hay resumen o hay que
               revisarla. Se cierra sobre una partida del portador empezada después de
-              recibir el objeto: la elegida y las posteriores vuelven a puntuar.
+              recibir el objeto: la elegida y las posteriores vuelven a cobrar los puntos
+              de victoria.
             </p>
 
             {holder === null ? (
@@ -930,6 +933,8 @@ function fulfillMatchLabel(match: ObjectAwardMatchView, awardId: string): string
         ? "Excluida por este objeto"
         : "Excluida por otro objeto",
   );
+
+  parts.push(match.verdictReason);
 
   return parts.join(" · ");
 }

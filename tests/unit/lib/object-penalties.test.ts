@@ -4,6 +4,7 @@ import { OBJECT_FACTS_VERSION, type ObjectFacts } from "@/lib/aoe4world/summary-
 import {
   LATE_VICTORY_SECONDS,
   penaltySatisfied,
+  penaltyVerdict,
   scanPenaltyMatches,
   type PenaltyCandidate,
   type PenaltyMatchFacts,
@@ -29,7 +30,8 @@ function facts(overrides: Partial<ObjectFacts> = {}): ObjectFacts {
     monasteryUnitsFinished: [],
     fishingBoatsFinished: [],
     combatUnitsFinished: [],
-    relicDeposits: [],
+    relicPickups: [],
+    wallsBuilt: [],
     ...overrides,
   };
 }
@@ -39,22 +41,26 @@ function match(overrides: Partial<PenaltyMatchFacts> = {}): PenaltyMatchFacts {
   return { result: "WIN", durationSeconds: 2_400, winReason: "Conquest", ...overrides };
 }
 
-describe("sin-guarecer-reliquias", () => {
-  it("cumple si no hay ningún depósito de reliquia", () => {
-    expect(penaltySatisfied("sin-guarecer-reliquias", facts(), match())).toBe(true);
+describe("sin-recoger-reliquias", () => {
+  it("cumple si no se recogió ninguna reliquia", () => {
+    expect(penaltySatisfied("sin-recoger-reliquias", facts(), match())).toBe(true);
   });
 
-  it("incumple si hubo un depósito", () => {
-    expect(penaltySatisfied("sin-guarecer-reliquias", facts({ relicDeposits: [941] }), match())).toBe(
+  it("incumple si se recogió una", () => {
+    expect(penaltySatisfied("sin-recoger-reliquias", facts({ relicPickups: [700] }), match())).toBe(
       false,
     );
   });
 
   it("sin datos de `actions` no decide", () => {
     expect(
-      penaltySatisfied("sin-guarecer-reliquias", facts({ relicDeposits: null }), match()),
+      penaltySatisfied("sin-recoger-reliquias", facts({ relicPickups: null }), match()),
     ).toBeNull();
-    expect(penaltySatisfied("sin-guarecer-reliquias", null, match())).toBeNull();
+    expect(penaltySatisfied("sin-recoger-reliquias", null, match())).toBeNull();
+  });
+
+  it("el id viejo de guarecer no se evalúa: lo cierra el admin", () => {
+    expect(penaltySatisfied("sin-guarecer-reliquias", facts(), match())).toBeNull();
   });
 });
 
@@ -229,6 +235,34 @@ describe("sin-fuertes", () => {
   });
 });
 
+describe("sin-murallas", () => {
+  it("cumple sin murallas", () => {
+    expect(penaltySatisfied("sin-murallas", facts(), match())).toBe(true);
+  });
+
+  it("incumple con palizada, muro de piedra, sus puertas o una torre de muralla", () => {
+    for (const wallsBuilt of [[380], [500], [410], [600], [700]]) {
+      expect(penaltySatisfied("sin-murallas", facts({ wallsBuilt }), match())).toBe(false);
+    }
+  });
+
+  it("una muralla destruida sigue incumpliendo: lo prohibido es construirla", () => {
+    // `wallsBuilt` guarda el `constructed`; el derribo no está en los hechos y no
+    // puede borrar lo que ya pasó.
+    expect(penaltySatisfied("sin-murallas", facts({ wallsBuilt: [380] }), match())).toBe(false);
+  });
+
+  it("sin `buildOrder` no decide", () => {
+    expect(penaltySatisfied("sin-murallas", facts({ wallsBuilt: null }), match())).toBeNull();
+  });
+
+  it("un landmark de muralla o un acueducto no cuentan", () => {
+    // La Great Wall Gatehouse y el acueducto no están en el conjunto: sus partidas
+    // llegan con `wallsBuilt` vacío.
+    expect(penaltySatisfied("sin-murallas", facts({ wallsBuilt: [] }), match())).toBe(true);
+  });
+});
+
 describe("victoria-minuto-25", () => {
   it("cumple una victoria de 25 minutos o más", () => {
     expect(
@@ -368,6 +402,43 @@ describe("scanPenaltyMatches", () => {
   });
 });
 
+describe("penaltyVerdict", () => {
+  it("una victoria que respeta la desventaja cumple", () => {
+    expect(penaltyVerdict("sin-fuertes", facts(), match())).toEqual({
+      verdict: "cumple",
+      reason: "Cumple la desventaja",
+    });
+  });
+
+  it("una victoria que no la respeta no cumple", () => {
+    expect(penaltyVerdict("sin-fuertes", facts({ keepsBuilt: [720] }), match())).toEqual({
+      verdict: "no-cumple",
+      reason: "No cumple la desventaja",
+    });
+  });
+
+  it("sin resumen no hay datos", () => {
+    expect(penaltyVerdict("sin-fuertes", null, match())).toEqual({
+      verdict: "sin-datos",
+      reason: "Sin datos suficientes en el resumen",
+    });
+  });
+
+  it("una derrota no cumple aunque el resumen sea limpio", () => {
+    expect(penaltyVerdict("sin-fuertes", facts(), match({ result: "LOSS" }))).toEqual({
+      verdict: "no-cumple",
+      reason: "Es una derrota: no la cumple",
+    });
+  });
+
+  it("una partida en curso no decide", () => {
+    expect(penaltyVerdict("sin-fuertes", facts(), match({ result: null }))).toEqual({
+      verdict: "sin-datos",
+      reason: "La partida sigue en curso",
+    });
+  });
+});
+
 describe("el resto", () => {
   it("la desventaja retirada no se evalúa, aunque el histórico la lleve", () => {
     expect(penaltySatisfied("sin-fuerte-toda-la-partida", facts(), match())).toBeNull();
@@ -381,13 +452,14 @@ describe("el resto", () => {
     const derrota = match({ result: "LOSS", winReason: "Conquest" });
 
     for (const id of [
-      "sin-guarecer-reliquias",
+      "sin-recoger-reliquias",
       "sin-unidades-monasterio",
       "sin-victoria-sagrada",
       "sin-2tc",
       "sin-militares-5min",
       "sin-barcos-pesqueros",
       "sin-fuertes",
+      "sin-murallas",
       "victoria-minuto-25",
     ]) {
       expect(penaltySatisfied(id, facts(), derrota), id).toBe(false);

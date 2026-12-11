@@ -87,6 +87,7 @@ function created(pbgid: number, seconds: number[]): Record<string, unknown> {
  */
 const TC_PBGID = 188_762; // centro urbano inglés (`town-center.json`)
 const KEEP_PBGID = 166_243; // fuerte inglés (`keep.json`)
+const PALISADE_PBGID = 166_246; // palizada inglesa (`buildings/all.json`, `baseId: palisade`)
 const MONK_PBGID = 166_408; // monje inglés (`monastery`)
 const FISHING_BOAT_PBGID = 193_116; // barco pesquero inglés (`fishing-boat.json`)
 const LONGBOWMAN_PBGID = 166_389; // arquero largo inglés, unidad de combate
@@ -194,7 +195,9 @@ export function mockGameSummaryPayload(profileId: number, gameId: string): unkno
   const monje = pick(seed, "monje", 4) === 0;
   const barcoPesquero = pick(seed, "pesquero", 5) === 0;
   const militarTemprano = pick(seed, "combate", 3) !== 0;
-  const depositaReliquia = pick(seed, "reliquia", 3) === 0;
+  const recogeReliquia = pick(seed, "reliquia", 3) === 0;
+  const depositaReliquia = pick(seed, "depositorelic", 4) === 0;
+  const palizada = pick(seed, "muralla", 4) === 0;
 
   return {
     gameId: Number(gameId),
@@ -213,9 +216,10 @@ export function mockGameSummaryPayload(profileId: number, gameId: string): unkno
           // Solo una de cada cinco partidas llega al imperial: el umbral de 960 s
           // se cumple o no según cuándo se llegó, que es lo que mide el objetivo.
           imperialAge: pick(seed, "llegaimperial", 5) === 0 ? [imperial] : [],
-          // Una reliquia recogida siempre y depositada solo a veces: `pickupRelic` no
-          // cuenta para `sin-guarecer-reliquias`, el depósito sí.
-          pickupRelic: [900],
+          // Una reliquia recogida solo a veces: recoger es lo que incumple
+          // `sin-recoger-reliquias`. El depósito se sigue mandando en otras partidas
+          // para que el lector demuestre que no cuenta.
+          ...(recogeReliquia ? { pickupRelic: [900] } : {}),
           ...(depositaReliquia ? { depositRelic: [Math.min(1_000, duration - 120)] } : {}),
         },
         // Los tres `pbgid` son de los conjuntos de `summary-anomalies.ts` (aldeano,
@@ -238,6 +242,9 @@ export function mockGameSummaryPayload(profileId: number, gameId: string): unkno
           ...(segundoTc ? [building(TC_PBGID, [400], [520])] : []),
           // Un fuerte en una de cada tres partidas.
           ...(fuerte ? [building(KEEP_PBGID, [720], [860])] : []),
+          // Una palizada en una de cada cuatro, para que `sin-murallas` tenga los dos
+          // sentidos en la simulación.
+          ...(palizada ? [building(PALISADE_PBGID, [380], [400])] : []),
           // Un monje, producido por el monasterio, en una de cada cuatro.
           ...(monje ? [unit(MONK_PBGID, [610])] : []),
           // Un barco pesquero en una de cada cinco.

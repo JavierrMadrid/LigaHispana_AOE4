@@ -61,10 +61,10 @@ const STARTING_TOWN_CENTERS = 1;
 /**
  * ¿La partida respeta la desventaja? `null` si no hay datos suficientes.
  *
- * Los ids son los de `OBJECT_CATALOG` (`src/lib/objects.ts`) más el retirado
- * `sin-fuerte-toda-la-partida`, que **no se evalúa**: no se sortea desde la issue 284
- * y un premio histórico que lo llevara no puede cerrarse solo con un criterio que ya
- * no es una regla del torneo.
+ * Los ids son los de `OBJECT_CATALOG` (`src/lib/objects.ts`) más los retirados
+ * `sin-fuerte-toda-la-partida` y `sin-guarecer-reliquias`, que **no se evalúan**: no
+ * se sortean y un premio histórico que los llevara no puede cerrarse solo con un
+ * criterio que ya no es una regla del torneo, así que los cierra el admin.
  */
 export function penaltySatisfied(
   penaltyId: string,
@@ -82,10 +82,10 @@ export function penaltySatisfied(
   }
 
   switch (penaltyId) {
-    case "sin-guarecer-reliquias":
-      return facts === null || facts.relicDeposits === null
+    case "sin-recoger-reliquias":
+      return facts === null || facts.relicPickups === null
         ? null
-        : facts.relicDeposits.length === 0;
+        : facts.relicPickups.length === 0;
 
     case "sin-unidades-monasterio":
       return facts === null || facts.monasteryUnitsFinished === null
@@ -118,14 +118,65 @@ export function penaltySatisfied(
     case "sin-fuertes":
       return facts === null || facts.keepsBuilt === null ? null : facts.keepsBuilt.length === 0;
 
+    case "sin-murallas":
+      return facts === null || facts.wallsBuilt === null ? null : facts.wallsBuilt.length === 0;
+
     case "victoria-minuto-25":
       return satisfiesLateVictory(match);
 
     default:
-      // `sin-fuerte-toda-la-partida` (retirado) y cualquier id desconocido: no hay
-      // regla con la que decidir, así que el objeto lo cierra el admin.
+      // `sin-fuerte-toda-la-partida` y `sin-guarecer-reliquias` (retirados) y
+      // cualquier id desconocido: no hay regla con la que decidir, así que el objeto
+      // lo cierra el admin.
       return null;
   }
+}
+
+/** El veredicto de una partida frente a la desventaja, tal y como lo enseña el panel. */
+export type ObjectPenaltyVerdict = "cumple" | "no-cumple" | "sin-datos";
+
+/** El veredicto y su explicación corta, ya redactada en español para la UI. */
+export type ObjectPenaltyVerdictView = {
+  verdict: ObjectPenaltyVerdict;
+  /** Texto corto que el panel enseña junto a la partida. */
+  reason: string;
+};
+
+/**
+ * El veredicto de una partida frente a la desventaja, para el panel.
+ *
+ * Es `penaltySatisfied()` con la explicación ya resuelta: el panel no tiene que
+ * volver a interpretar los tres valores ni el motivo de un `false`. Una **derrota**
+ * es `no-cumple` aunque el resumen sea limpio —solo se cumple ganando— y una partida
+ * **en curso** es `sin-datos` con su propio motivo. El cierre manual no lo usa: el
+ * admin puede cerrar cualquier partida posterior a `heldSince`, la cumpla o no.
+ */
+export function penaltyVerdict(
+  penaltyId: string,
+  facts: ObjectFacts | null,
+  match: PenaltyMatchFacts,
+): ObjectPenaltyVerdictView {
+  const satisfied = penaltySatisfied(penaltyId, facts, match);
+
+  if (satisfied === true) {
+    return { verdict: "cumple", reason: "Cumple la desventaja" };
+  }
+
+  if (satisfied === null) {
+    return {
+      verdict: "sin-datos",
+      reason:
+        match.result === null
+          ? "La partida sigue en curso"
+          : "Sin datos suficientes en el resumen",
+    };
+  }
+
+  return {
+    verdict: "no-cumple",
+    reason:
+      match.result === "WIN" ? "No cumple la desventaja" : "Es una derrota: no la cumple",
+  };
 }
 
 /**

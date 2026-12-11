@@ -89,9 +89,9 @@ export {
  *
  * **La evidencia de las desventajas de objeto** sale de `buildOrder` y de `actions`
  * y la lee `parseGameSummaryObjectFacts()` (`summary-objects.ts`): los centros
- * urbanos, los fuertes, las unidades de monasterio, los barcos pesqueros, las
- * unidades de combate y los depósitos de reliquia, también como resumen versionado y
- * no como payload.
+ * urbanos, los fuertes, las murallas, las unidades de monasterio, los barcos pesqueros,
+ * las unidades de combate y las recogidas de reliquia, también como resumen versionado
+ * y no como payload.
  *
  * El payload se lee **sin `as`**, como el resto de la frontera de confianza
  * (`parse.ts`): un campo con la forma inesperada devuelve `null` y quien llama

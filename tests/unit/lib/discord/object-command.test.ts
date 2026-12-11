@@ -154,13 +154,13 @@ describe("resolveObjectDraftClick", () => {
 describe("awardChoices", () => {
   const premios = [
     { awardId: "a3", kind: "MONUMENTO" as const, penaltyId: "sin-fuertes" },
-    { awardId: "a1", kind: "RELIQUIA" as const, penaltyId: "sin-guarecer-reliquias" },
+    { awardId: "a1", kind: "RELIQUIA" as const, penaltyId: "sin-recoger-reliquias" },
     { awardId: "a2", kind: "MONEDA" as const, penaltyId: "sin-2tc" },
   ];
 
   it("enseña el objeto y su desventaja, y viaja el id del premio", () => {
     expect(awardChoices(premios, null)[0]).toEqual({
-      name: "Reliquia pagana — No se pueden guarecer reliquias.",
+      name: "Reliquia pagana — No se pueden recoger reliquias.",
       value: "a1",
     });
   });

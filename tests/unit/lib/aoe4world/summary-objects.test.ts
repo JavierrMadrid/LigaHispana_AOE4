@@ -8,6 +8,7 @@ import {
   MONASTERY_UNIT_PBGIDS,
   OBJECT_FACTS_VERSION,
   TOWN_CENTER_PBGIDS,
+  WALL_PBGIDS,
   parseGameSummaryObjectFacts,
   readObjectFacts,
   type ObjectFacts,
@@ -35,6 +36,13 @@ const SCOUT = 166_412; // explorador inglés: **no** combate
 const VILLAGER = 129_272; // aldeano: ninguna de las dos cosas
 const OUTPOST = 166_244; // torre de vigilancia inglesa: no es un fuerte
 const TUGHLAQABAD_FORT = 7_346_646; // landmark único de Delhi: no es un fuerte
+const PALISADE = 166_246; // palizada inglesa: muralla
+const PALISADE_GATE = 166_247; // puerta de palizada inglesa
+const STONE_WALL = 166_251; // muro de piedra inglés
+const STONE_WALL_GATE = 166_252; // puerta de piedra inglesa
+const STONE_WALL_TOWER = 166_248; // torre de muralla inglesa
+const GREAT_WALL_GATEHOUSE = 145_549; // landmark chino: **no** es una muralla del conjunto
+const AQUEDUCT = 2_101_236; // acueducto mongol: **no** es una muralla del conjunto
 const OTHER_BUILDING = 127_490; // un edificio cualquiera, fuera de los conjuntos
 
 type Entry = Record<string, unknown>;
@@ -99,7 +107,8 @@ describe("parseGameSummaryObjectFacts", () => {
       monasteryUnitsFinished: [610],
       fishingBoatsFinished: [330],
       combatUnitsFinished: [120, 240],
-      relicDeposits: [],
+      relicPickups: [],
+      wallsBuilt: [],
     });
   });
 
@@ -144,26 +153,36 @@ describe("parseGameSummaryObjectFacts", () => {
     expect(facts?.townCentersBuilt).toEqual([520]);
   });
 
-  it("cuenta las reliquias depositadas e ignora las recogidas", () => {
+  it("cuenta las recogidas de reliquia e ignora los depósitos", () => {
     const facts = parseGameSummaryObjectFacts(
       payload([], { pickupRelic: [700], depositRelic: [941], depositRelicAgain: [1_100] }),
       PROFILE,
     );
 
-    expect(facts?.relicDeposits).toEqual([941, 1_100]);
+    expect(facts?.relicPickups).toEqual([700]);
   });
 
-  it("la clave del depósito se compara sin mayúsculas y por inclusión", () => {
-    const facts = parseGameSummaryObjectFacts(
-      payload([], { relicsDepositRelic: [1_000] }),
-      PROFILE,
-    );
-
-    expect(facts?.relicDeposits).toEqual([1_000]);
+  it("la clave se compara por igualdad sin mayúsculas, no por inclusión", () => {
+    expect(
+      parseGameSummaryObjectFacts(payload([], { PickupRelic: [700] }), PROFILE)?.relicPickups,
+    ).toEqual([700]);
+    // Ni el plural ni una clave con más texto son la recogida.
+    expect(
+      parseGameSummaryObjectFacts(payload([], { pickupRelics: [700] }), PROFILE)?.relicPickups,
+    ).toEqual([]);
+    expect(
+      parseGameSummaryObjectFacts(payload([], { relicsPickup: [700] }), PROFILE)?.relicPickups,
+    ).toEqual([]);
   });
 
-  it("sin `actions`, los depósitos son `null`; con `actions` y sin depósitos, cero", () => {
-    expect(parseGameSummaryObjectFacts(payload([]), PROFILE)?.relicDeposits).toEqual([]);
+  it("una clave `pickupRelic` vacía es un dato: no se recogió ninguna", () => {
+    expect(
+      parseGameSummaryObjectFacts(payload([], { pickupRelic: [] }), PROFILE)?.relicPickups,
+    ).toEqual([]);
+  });
+
+  it("sin `actions`, las recogidas son `null`; con `actions` y sin la clave, cero", () => {
+    expect(parseGameSummaryObjectFacts(payload([]), PROFILE)?.relicPickups).toEqual([]);
 
     const sinActions = parseGameSummaryObjectFacts(
       {
@@ -172,12 +191,12 @@ describe("parseGameSummaryObjectFacts", () => {
       PROFILE,
     );
 
-    expect(sinActions?.relicDeposits).toBeNull();
+    expect(sinActions?.relicPickups).toBeNull();
   });
 
-  it("sin `buildOrder` las listas son `null`, no listas vacías, y los depósitos se leen igual", () => {
+  it("sin `buildOrder` las listas son `null`, no listas vacías, y las recogidas se leen igual", () => {
     const facts = parseGameSummaryObjectFacts(
-      { players: [{ profileId: PROFILE, actions: { depositRelic: [900] } }] },
+      { players: [{ profileId: PROFILE, actions: { pickupRelic: [900] } }] },
       PROFILE,
     );
 
@@ -189,8 +208,41 @@ describe("parseGameSummaryObjectFacts", () => {
       monasteryUnitsFinished: null,
       fishingBoatsFinished: null,
       combatUnitsFinished: null,
-      relicDeposits: [900],
+      relicPickups: [900],
+      wallsBuilt: null,
     });
+  });
+
+  it("el erudito, un imam y un chamán cuentan como unidades de monasterio", () => {
+    const facts = parseGameSummaryObjectFacts(
+      payload([
+        entry(136_056, "Unit", { finished: [410] }), // erudito
+        entry(200_107, "Unit", { finished: [520] }), // imam abasí
+        entry(137_169, "Unit", { finished: [630] }), // chamán mongol
+      ]),
+      PROFILE,
+    );
+
+    expect(facts?.monasteryUnitsFinished).toEqual([410, 520, 630]);
+  });
+
+  it("lee las murallas y palizadas construidas, y no los landmarks ni el acueducto", () => {
+    const facts = parseGameSummaryObjectFacts(
+      payload([
+        entry(PALISADE, "Building", { constructed: [380], finished: [400] }),
+        // Se destruye después: construir ya incumplió, el derribo no borra el hecho.
+        entry(PALISADE_GATE, "Building", { constructed: [410], finished: [430], destroyed: [900] }),
+        entry(STONE_WALL, "Building", { constructed: [500], finished: [560] }),
+        entry(STONE_WALL_GATE, "Building", { constructed: [600], finished: [650] }),
+        entry(STONE_WALL_TOWER, "Building", { constructed: [700], finished: [760] }),
+        entry(GREAT_WALL_GATEHOUSE, "Building", { constructed: [800], finished: [900] }),
+        entry(AQUEDUCT, "Building", { constructed: [820], finished: [900] }),
+      ]),
+      PROFILE,
+    );
+
+    expect(facts?.wallsBuilt).toEqual([380, 410, 500, 600, 700]);
+    expect(WALL_PBGIDS.size).toBe(112);
   });
 
   it("un `buildOrder` vacío sí es un dato: listas vacías", () => {
@@ -299,7 +351,7 @@ describe("readObjectFacts", () => {
   it("lo que se escribe se puede volver a leer", () => {
     const facts = parseGameSummaryObjectFacts(
       payload([entry(TC, "Building", { constructed: [400] }), entry(MONK, "Unit", { finished: [610] })], {
-        depositRelic: [900],
+        pickupRelic: [900],
       }),
       PROFILE,
     );
@@ -316,10 +368,38 @@ describe("readObjectFacts", () => {
       monasteryUnitsFinished: null,
       fishingBoatsFinished: null,
       combatUnitsFinished: null,
-      relicDeposits: null,
+      relicPickups: null,
+      wallsBuilt: null,
     };
 
     expect(readObjectFacts(parcial)).toEqual(parcial);
+  });
+
+  it("acepta una fila v1 y deja los hechos nuevos a `null`", () => {
+    // La v1 guardaba los depósitos, no las recogidas, y no tenía murallas: de ella no
+    // se pueden deducir. El resto de listas se conserva tal cual.
+    const v1 = {
+      version: 1,
+      townCentersBuilt: [400],
+      townCentersDestroyed: [900],
+      keepsBuilt: [720],
+      monasteryUnitsFinished: [610],
+      fishingBoatsFinished: [],
+      combatUnitsFinished: [120, 240],
+      relicDeposits: [941],
+    };
+
+    expect(readObjectFacts(v1)).toEqual({
+      version: 1,
+      townCentersBuilt: [400],
+      townCentersDestroyed: [900],
+      keepsBuilt: [720],
+      monasteryUnitsFinished: [610],
+      fishingBoatsFinished: [],
+      combatUnitsFinished: [120, 240],
+      relicPickups: null,
+      wallsBuilt: null,
+    });
   });
 
   it("una versión distinta no se interpreta", () => {
@@ -332,7 +412,8 @@ describe("readObjectFacts", () => {
         monasteryUnitsFinished: [],
         fishingBoatsFinished: [],
         combatUnitsFinished: [],
-        relicDeposits: [],
+        relicPickups: [],
+        wallsBuilt: [],
       }),
     ).toBeNull();
   });
@@ -346,7 +427,8 @@ describe("readObjectFacts", () => {
       monasteryUnitsFinished: [],
       fishingBoatsFinished: [],
       combatUnitsFinished: [],
-      relicDeposits: [],
+      relicPickups: [],
+      wallsBuilt: [],
     };
 
     expect(readObjectFacts(null)).toBeNull();
@@ -355,13 +437,15 @@ describe("readObjectFacts", () => {
     // que ninguna.
     expect(readObjectFacts({ ...valido, combatUnitsFinished: [120, "doscientos"] })).toBeNull();
     expect(readObjectFacts({ ...valido, keepsBuilt: [720, -1] })).toBeNull();
-    expect(readObjectFacts({ ...valido, relicDeposits: "900" })).toBeNull();
+    expect(readObjectFacts({ ...valido, relicPickups: "900" })).toBeNull();
+    expect(readObjectFacts({ ...valido, wallsBuilt: [380, "trescientos"] })).toBeNull();
+    expect(readObjectFacts({ ...valido, wallsBuilt: undefined })).toBeNull();
     expect(readObjectFacts({ ...valido, fishingBoatsFinished: undefined })).toBeNull();
   });
 });
 
 describe("la fixture del mock", () => {
-  it("ejercita los cinco conjuntos y los dos sentidos de cada regla", () => {
+  it("ejercita los seis conjuntos y los dos sentidos de cada regla", () => {
     // Guarda contra la deriva: si un `pbgid` de `mock/summary.ts` dejara de estar en
     // su conjunto, o la simulación pintara siempre las reglas cumplidas, esta prueba
     // lo diría. Recorre partidas sintéticas y se queda con lo que ve.
@@ -369,10 +453,11 @@ describe("la fixture del mock", () => {
       centrosUrbanos: 0,
       centrosUrbanosDerribados: 0,
       fuertes: 0,
+      murallas: 0,
       monjes: 0,
       barcos: 0,
       militaresCincoMinutos: 0,
-      depositos: 0,
+      recogidas: 0,
       sinDatos: 0,
     };
 
@@ -397,9 +482,10 @@ describe("la fixture del mock", () => {
       vistos.centrosUrbanos += facts.townCentersBuilt.length;
       vistos.centrosUrbanosDerribados += facts.townCentersDestroyed?.length ?? 0;
       vistos.fuertes += facts.keepsBuilt?.length ?? 0;
+      vistos.murallas += facts.wallsBuilt?.length ?? 0;
       vistos.monjes += facts.monasteryUnitsFinished?.length ?? 0;
       vistos.barcos += facts.fishingBoatsFinished?.length ?? 0;
-      vistos.depositos += facts.relicDeposits?.length ?? 0;
+      vistos.recogidas += facts.relicPickups?.length ?? 0;
       vistos.militaresCincoMinutos += (facts.combatUnitsFinished ?? []).filter(
         (seconds) => seconds >= 1 && seconds <= 300,
       ).length;
@@ -410,9 +496,10 @@ describe("la fixture del mock", () => {
     expect(vistos.centrosUrbanos).toBeGreaterThan(0);
     expect(vistos.centrosUrbanosDerribados).toBeGreaterThan(0);
     expect(vistos.fuertes).toBeGreaterThan(0);
+    expect(vistos.murallas).toBeGreaterThan(0);
     expect(vistos.monjes).toBeGreaterThan(0);
     expect(vistos.barcos).toBeGreaterThan(0);
-    expect(vistos.depositos).toBeGreaterThan(0);
+    expect(vistos.recogidas).toBeGreaterThan(0);
     expect(vistos.militaresCincoMinutos).toBeGreaterThan(0);
     expect(vistos.sinDatos).toBe(0);
   });
@@ -422,6 +509,7 @@ describe("la fixture del mock", () => {
     // test te dice cuál se ha quedado fuera de la lista.
     expect(TOWN_CENTER_PBGIDS.has(188_762)).toBe(true);
     expect(KEEP_PBGIDS.has(166_243)).toBe(true);
+    expect(WALL_PBGIDS.has(166_246)).toBe(true);
     expect(MONASTERY_UNIT_PBGIDS.has(166_408)).toBe(true);
     expect(FISHING_BOAT_PBGIDS.has(193_116)).toBe(true);
     expect(COMBAT_UNIT_PBGIDS.has(166_389)).toBe(true);
@@ -445,6 +533,7 @@ describe("la fixture del mock", () => {
 
   it("los conjuntos no se pisan entre sí", () => {    for (const pbgid of TOWN_CENTER_PBGIDS) {
       expect(KEEP_PBGIDS.has(pbgid)).toBe(false);
+      expect(WALL_PBGIDS.has(pbgid)).toBe(false);
     }
 
     for (const pbgid of FISHING_BOAT_PBGIDS) {
@@ -454,6 +543,22 @@ describe("la fixture del mock", () => {
 
     for (const pbgid of KEEP_PBGIDS) {
       expect(COMBAT_UNIT_PBGIDS.has(pbgid)).toBe(false);
+      expect(WALL_PBGIDS.has(pbgid)).toBe(false);
     }
+
+    for (const pbgid of WALL_PBGIDS) {
+      expect(COMBAT_UNIT_PBGIDS.has(pbgid)).toBe(false);
+      expect(MONASTERY_UNIT_PBGIDS.has(pbgid)).toBe(false);
+      expect(FISHING_BOAT_PBGIDS.has(pbgid)).toBe(false);
+    }
+  });
+
+  it("las unidades religiosas nuevas también son de monasterio", () => {
+    // Erudito, un imam y un chamán: no los produce un `monastery`, pero sí una
+    // mezquita, una tienda de oración o una Cúpula de la Fe.
+    expect(MONASTERY_UNIT_PBGIDS.has(136_056)).toBe(true); // erudito
+    expect(MONASTERY_UNIT_PBGIDS.has(200_107)).toBe(true); // imam abasí
+    expect(MONASTERY_UNIT_PBGIDS.has(137_169)).toBe(true); // chamán mongol
+    expect(MONASTERY_UNIT_PBGIDS.size).toBe(27);
   });
 });

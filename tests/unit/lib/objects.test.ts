@@ -356,7 +356,7 @@ describe("pickPenalty", () => {
     expect(ids).toEqual(["sin-2tc", "sin-militares-5min", "sin-barcos-pesqueros"]);
   });
 
-  it("el monumento sortea entre dos: el fuerte de toda la partida se retiró", () => {
+  it("el monumento sortea entre tres: el fuerte de toda la partida se retiró", () => {
     // `sin-fuerte-toda-la-partida` duplicaba `sin-fuertes`.
     const ids = new Set<string>();
 
@@ -364,7 +364,7 @@ describe("pickPenalty", () => {
       ids.add(pickPenalty(ObjectKind.MONUMENTO, () => draw).id);
     }
 
-    expect([...ids].sort()).toEqual(["sin-fuertes", "victoria-minuto-25"]);
+    expect([...ids].sort()).toEqual(["sin-fuertes", "sin-murallas", "victoria-minuto-25"]);
     expect(ids.has("sin-fuerte-toda-la-partida")).toBe(false);
   });
 
@@ -380,7 +380,7 @@ describe("pickPenalty", () => {
     expect(calls).toBe(1);
   });
 
-  it("el catálogo: tres objetos, ocho desventajas y ocho ids únicos", () => {
+  it("el catálogo: tres objetos, nueve desventajas y nueve ids únicos", () => {
     const ids = new Set<string>();
 
     expect(OBJECT_KINDS).toHaveLength(3);
@@ -400,8 +400,11 @@ describe("pickPenalty", () => {
       }
     }
 
-    expect(ids.size).toBe(8);
+    expect(ids.size).toBe(9);
     expect(ids.has("sin-fuerte-toda-la-partida")).toBe(false);
+    // El id viejo de las reliquias tampoco se sortea: se renombró a recoger.
+    expect(ids.has("sin-guarecer-reliquias")).toBe(false);
+    expect(ids.has("sin-recoger-reliquias")).toBe(true);
   });
 
   it("el catálogo anuncia los motivos que aplica el mapeo, sin la retirada", () => {
@@ -431,6 +434,12 @@ describe("objectPenaltyText", () => {
     // la API del overlay tienen que poder seguir pintando su redacción.
     expect(objectPenaltyText(ObjectKind.MONUMENTO, "sin-fuerte-toda-la-partida")).toBe(
       "No se puede construir un fuerte en toda la partida.",
+    );
+  });
+
+  it("el id viejo de las reliquias resuelve su texto aunque ya no se sortee", () => {
+    expect(objectPenaltyText(ObjectKind.RELIQUIA, "sin-guarecer-reliquias")).toBe(
+      "No se pueden guarecer reliquias.",
     );
   });
 

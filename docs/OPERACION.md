@@ -1487,8 +1487,8 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   el primer aldeano y los dos tramos sin progreso). No sustituye a las métricas ni se escribe nunca sin
   un 200: es un resumen de cuatro datos, no el payload.
 - **`summaryObjectFacts`** guarda la evidencia compacta para el **cumplimiento automático de las
-  desventajas de objeto** (issue 284): centros urbanos construidos y destruidos, fuertes, unidades de
-  monasterio, barcos pesqueros, unidades de combate y depósitos de reliquia, versionada. Se escribe en el
+  desventajas de objeto** (issue 284): centros urbanos construidos y destruidos, fuertes, murallas,
+  unidades de monasterio, barcos pesqueros, unidades de combate y recogidas de reliquia, versionada. Se escribe en el
   mismo `update` que las métricas; en un 404 o en un fallo **no se escribe**, así que una partida sin
   resumen deja el objeto pendiente en vez de darlo por cumplido. La forma y las reglas están en
   [`OBJETOS.md`](./OBJETOS.md#cumplimiento-automático).
