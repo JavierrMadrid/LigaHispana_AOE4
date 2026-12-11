@@ -1418,7 +1418,11 @@ cuentas**: `discordUserId`, o el `@usuario` resuelto por la lista de miembros.
 
 ## Avisos del torneo en Discord
 
-El bot manda mensajes a un canal (`DISCORD_ANNOUNCE_CHANNEL_ID`). Son de seis clases: los **hitos de
+El bot manda mensajes a un canal (`DISCORD_ANNOUNCE_CHANNEL_ID`). Todos salen con
+`SUPPRESS_EMBEDS`: Discord no antepone la tarjeta automática de cada enlace (issue 282) y
+el enlace queda clicable sin vista previa. Los privados no llevan el flag.
+
+Son de seis clases: los **hitos de
 la edición** (esta sección), los **avisos de los eventos puntuales** (recordatorios, inicio y fin; ver
 [Eventos puntuales](#eventos-puntuales)), el **informe diario de clasificación**, los **avisos de las
 acciones de administración** (las dos subsecciones de abajo), el **aviso de inscripción aceptada** (ver
