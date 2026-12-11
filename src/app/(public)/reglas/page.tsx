@@ -353,7 +353,7 @@ export default async function RulesPage() {
                   Partidas de posicionamiento.
                 </strong>{" "}
                 Hay que haber completado las 5 partidas de posicionamiento de{" "}
-                <em>ranked</em> 1vs1 de la temporada actual.
+                <em>ranked</em> 1vs1 de la temporada actual o de la anterior.
               </li>
               <li>
                 <strong className="font-semibold text-foreground">

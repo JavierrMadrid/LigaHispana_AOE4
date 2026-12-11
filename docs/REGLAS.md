@@ -88,7 +88,7 @@ organización; las demás las comprueba la organización.
 | Norma | Cómo se controla |
 |---|---|
 | **Cuenta real y personal**: no se admiten cuentas *smurf* (alternativas o de segunda cuenta). | Organización |
-| **Partidas de posicionamiento**: hay que haber completado las **5 partidas de posicionamiento** de ranked 1v1 de la temporada actual. | Organización |
+| **Partidas de posicionamiento**: hay que haber completado las **5 partidas de posicionamiento** de ranked 1v1 de la temporada actual **o de la anterior**. | Organización |
 | **Presencia en Discord**: permanecer en el servidor del torneo durante todo el torneo. | Alerta de Discord fuera del servidor |
 | **Retransmisión en directo**: declarar al menos un canal de Twitch, YouTube o Kick y emitir las partidas del torneo en directo por alguno de ellos. | Organización; alerta de participante sin canal y alerta de partida sin evidencia **cuando la edición la exige** |
 | **Historial público**: mantener el historial de partidas de la cuenta en público. | Alerta de historial no público |
