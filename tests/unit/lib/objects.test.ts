@@ -176,56 +176,21 @@ describe("objectKindForWinReason", () => {
     expect(objectKindForWinReason(null)).toBeNull();
   });
 
-  it("una retirada del rival con 3 minutos o menos cuenta como victoria sagrada", () => {
-    expect(objectKindForWinReason("Surrender", 180)).toBe(ObjectKind.RELIQUIA);
-    expect(objectKindForWinReason("Surrender", 42)).toBe(ObjectKind.RELIQUIA);
-    expect(objectKindForWinReason("retirada", 120)).toBe(ObjectKind.RELIQUIA);
+  it("una rendición no da objeto, dure lo que dure", () => {
+    // La regla de la retirada temprana se retiró: el resumen no permite saber cuánto
+    // faltaba para la victoria sagrada o la maravilla. La duración ya no decide.
+    expect(objectKindForWinReason("Surrender", 120)).toBeNull();
+    expect(objectKindForWinReason("Surrender", 300)).toBeNull();
+    expect(objectKindForWinReason("Resign", 240)).toBeNull();
+    expect(objectKindForWinReason("retirada", 120)).toBeNull();
   });
 
-  it("una retirada entre 3 y 5 minutos da el monumento", () => {
-    expect(objectKindForWinReason("Surrender", 181)).toBe(ObjectKind.MONUMENTO);
-    expect(objectKindForWinReason("Surrender", 300)).toBe(ObjectKind.MONUMENTO);
-    expect(objectKindForWinReason("Resign", 240)).toBe(ObjectKind.MONUMENTO);
-  });
-
-  it("las dos bandas no se solapan: hasta 3 minutos manda la reliquia", () => {
-    expect(objectKindForWinReason("Surrender", 180)).toBe(ObjectKind.RELIQUIA);
-    expect(objectKindForWinReason("Surrender", 181)).toBe(ObjectKind.MONUMENTO);
-  });
-
-  it("una retirada por encima de 5 minutos o sin duración no da objeto", () => {
-    expect(objectKindForWinReason("Surrender", 301)).toBeNull();
-    expect(objectKindForWinReason("Surrender", null)).toBeNull();
-    expect(objectKindForWinReason("Surrender")).toBeNull();
-  });
-
-  it("la duración no cambia lo que ya mapea por el motivo", () => {
-    expect(objectKindForWinReason("Conquest", 60)).toBe(ObjectKind.MONEDA);
-    expect(objectKindForWinReason("Wonder", 60)).toBe(ObjectKind.MONUMENTO);
-  });
-
-  it("una retirada temprana reparte el objeto de la victoria sagrada en el día", () => {
+  it("una rendición no crea premio en el día", () => {
     const awards = pickDailyAwards([
       match({ id: "m-retirada", playerId: "rapido", winReason: "Surrender", durationSeconds: 90 }),
     ]);
 
-    expect(awards).toEqual([
-      {
-        kind: ObjectKind.RELIQUIA,
-        day: at("2026-11-04T00:00:00.000Z"),
-        winnerId: "rapido",
-        winnerMatchId: "m-retirada",
-        heldSince: at("2026-11-04T10:00:00.000Z"),
-      },
-    ]);
-  });
-
-  it("una retirada de cuatro minutos reparte el monumento", () => {
-    const awards = pickDailyAwards([
-      match({ id: "m-cuatro", playerId: "lento", winReason: "Surrender", durationSeconds: 240 }),
-    ]);
-
-    expect(awards.map((award) => award.kind)).toEqual([ObjectKind.MONUMENTO]);
+    expect(awards).toEqual([]);
   });
 });
 
@@ -439,17 +404,18 @@ describe("pickPenalty", () => {
     expect(ids.has("sin-fuerte-toda-la-partida")).toBe(false);
   });
 
-  it("el catálogo anuncia las bandas y motivos que aplica el mapeo", () => {
+  it("el catálogo anuncia los motivos que aplica el mapeo, sin la retirada", () => {
     // El texto se pinta en el panel y en el modal de /objetos: tiene que decir lo
-    // mismo que `objectKindForWinReason()` y `surrenderObjectKind()`.
-    expect(OBJECT_CATALOG[ObjectKind.RELIQUIA].obtainedBy).toContain("3 minutos o menos");
-    expect(OBJECT_CATALOG[ObjectKind.MONEDA].obtainedBy).toContain("eliminación");
-    expect(OBJECT_CATALOG[ObjectKind.MONUMENTO].obtainedBy).toContain(
-      "más de 3 y hasta 5 minutos",
-    );
-    expect(OBJECT_CATALOG[ObjectKind.MONUMENTO].obtainedBy).not.toContain(
-      "5 minutos o menos",
-    );
+    // mismo que `objectKindForWinReason()`. La rendición ya no reparte objeto.
+    expect(OBJECT_CATALOG[ObjectKind.RELIQUIA].obtainedBy).toBe("victoria sagrada o religiosa");
+    expect(OBJECT_CATALOG[ObjectKind.MONEDA].obtainedBy).toBe("conquista o eliminación");
+    expect(OBJECT_CATALOG[ObjectKind.MONUMENTO].obtainedBy).toBe("victoria por maravilla");
+
+    for (const kind of OBJECT_KINDS) {
+      expect(OBJECT_CATALOG[kind].obtainedBy.toLowerCase()).not.toContain("retirada");
+      expect(OBJECT_CATALOG[kind].obtainedBy.toLowerCase()).not.toContain("rendici");
+      expect(OBJECT_CATALOG[kind].obtainedBy.toLowerCase()).not.toContain("minutos");
+    }
   });
 });
 

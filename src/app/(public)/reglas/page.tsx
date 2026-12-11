@@ -291,12 +291,16 @@ export default async function RulesPage() {
                 Un <strong className="font-semibold text-foreground">objeto</strong>{" "}
                 es una carga que se gana con una victoria del día y que reparte una{" "}
                 <strong className="font-semibold text-foreground">desventaja</strong>{" "}
-                a quien lo porta. Mientras la desventaja está pendiente, las partidas
-                del portador{" "}
+                a quien lo porta. Mientras la desventaja está pendiente, las victorias
+                de quien lo porta no suman los{" "}
                 <strong className="font-semibold text-foreground">
-                  no puntúan ni cuentan para los objetivos
-                </strong>
-                .
+                  puntos del objetivo Victorias
+                </strong>{" "}
+                ni el bono de un evento, pero la partida{" "}
+                <strong className="font-semibold text-foreground">
+                  sí cuenta para el resto de objetivos
+                </strong>{" "}
+                y para la clasificación.
               </p>
               <p>
                 Hay uno de cada tipo por{" "}
@@ -361,125 +365,187 @@ export default async function RulesPage() {
 
             <p className="mt-4">
               Una{" "}
-              <strong className="font-semibold text-foreground">
-                retirada temprana del rival
-              </strong>{" "}
-              también da objeto, según lo que duró la partida: con 3 minutos o menos,
-              reliquia; más de 3 y hasta 5 minutos, monumento. Pasados los 5 minutos no
-              da nada, y sin duración conocida no se aplica.
+              <strong className="font-semibold text-foreground">rendición</strong> del
+              rival no da ningún objeto: el objeto sale solo de la victoria que lo
+              desbloquea.
             </p>
 
             <h3 className="mt-6 font-semibold text-foreground">Desventajas</h3>
             <p className="mt-2">
-              Cada objeto sortea una desventaja de su catálogo al ganarse. El portador
-              la conoce en un privado de Discord.
+              Cada objeto sortea una desventaja de su catálogo al ganarse, y el
+              portador la conoce en un privado de Discord. Solo se cumple{" "}
+              <strong className="font-semibold text-foreground">ganando</strong> una
+              partida que respete la condición: una derrota no cierra ninguna
+              desventaja, aunque respete la condición.
             </p>
 
-            <div className="mt-4 flex flex-col gap-5">
+            <div className="mt-5 flex flex-col gap-6">
               <div>
                 <h4 className="text-base font-semibold text-foreground">
                   Reliquia pagana
                 </h4>
-                <ul className="mt-2 flex flex-col gap-3">
-                  <li>
-                    <p className="text-foreground">
-                      <span className="font-semibold">Prohíbe</span> guarecer
-                      reliquias.
-                    </p>
-                    <p>
-                      <span className="font-semibold text-foreground">Cumple</span>{" "}
-                      cuando no hay ningún depósito de reliquia en la partida; recoger
-                      una reliquia no cuenta.
-                    </p>
-                  </li>
-                  <li>
-                    <p className="text-foreground">
-                      <span className="font-semibold">Prohíbe</span> crear unidades del
-                      monasterio.
-                    </p>
-                    <p>
-                      <span className="font-semibold text-foreground">Cumple</span>{" "}
-                      cuando no se termina ninguna unidad del monasterio.
-                    </p>
-                  </li>
-                  <li>
-                    <p className="text-foreground">
-                      <span className="font-semibold">Prohíbe</span> ganar por victoria
-                      sagrada o religiosa.
-                    </p>
-                    <p>
-                      <span className="font-semibold text-foreground">Cumple</span>{" "}
-                      cuando se pierde o se gana con otro motivo.
-                    </p>
-                  </li>
-                </ul>
+                <div className="mt-2 overflow-x-auto overscroll-x-contain rounded-lg border border-line">
+                  <table className="w-full border-collapse text-sm">
+                    <caption className="sr-only">
+                      Desventajas de la Reliquia pagana y cuándo se cumplen.
+                    </caption>
+                    <thead className="bg-surface">
+                      <tr className="text-left text-xs font-medium text-muted">
+                        <th scope="col" className="w-[42%] px-3 py-2.5 sm:px-4">
+                          Prohíbe
+                        </th>
+                        <th scope="col" className="px-3 py-2.5 sm:px-4">
+                          Cumple cuando
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      <tr>
+                        <th
+                          scope="row"
+                          className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
+                        >
+                          Guarecer reliquias.
+                        </th>
+                        <td className="px-3 py-3 align-top sm:px-4">
+                          Gana sin ningún depósito de reliquia en la partida; recoger
+                          una reliquia no cuenta.
+                        </td>
+                      </tr>
+                      <tr>
+                        <th
+                          scope="row"
+                          className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
+                        >
+                          Crear unidades del monasterio.
+                        </th>
+                        <td className="px-3 py-3 align-top sm:px-4">
+                          Gana sin terminar ninguna unidad del monasterio.
+                        </td>
+                      </tr>
+                      <tr>
+                        <th
+                          scope="row"
+                          className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
+                        >
+                          Ganar por victoria sagrada o religiosa.
+                        </th>
+                        <td className="px-3 py-3 align-top sm:px-4">
+                          Se gana con otro motivo.
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <div>
                 <h4 className="text-base font-semibold text-foreground">
                   Moneda del Rey falsificada
                 </h4>
-                <ul className="mt-2 flex flex-col gap-3">
-                  <li>
-                    <p className="text-foreground">
-                      <span className="font-semibold">Prohíbe</span> tener dos centros
-                      urbanos activos a la vez (2TC).
-                    </p>
-                    <p>
-                      <span className="font-semibold text-foreground">Cumple</span>{" "}
-                      cuando nunca hay dos activos a la vez; reconstruir tras derribar
-                      el anterior se admite.
-                    </p>
-                  </li>
-                  <li>
-                    <p className="text-foreground">
-                      <span className="font-semibold">Prohíbe</span> crear unidades de
-                      combate en los cinco primeros minutos.
-                    </p>
-                    <p>
-                      <span className="font-semibold text-foreground">Cumple</span>{" "}
-                      cuando no se termina ninguna entre el segundo 1 y el 300.
-                    </p>
-                  </li>
-                  <li>
-                    <p className="text-foreground">
-                      <span className="font-semibold">Prohíbe</span> crear barcos
-                      pesqueros.
-                    </p>
-                    <p>
-                      <span className="font-semibold text-foreground">Cumple</span>{" "}
-                      cuando no se termina ninguno.
-                    </p>
-                  </li>
-                </ul>
+                <div className="mt-2 overflow-x-auto overscroll-x-contain rounded-lg border border-line">
+                  <table className="w-full border-collapse text-sm">
+                    <caption className="sr-only">
+                      Desventajas de la Moneda del Rey falsificada y cuándo se cumplen.
+                    </caption>
+                    <thead className="bg-surface">
+                      <tr className="text-left text-xs font-medium text-muted">
+                        <th scope="col" className="w-[42%] px-3 py-2.5 sm:px-4">
+                          Prohíbe
+                        </th>
+                        <th scope="col" className="px-3 py-2.5 sm:px-4">
+                          Cumple cuando
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      <tr>
+                        <th
+                          scope="row"
+                          className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
+                        >
+                          Tener dos centros urbanos activos a la vez (2TC).
+                        </th>
+                        <td className="px-3 py-3 align-top sm:px-4">
+                          Gana sin tener nunca dos activos a la vez; reconstruir tras
+                          derribar el anterior se admite.
+                        </td>
+                      </tr>
+                      <tr>
+                        <th
+                          scope="row"
+                          className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
+                        >
+                          Crear unidades de combate en los cinco primeros minutos.
+                        </th>
+                        <td className="px-3 py-3 align-top sm:px-4">
+                          Gana sin terminar ninguna unidad de combate entre el segundo
+                          1 y el 300.
+                        </td>
+                      </tr>
+                      <tr>
+                        <th
+                          scope="row"
+                          className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
+                        >
+                          Crear barcos pesqueros.
+                        </th>
+                        <td className="px-3 py-3 align-top sm:px-4">
+                          Gana sin terminar ningún barco pesquero.
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
               <div>
-                <h4 className="text-base font-semibold text-foreground">Monumento</h4>
-                <ul className="mt-2 flex flex-col gap-3">
-                  <li>
-                    <p className="text-foreground">
-                      <span className="font-semibold">Prohíbe</span> construir fuertes.
-                    </p>
-                    <p>
-                      <span className="font-semibold text-foreground">Cumple</span>{" "}
-                      cuando no se construye ninguno en toda la partida. El fuerte es
-                      el Keep genérico: quedan fuera los outposts, las murallas y los
-                      landmarks únicos.
-                    </p>
-                  </li>
-                  <li>
-                    <p className="text-foreground">
-                      <span className="font-semibold">Prohíbe</span> ganar antes del
-                      minuto 25.
-                    </p>
-                    <p>
-                      <span className="font-semibold text-foreground">Cumple</span>{" "}
-                      cuando la victoria llega con 25 minutos o más de partida (1.500
-                      segundos).
-                    </p>
-                  </li>
-                </ul>
+                <h4 className="text-base font-semibold text-foreground">
+                  Monumento
+                </h4>
+                <div className="mt-2 overflow-x-auto overscroll-x-contain rounded-lg border border-line">
+                  <table className="w-full border-collapse text-sm">
+                    <caption className="sr-only">
+                      Desventajas del Monumento y cuándo se cumplen.
+                    </caption>
+                    <thead className="bg-surface">
+                      <tr className="text-left text-xs font-medium text-muted">
+                        <th scope="col" className="w-[42%] px-3 py-2.5 sm:px-4">
+                          Prohíbe
+                        </th>
+                        <th scope="col" className="px-3 py-2.5 sm:px-4">
+                          Cumple cuando
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line">
+                      <tr>
+                        <th
+                          scope="row"
+                          className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
+                        >
+                          Construir fuertes.
+                        </th>
+                        <td className="px-3 py-3 align-top sm:px-4">
+                          Gana sin construir ninguno en toda la partida. El fuerte es
+                          el Keep genérico: quedan fuera los outposts, las murallas y
+                          los landmarks únicos.
+                        </td>
+                      </tr>
+                      <tr>
+                        <th
+                          scope="row"
+                          className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
+                        >
+                          Ganar antes del minuto 25.
+                        </th>
+                        <td className="px-3 py-3 align-top sm:px-4">
+                          Gana con 25 minutos o más de partida (1.500 segundos).
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
 
@@ -523,14 +589,15 @@ export default async function RulesPage() {
                   Si no se devuelve
                 </strong>
                 , el objetivo pasa a ser el portador: la desventaja viaja con el objeto,
-                el lanzador vuelve a puntuar y el nuevo portador es quien queda
-                excluido. Puede volver a lanzarlo.
+                el lanzador vuelve a puntuar y el nuevo portador es quien deja de
+                cobrar los puntos de victoria hasta que la cumpla. Puede volver a
+                lanzarlo.
               </p>
               <p>
                 <strong className="font-semibold text-foreground">Si se devuelve</strong>
                 , la desventaja se queda en el lanzador y el objeto se pierde: no vuelve
                 a su mano, no se puede relanzar y el objetivo no llega a recibirlo. El
-                lanzador sigue excluido hasta que la cumpla.
+                lanzador sigue sin cobrar los puntos de victoria hasta que la cumpla.
               </p>
               <p>
                 Un mismo objetivo no puede recibir el mismo objeto dos veces el mismo
@@ -542,20 +609,18 @@ export default async function RulesPage() {
             <h3 className="mt-6 font-semibold text-foreground">Cómo se cumple</h3>
             <div className="mt-2 flex flex-col gap-3">
               <p>
-                La desventaja se da por cumplida con la{" "}
-                <strong className="font-semibold text-foreground">
-                  primera partida posterior que la respete
-                </strong>
-                , según el resumen de la partida. Desde esa partida el portador vuelve
-                a puntuar. La partida que ya tenía en juego al recibir el objeto no se
-                ve afectada; la siguiente que empiece, sí.
+                La desventaja se cumple con la primera{" "}
+                <strong className="font-semibold text-foreground">victoria</strong>{" "}
+                posterior que respete la condición, según el resumen de la partida.
+                Una derrota no la cumple, respete o no la condición. Desde esa
+                victoria el portador vuelve a cobrar los puntos de victoria y el bono
+                de eventos.
               </p>
               <p>
-                Las desventajas que miran la partida se cumplen por lo que pasó en
-                ella, gane o pierda el portador: una derrota no las cumple por sí
-                sola. Solo «no ganar por victoria sagrada o religiosa» se cumple
-                también al perder, y «ganar a partir del minuto 25» es la única que
-                exige ganar.
+                Las partidas anteriores siguen contando para el resto de objetivos y
+                para la clasificación, pero no pagan esos puntos. La partida que ya
+                tenía en juego al recibir el objeto no se ve afectada; la siguiente
+                que empiece, sí.
               </p>
               <p>
                 Una partida con datos insuficientes no cumple ni incumple: el objeto

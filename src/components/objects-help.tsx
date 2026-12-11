@@ -73,13 +73,10 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               <span aria-hidden="true">01</span>Cómo se gana
             </h3>
             <p>
-              Cada día UTC reparte como mucho un objeto de cada tipo. Lo gana la
-              primera partida del día que termina con la victoria que lo desbloquea.
-            </p>
-            <p className="objects-help-footnote">
-              La retirada del rival también cuenta si es temprana: con 3 minutos o
-              menos, como victoria sagrada; más de 3 y hasta 5 minutos, como victoria
-              por maravilla.
+              Cada día UTC reparte como mucho un objeto de cada tipo, y lo gana la
+              primera victoria del día que cumpla su condición: sagrada o religiosa,
+              conquista o eliminación, o maravilla. Una rendición del rival no da
+              objeto.
             </p>
           </section>
 
@@ -89,9 +86,9 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
             </h3>
             <p>
               Al ganarlo, el portador recibe un privado con la desventaja que le ha
-              tocado y el comando para lanzarlo. Mientras no la cumpla, sus partidas no
-              puntúan: quedan fuera de la clasificación y de los objetivos, aunque se
-              jueguen y se registren.
+              tocado y el comando para lanzarlo. Mientras no la cumpla, sus victorias no
+              pagan los puntos de victoria ni el bono de eventos, pero sus partidas
+              siguen contando para el resto de objetivos y para la clasificación.
             </p>
           </section>
 
@@ -114,9 +111,9 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
             </p>
             <p>
               Si no se devuelve, el objetivo pasa a ser el portador: la desventaja viaja
-              con el objeto, el lanzador vuelve a puntuar y el nuevo portador es quien
-              queda excluido. La partida que ya tenga en juego no se ve afectada; la
-              siguiente que empiece, sí.
+              con el objeto, el lanzador vuelve a puntuar y el nuevo portador deja de
+              cobrar los puntos de victoria hasta que la cumpla. La partida que ya tenga
+              en juego no se ve afectada; la siguiente que empiece, sí.
             </p>
             <p>
               Si se devuelve, la desventaja se queda con quien lo lanzó y el objeto se
@@ -130,16 +127,14 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               <span aria-hidden="true">04</span>Cómo se cumple
             </h3>
             <p>
-              El sistema la comprueba solo con el resumen de la partida: la primera que
-              respete la condición la da por cumplida y, desde ella, las partidas del
-              portador vuelven a puntuar. La organización puede revisarlo o corregirlo a
-              mano.
+              El sistema la comprueba con el resumen de la partida y solo se cumple
+              ganando: una derrota no la cumple, respete o no la condición. Con la
+              primera victoria que la respete, el portador vuelve a cobrar los puntos de
+              victoria; la organización puede revisarlo o corregirlo a mano.
             </p>
             <p className="objects-help-footnote">
-              Las desventajas que miran la partida se cumplen por lo que pasó en ella,
-              gane o pierda el portador: una derrota no las cumple por sí sola. Solo «no
-              ganar por victoria sagrada o religiosa» se cumple también al perder, y
-              «ganar a partir del minuto 25» es la única que exige ganar.
+              Una partida sin resumen suficiente no cumple ni incumple: el objeto sigue
+              pendiente y lo revisa la organización.
             </p>
           </section>
 

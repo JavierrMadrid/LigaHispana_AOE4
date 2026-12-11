@@ -301,10 +301,12 @@ function blockWindowUpdate(
  *
  * Es la materialización de `isMatchBlocked()` sobre la base: las partidas del
  * portador con `startedAt > heldSince` quedan con `excludedByAwardId` y el motor
- * las deja de contar en sus tres traducciones. El borde de `heldSince` es estricto
- * —la partida que dio el objeto cuenta—, y por eso el filtro empieza en `gt`; el
- * borde de `exitedAt` lo resuelve `fulfillObject()`, que cierra la ventana y
- * desbloquea a partir de la partida que cumple.
+ * las lee con `paysVictoryPoints()`: siguen contando para los objetivos,
+ * `wins`, `matches`, `streak` y los desempates, pero no cobran los puntos de
+ * victoria ni el bono de evento. El borde de `heldSince` es estricto —la partida
+ * que dio el objeto cuenta—, y por eso el filtro empieza en `gt`; el borde de
+ * `exitedAt` lo resuelve `fulfillObject()`, que cierra la ventana y desbloquea a
+ * partir de la partida que cumple.
  *
  * Solo recorre premios con `exitedAt` a `null`; una ventana cerrada ya no bloquea
  * nada. De ahí la limitación conocida y documentada: una partida que llega a la
@@ -616,8 +618,9 @@ export type FulfillObjectOptions = ObjectAwardsOptions & {
  * empezado **después** de `heldSince` (una partida que ya estaba en marcha cuando
  * llegó el objeto no puede cumplirlo). Cierra la ventana en el `startedAt` de esa
  * partida y desbloquea las que tuvieran **ese** `excludedByAwardId` y empezaran en
- * o después de ese instante: la partida que cumple la desventaja cuenta, y las
- * anteriores siguen sin contar.
+ * o después de ese instante: la partida que cumple la desventaja vuelve a cobrar
+ * los puntos de victoria, y las anteriores siguen sin cobrarlos (aunque ya contaban
+ * para el resto de objetivos y para `wins`/`matches`/`streak`).
  *
  * Devuelve la fila del premio ya actualizada.
  */
@@ -714,7 +717,8 @@ export type AutoFulfillObjectAwardsResult = {
  * antigua a la más nueva) y la decisión la toma `scanPenaltyMatches()`
  * (`object-penalties.ts`), que es pura y se prueba sin base. La **primera que cumple**
  * la desventaja cierra el objeto con `fulfillObject()`: esa partida y las siguientes
- * vuelven a puntuar. Si una partida **incumple**, se sigue con la siguiente.
+ * vuelven a cobrar los puntos de victoria. **Solo las victorias cumplen**: una derrota
+ * se salta sin leer el resumen. Si una partida **incumple**, se sigue con la siguiente.
  *
  * ## La parada
  *

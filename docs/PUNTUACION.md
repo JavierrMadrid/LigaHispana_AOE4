@@ -17,10 +17,6 @@ Una partida puntúa si cumple **todo** esto:
 - **Posterior al corte de inscripción** del jugador (ver abajo).
 - **No anulada por una actuación de la organización**: la marca es reversible y la partida sigue en el
   histórico.
-- **No excluida por una desventaja de objeto**: mientras un participante porta un objeto pendiente,
-  sus partidas no puntúan; la ventana se cierra con la primera partida que cumple la desventaja según su
-  resumen (ver [`OBJETOS.md`](./OBJETOS.md#cumplimiento-automático)), y desde esa partida vuelve a
-  puntuar (ver [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas)).
 - **Equipo equilibrado** (solo partidas por equipos): ningún compañero está a **dos escalones o
   más** de división del jugador (ver abajo).
 - El jugador está `APPROVED`.
@@ -29,6 +25,19 @@ El filtro de partida es **uno solo**: vive en `src/lib/ranked-match.ts` y decide
 partida, el agregado de la clasificación **y** los objetivos. Así no se puede ganar un objetivo con
 partidas que no puntúan. El estado `APPROVED` lo aplica cada consulta que publica. El worker guarda
 **todo** el histórico: el filtro se aplica al puntuar, no al importar.
+
+### La desventaja de un objeto no saca la partida de la clasificación
+
+Mientras un participante porta un objeto pendiente, **sus victorias no suman los 2 puntos del objetivo
+Victorias ni el bono de eventos**, pero la partida **sí es clasificatoria** y cuenta para el resto de
+objetivos, para `wins`, `matches`, `streak` y los desempates. La ventana se cierra con la primera
+**victoria** que cumple la desventaja según su resumen —una derrota no cumple ninguna—, y desde esa
+partida vuelve a cobrar los puntos de victoria (ver
+[`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas)).
+
+La marca (`Match.excludedByAwardId`) **no** está en la regla de partida clasificatoria: se consulta
+aparte, solo para el objetivo `Victorias` y el bono de eventos (`paysVictoryPoints()` /
+`victoryPointsSql()` en `src/lib/ranked-match.ts`).
 
 Ese módulo tiene tres formas —`countsAsRanked()` fila a fila, `rankedMatchWhere()` como filtro de
 Prisma y `rankedMatchSql()` como predicado SQL—, pero la condición de equipo solo cabe en **dos**:
@@ -100,6 +109,7 @@ entrar. `registeredAt` es la fecha del envío del alta (no la de la aprobación)
 | Hecho | Puntos |
 |---|---|
 | Victoria clasificatoria | `pointsPerWin` del ruleset (hoy **2**) |
+| Victoria con la desventaja de un objeto pendiente | 0 (cuenta para todo lo demás; ver arriba) |
 | Derrota clasificatoria | 0 (cuenta para las partidas jugadas y los ratios, no para la suma) |
 | Partida en curso, abandonada, anulada o de equipo desequilibrado | 0 |
 
@@ -114,6 +124,9 @@ Cada victoria clasificatoria se cobra como el objetivo **`victorias`**: un logro
 paga `ruleset.pointsPerWin` por victoria. `pointsPerWin` es la **única fuente** de lo que vale una
 victoria —un `objectives["victorias"]` guardado en `Setting` se ignora—, así que no puede haber dos
 cifras distintas de lo mismo.
+
+La excepción es la desventaja de un objeto pendiente: esa victoria es clasificatoria y cuenta para
+todo lo demás, pero no paga `pointsPerWin` ni el bono de eventos (ver arriba).
 
 Con eso, **todo punto base de un jugador sale de sus objetivos**: `PlayerScore.total` es la suma de
 los objetivos de esa fila más el bono de los eventos puntuales (ver abajo). `Match.points` y
@@ -144,9 +157,11 @@ entre competición y logro está en [`OBJETIVOS.md`](./OBJETIVOS.md).
 Un **evento** es una ventana de tiempo dentro de la edición durante la que cada victoria clasificatoria
 paga un extra. No es un objetivo ni una competición: es un multiplicador sobre el punto base.
 
-- **Solo victorias.** El multiplicador no toca derrotas, objetivos ni partidas que no cuentan. La
-  partida es la misma que puntúa para todo lo demás: modo del ruleset, resuelta, dentro de la ventana,
-  después del corte de inscripción, no anulada, equipo equilibrado y jugador aprobado.
+- **Solo victorias que cobren.** El multiplicador no toca derrotas, objetivos ni partidas que no
+  cuentan, ni una victoria con la desventaja de un objeto pendiente (esa cuenta para los objetivos pero
+  no cobra el bono). La partida es la misma que puntúa para todo lo demás: modo del ruleset, resuelta,
+  dentro de la ventana, después del corte de inscripción, no anulada, equipo equilibrado y jugador
+  aprobado.
 - **Se cuenta por `Match.startedAt`**, en `[from, to)`: una victoria que empieza justo en `to` ya no
   cobra el evento.
 - **Fórmula por jugador y evento:** `victorias dentro del evento × pointsPerWin × (multiplier - 1)`.

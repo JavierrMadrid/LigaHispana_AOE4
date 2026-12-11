@@ -19,9 +19,9 @@ Hay **dos formas de cobrar**, y es la diferencia de fondo de este catálogo:
 
 Se resuelven sobre las mismas partidas que puntúan, así que el corte de inscripción de cada jugador
 también les aplica: un alta a mitad de torneo no puede ganar un objetivo con partidas anteriores. Una
-partida excluida por un objeto pendiente tampoco cuenta para ningún objetivo (ver
-[Objetos](#los-objetos-no-son-objetivos)). El catálogo está en código (`src/lib/objectives.ts`) y la
-web lo lee con `getObjectives()`.
+victoria con la desventaja de un objeto pendiente cuenta para **todos los objetivos menos
+`victorias`** (ver [Objetos](#los-objetos-no-son-objetivos)). El catálogo está en código
+(`src/lib/objectives.ts`) y la web lo lee con `getObjectives()`.
 
 En la clasificación, los puntos de un logro se publican como **permanentes** y los de una competición
 como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.md`](./PUNTUACION.md).
@@ -242,8 +242,10 @@ arriba y en `OBJECTIVE_POINTS`.
 Los **objetos utilizables** (la carga que se gana con ciertas victorias y reparte una desventaja) no
 forman parte de este catálogo: no se poseen, no se cobran, no reparten puntos y no aparecen en
 `/objetivos`. Su efecto es el contrario: mientras un participante porta una desventaja pendiente, sus
-partidas **no cuentan para ningún objetivo**; la primera partida que la cumple vuelve a contar. El
-detalle está en [`OBJETOS.md`](./OBJETOS.md).
+**victorias no pagan el objetivo `victorias`** (ni el bono de eventos), pero la partida **sí cuenta**
+para el resto de objetivos, para `wins`, `matches`, `streak` y los desempates. La desventaja se cumple
+solo ganando, y la primera victoria que la respeta vuelve a pagar. El detalle está en
+[`OBJETOS.md`](./OBJETOS.md).
 
 ## El bono de eventos no es un objetivo
 

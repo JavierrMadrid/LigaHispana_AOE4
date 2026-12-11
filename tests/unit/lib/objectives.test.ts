@@ -17,7 +17,9 @@ import {
   POR_TIERRA_ID,
   TIRA_Y_AFLOJA_ID,
   VICTORIAS_ID,
+  emptyObjectiveAggregate,
   apmRunStreak,
+  applyObjectiveMatch,
   computeObjectives,
   currentTournamentStreak,
   hasFixedPrize,
@@ -27,12 +29,44 @@ import {
   objectivesSnapshotFingerprint,
   readObjectivesSnapshotValue,
   type ObjectiveContender,
+  type ObjectiveMatchRow,
   type ObjectiveOption,
   type ObjectiveView,
   type PlayerAggregate,
 } from "@/lib/objectives";
 import { CIVILIZATION_IDS } from "@/lib/civs";
 import { DEFAULT_RULESET, RULESET_VERSION } from "@/lib/scoring";
+
+/** Una fila de partida con lo mínimo que leen el agregado y los objetivos. */
+function matchRow(overrides: Partial<ObjectiveMatchRow> = {}): ObjectiveMatchRow {
+  return {
+    playerId: "p1",
+    profileId: 1,
+    name: "Jugador 1",
+    avatarUrl: null,
+    rankLevel: null,
+    mode: "rm_solo",
+    result: "WIN",
+    civ: "french",
+    civRandomized: false,
+    map: "Dry Arabia",
+    durationSeconds: 1_200,
+    apm: 180,
+    feudalAgeSeconds: 270,
+    castleAgeSeconds: 650,
+    imperialAgeSeconds: 1_100,
+    villagersLost: 8,
+    gildedVillagersLost: 0,
+    mountedVillagersLost: 0,
+    gameId: "g1",
+    leaderboard: "rm_1v1",
+    kind: "rm_1v1",
+    startedAtMs: 1_000,
+    finishedAtMs: 2_000,
+    paysVictoryPoints: true,
+    ...overrides,
+  };
+}
 
 /**
  * El motor de objetivos en lo que se puede comprobar sin base de datos.
@@ -61,6 +95,8 @@ function aggregate(profileId: number, overrides: Partial<PlayerAggregate> = {}):
     wins: 0,
     lastMatchAt: 0,
     lastWinAt: 0,
+    rewardedWins: 0,
+    rewardedLastWinAt: 0,
     streak: 0,
     streakEndsAt: 0,
     currentStreak: null,
@@ -118,6 +154,32 @@ describe("currentTournamentStreak", () => {
 
   it("dos derrotas seguidas es -2", () => {
     expect(currentTournamentStreak(results("LOSS", "LOSS"))).toBe(-2);
+  });
+});
+
+describe("una victoria con la desventaja de objeto pendiente", () => {
+  it("cuenta para matches, wins y racha, pero no como victoria que cobra", () => {
+    const aggregate = emptyObjectiveAggregate({
+      playerId: "p1",
+      profileId: 1,
+      name: "Jugador 1",
+      avatarUrl: null,
+      rankLevel: null,
+    });
+    const rows = [
+      matchRow({ gameId: "g1", finishedAtMs: 1_000 }),
+      matchRow({ gameId: "g2", finishedAtMs: 2_000, paysVictoryPoints: false }),
+      matchRow({ gameId: "g3", finishedAtMs: 3_000 }),
+    ];
+
+    for (const row of rows) {
+      applyObjectiveMatch(aggregate, row, DEFAULT_RULESET);
+    }
+
+    expect(aggregate.matches).toBe(3);
+    expect(aggregate.wins).toBe(3);
+    expect(aggregate.rewardedWins).toBe(2);
+    expect(currentTournamentStreak(rows)).toBe(3);
   });
 });
 
@@ -319,8 +381,8 @@ describe("imparable: 1 punto por día natural, con tope", () => {
 describe("victorias: puntos por victoria, sin tope", () => {
   it("paga pointsPerWin por cada victoria y anota las victorias como repeticiones", () => {
     const players = [
-      aggregate(1, { wins: 4, matches: 9, lastWinAt: 500 }),
-      aggregate(2, { wins: 1, matches: 2, lastWinAt: 200 }),
+      aggregate(1, { wins: 4, rewardedWins: 4, matches: 9, lastWinAt: 500, rewardedLastWinAt: 500 }),
+      aggregate(2, { wins: 1, rewardedWins: 1, matches: 2, lastWinAt: 200, rewardedLastWinAt: 200 }),
       // Sin victorias no disputa el objetivo: no entra ni en el ranking.
       aggregate(3, { wins: 0, matches: 3 }),
     ];
@@ -343,7 +405,9 @@ describe("victorias: puntos por victoria, sin tope", () => {
   it("el importe sale de `pointsPerWin`, no de un punto guardado para el objetivo", () => {
     // Es la fuente única: un `objectives["victorias"]` retocado se ignora.
     const ruleset = { ...DEFAULT_RULESET, pointsPerWin: 5, objectives: { ...OBJECTIVE_POINTS, [VICTORIAS_ID]: 99 } };
-    const players = [aggregate(1, { wins: 3, matches: 3, lastWinAt: 100 })];
+    const players = [
+      aggregate(1, { wins: 3, rewardedWins: 3, matches: 3, lastWinAt: 100, rewardedLastWinAt: 100 }),
+    ];
 
     const { options, pointsByPlayer } = computeObjectives(players, ruleset, []);
 
@@ -354,8 +418,8 @@ describe("victorias: puntos por victoria, sin tope", () => {
 
   it("el ranking son todos los que han ganado algo, ordenados por victorias", () => {
     const players = [
-      aggregate(1, { wins: 1, matches: 5 }),
-      aggregate(2, { wins: 6, matches: 9 }),
+      aggregate(1, { wins: 1, rewardedWins: 1, matches: 5 }),
+      aggregate(2, { wins: 6, rewardedWins: 6, matches: 9 }),
       aggregate(3, { wins: 0, matches: 2 }),
     ];
 
@@ -365,6 +429,36 @@ describe("victorias: puntos por victoria, sin tope", () => {
     expect(playerIds(victorias.ranking)).toEqual([1, 2]);
     expect(victorias.ranking[0].profileId).toBe(2);
     expect(victorias.ranking.every((contender) => contender.eligible)).toBe(true);
+  });
+
+  it("una victoria con la desventaja pendiente no paga, pero cuenta para el resto de objetivos", () => {
+    // Tres victorias, una jugada con el objeto pendiente: wins, matches y los
+    // objetivos de civilización las cuentan todas; victorias solo paga dos.
+    const players = [
+      aggregate(1, {
+        wins: 3,
+        rewardedWins: 2,
+        matches: 4,
+        lastWinAt: 900,
+        rewardedLastWinAt: 700,
+        byCiv: new Map([["french", civ(4, 3, 900)]]),
+      }),
+    ];
+
+    const { options, pointsByPlayer } = computeObjectives(players, DEFAULT_RULESET, []);
+
+    expect(optionById(options, VICTORIAS_ID).beneficiaries[0]).toMatchObject({
+      points: 4,
+      count: 2,
+    });
+    expect(pointsByPlayer.get("p1")?.awards[VICTORIAS_ID]).toEqual({ points: 4, count: 2 });
+
+    // La partida excluida sí cuenta para el resto: partidas jugadas y victorias.
+    expect(optionById(options, "loco-por-ganar").ranking[0].value).toBe(4);
+    expect(optionById(options, "lider-french").ranking[0]).toMatchObject({
+      value: 3,
+      eligible: true,
+    });
   });
 });
 
@@ -626,7 +720,12 @@ describe("por tierra y agua: cubre cada mapa del pool", () => {
   });
 
   it("los objetivos que no son de mapas no publican avance por mapa", () => {
-    const jugador = aggregate(1, { wins: 3, matches: 4, byCiv: new Map([["french", civ(3, 3)]]) });
+    const jugador = aggregate(1, {
+      wins: 3,
+      rewardedWins: 3,
+      matches: 4,
+      byCiv: new Map([["french", civ(3, 3)]]),
+    });
     const { options } = computeObjectives([jugador], DEFAULT_RULESET, ["Gorge"]);
 
     expect(optionById(options, VICTORIAS_ID).ranking[0].mapGaps).toBeUndefined();

@@ -14,12 +14,14 @@ import {
   isRankedMode,
   parseMadridLocalInstant,
   parseWindow,
+  paysVictoryPoints,
   rankedMatchSql,
   rankedMatchWhere,
   rankedModesWhere,
   readInstant,
   scoringCutoff,
   teammatesWithinTier,
+  victoryPointsSql,
   windowWhere,
   type ScoringWindow,
   type TeamTierContext,
@@ -444,48 +446,68 @@ describe("la exclusión por desventaja de objeto", () => {
     ...overrides,
   });
 
-  it("una partida marcada por un objeto pendiente no cuenta", () => {
+  it("una partida marcada por un objeto pendiente cuenta igual", () => {
+    // La marca ya no excluye la partida: sigue contando para los objetivos,
+    // `wins`, `matches`, `streak` y los desempates. Solo no paga los puntos de
+    // victoria, y eso lo decide `paysVictoryPoints()`.
     expect(
       countsAsRanked(partida({ excludedByAwardId: "award-1" }), VENTANA, null, SIN_CORTES),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("sin marca, o con el campo ausente, la partida cuenta igual", () => {
-    // Los dos caminos existen en el código: la fila de la base trae el campo a
-    // `null`, y los llamantes que fabrican la partida a mano (revertir, verify) no
-    // lo rellenan. Ausente significa "no hay marca", no "no lo sé".
     const { excludedByAwardId, ...sinCampo } = partida();
 
     expect(excludedByAwardId).toBeNull();
     expect(countsAsRanked(partida(), VENTANA, null, SIN_CORTES)).toBe(true);
     expect(countsAsRanked(sinCampo, VENTANA, null, SIN_CORTES)).toBe(true);
   });
+
+  it("la marca solo cancela los puntos de victoria", () => {
+    const { excludedByAwardId, ...sinCampo } = partida();
+
+    expect(excludedByAwardId).toBeNull();
+    expect(paysVictoryPoints(partida({ excludedByAwardId: "award-1" }))).toBe(false);
+    expect(paysVictoryPoints(partida())).toBe(true);
+    expect(paysVictoryPoints(sinCampo)).toBe(true);
+  });
+
+  it("la partida que cumple la desventaja vuelve a pagar; las anteriores no", () => {
+    // `fulfillObject()` desbloquea la partida que cumple y las posteriores: la que
+    // cierra el objeto deja de llevar marca y vuelve a cobrar los +2. Las de antes
+    // siguen marcadas: cuentan, pero no pagan.
+    const antesDeCumplir = partida({ excludedByAwardId: "award-1" });
+    const laQueCumple = partida({ excludedByAwardId: null });
+
+    expect(countsAsRanked(antesDeCumplir, VENTANA, null, SIN_CORTES)).toBe(true);
+    expect(countsAsRanked(laQueCumple, VENTANA, null, SIN_CORTES)).toBe(true);
+    expect(paysVictoryPoints(antesDeCumplir)).toBe(false);
+    expect(paysVictoryPoints(laQueCumple)).toBe(true);
+  });
 });
 
 describe("las tres traducciones dicen lo mismo", () => {
-  it("`classificatoryWhere` es `rankedMatchWhere` menos las dos marcas de exclusión", () => {
+  it("`classificatoryWhere` es `rankedMatchWhere` menos la marca de revertida", () => {
     // La diferencia entre las dos es deliberada: el historial del panel tiene que
-    // *enseñar* las revertidas y las excluidas por objeto, y el motor no puede
-    // contarlas. Y es la única, también con el corte puesto: los dos filtros llevan
-    // el mismo `registeredAt`.
+    // *enseñar* las revertidas y el motor no puede contarlas. La marca de objeto
+    // no se quita porque no está en la regla: una partida excluida por una
+    // desventaja cuenta para todo menos para los puntos de victoria.
     for (const registeredAt of [null, new Date("2026-09-20T12:00:00.000Z")]) {
       const completa = rankedMatchWhere(["rm_solo"], VENTANA, registeredAt);
-      const { revertedAt, excludedByAwardId, ...clasificatoria } = completa;
+      const { revertedAt, ...clasificatoria } = completa;
 
       expect(revertedAt).toBeNull();
-      expect(excludedByAwardId).toBeNull();
       expect(clasificatoria).toEqual(classificatoryWhere(["rm_solo"], VENTANA, registeredAt));
     }
   });
 
-  it("el filtro trae familia, partida resuelta, corte y las dos marcas a null", () => {
+  it("el filtro trae familia, partida resuelta, corte y la marca de revertida", () => {
     expect(rankedMatchWhere(["rm_solo", "rm_team"], VENTANA, null)).toEqual({
       mode: { in: ["rm_solo", "rm_team"] },
       result: { not: null },
       finishedAt: { not: null },
       startedAt: { gte: new Date("2026-09-15T00:00:00.000Z"), lt: new Date("2026-10-15T00:00:00.000Z") },
       revertedAt: null,
-      excludedByAwardId: null,
     });
   });
 
@@ -530,7 +552,7 @@ describe("las tres traducciones dicen lo mismo", () => {
 
     expect(sql.sql).toBe(
       'm."mode" in (?,?) and m."result" is not null and m."finishedAt" is not null and ' +
-        'm."revertedAt" is null and m."excludedByAwardId" is null and m."startedAt" >= ?::timestamp and m."startedAt" < ?::timestamp ' +
+        'm."revertedAt" is null and m."startedAt" >= ?::timestamp and m."startedAt" < ?::timestamp ' +
         'and (p."registeredAt" is null or m."startedAt" >= p."registeredAt")',
     );
     // El corte va **como columna de `Player`**, no como parámetro: por eso esta
@@ -548,6 +570,13 @@ describe("las tres traducciones dicen lo mismo", () => {
       "2026-09-15 00:00:00.000",
       "2026-10-15 00:00:00.000",
     ]);
+  });
+
+  it("`victoryPointsSql` es la marca de objeto como predicado SQL", () => {
+    const sql = victoryPointsSql(Prisma.sql`m`) as unknown as { sql: string; values: unknown[] };
+
+    expect(sql.sql).toBe('m."excludedByAwardId" is null');
+    expect(sql.values).toEqual([]);
   });
 
   it("el predicado SQL con cortes añade la condición de equipos", () => {

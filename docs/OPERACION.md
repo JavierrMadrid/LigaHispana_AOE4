@@ -250,7 +250,7 @@ cualquiera se cumple:
 | Partidas tocadas | `inserted + updated + resolvedByRefetch + abandoned > 0` |
 | Summaries rellenados | `summaries.fetched > 0` (cambian APM, edad y aldeanos) |
 | Premios de objeto creados | `syncDailyObjectAwards().created > 0` |
-| Partidas excluidas por un objeto | `applyObjectBlocks() > 0` (dejan de puntuar) |
+| Partidas marcadas por un objeto | `applyObjectBlocks() > 0` (dejan de cobrar los puntos de victoria) |
 | Pool de mapas nuevo | `mapPool.status === "updated"` (`por-tierra-y-agua`) |
 | Metadatos de jugador cambiados | `ladder.playersChanged + perfiles cambiados` |
 | Cambio en el número de aprobados | `playersRanked` de `scoring.lastRun` frente al roster |
@@ -1462,7 +1462,7 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
 - **La prioridad de los portadores** (issue 284): la consulta marca con un `exists` sobre `ObjectAward`
   las partidas de quien porta un objeto pendiente **que empezaron después de que le llegara**, y el
   planificador las pone delante. Sin el resumen de su partida no se puede cerrar la desventaja, y
-  mientras siga abierta sus partidas no puntúan. Solo
+  mientras siga abierta sus victorias no cobran los puntos de victoria. Solo
   **reordena**: el presupuesto y la ventana de revisión siguen siendo los mismos.
 - **Dos marcas, dos significados**: `summaryCheckedAt` es una respuesta **concluyente** (200 o 404) y
   saca la partida de la cola para siempre; `summaryLastAttemptAt` es **cualquier intento** (200, 404,

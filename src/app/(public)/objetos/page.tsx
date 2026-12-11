@@ -119,8 +119,10 @@ export default async function ObjectsPage({
               <div>
                 <dt>Cumplimiento</dt>
                 <dd>
-                  Se comprueba con el resumen de la partida; desde la que la respeta, sus
-                  partidas vuelven a puntuar.
+                  Se comprueba con el resumen de la partida y solo la cumple una
+                  victoria. Mientras tanto, sus partidas siguen contando para los
+                  objetivos, pero no pagan los puntos de victoria ni el bono de
+                  eventos.
                 </dd>
               </div>
             </dl>

@@ -21,11 +21,13 @@ tablas en [`MODELO-DATOS.md`](./MODELO-DATOS.md#objectaward).
 
 Un objeto es una **carga** que viaja entre participantes y que no se puede rechazar.
 Se otorga una vez al día por tipo, se puede lanzar a otro jugador y, mientras está
-pendiente, las partidas de quien lo porta **no puntúan** (ver
+pendiente, las victorias de quien lo porta **no suman los 2 puntos del objetivo
+Victorias ni el bono de eventos**, aunque la partida **sí cuenta** para el resto de
+objetivos, `wins`, `matches`, `streak` y los desempates (ver
 [Exclusión de partidas](#exclusión-de-partidas)). La desventaja se cumple sola: con
-la primera partida posterior que la respete, que el worker detecta en el resumen de la
-partida (ver [Cumplimiento automático](#cumplimiento-automático)). El admin conserva
-el cumplimiento manual como respaldo.
+la primera **victoria** posterior que la respete, que el worker detecta en el resumen
+de la partida (ver [Cumplimiento automático](#cumplimiento-automático)). Una derrota
+no cumple ninguna. El admin conserva el cumplimiento manual como respaldo.
 
 ## Modo configurable
 
@@ -51,9 +53,9 @@ servidor y las Server Actions.
 
 | `kind` | Nombre | Se obtiene con la primera victoria del día UTC por... |
 |---|---|---|
-| `RELIQUIA` | Reliquia pagana | victoria sagrada o religiosa, o retirada del rival con 3 minutos o menos |
+| `RELIQUIA` | Reliquia pagana | victoria sagrada o religiosa |
 | `MONEDA` | Moneda del Rey falsificada | conquista (incluida la eliminación) |
-| `MONUMENTO` | Monumento | maravilla, o retirada del rival de más de 3 y hasta 5 minutos |
+| `MONUMENTO` | Monumento | victoria por maravilla |
 
 ### Desventajas
 
@@ -102,14 +104,11 @@ no existe: un premio histórico con ese id solo se puede cerrar a mano.
 
   El mapeo es deliberadamente **tolerante**: los literales de la victoria sagrada y la
   maravilla no están confirmados (sí los de `"Surrender"`, `"Conquest"` y
-  `"Elimination"`). Una retirada normal no otorga objeto, y un motivo desconocido o
-  `null` tampoco: no se crea nada.
-- **Retirada temprana.** Una `"Surrender"` reparte objeto según lo que duró la
-  partida, en dos bandas que **no se solapan**: con **3 minutos o menos** cuenta como
-  victoria sagrada (reliquia); **más de 3 y hasta 5 minutos**, como victoria por
-  maravilla (monumento). Es una renuncia a pelear esa partida, aunque no haya reliquias
-  ni maravilla de por medio. Se decide con `Match.durationSeconds`; sin duración no se
-  aplica y la retirada no da nada.
+  `"Elimination"`). Un motivo desconocido o `null` no crea nada.
+- **La rendición no da objeto.** Una `"Surrender"` no reparte reliquia ni monumento.
+  La regla de la retirada temprana se retiró porque el resumen no trae el estado de la
+  victoria sagrada ni el de la maravilla, así que no se puede saber cuánto faltaba
+  para completarlas. Si se encuentra una forma calculable, se recuperará.
 - **Un objeto por tipo y día.** El segundo ganador del día de un tipo ya otorgado no
   crea fila: la regla la sostiene el índice único `(kind, day)`.
 
@@ -235,13 +234,14 @@ de lo que pasó dentro (`Match.summaryObjectFacts`, forma en
 
 Las evalúa `penaltySatisfied()` (`src/lib/object-penalties.ts`), que es pura y
 devuelve `true` (cumple), `false` (incumple) o `null` (**no hay datos**: ni cumple ni
-incumple).
+incumple). **Solo una victoria puede cumplir**: en una derrota devuelve `false` sin
+mirar los hechos, aunque la condición se cumpliera.
 
 | `penaltyId` | Cumple si… | Sale de |
 |---|---|---|
 | `sin-guarecer-reliquias` | no hay ningún depósito de reliquia (`*DepositRelic*`); las recogidas (`pickupRelic`) no cuentan | `actions` |
 | `sin-unidades-monasterio` | no se terminó ninguna unidad de monasterio después del segundo 0 | `buildOrder` |
-| `sin-victoria-sagrada` | ganó con un motivo que no es sagrado ni religioso, o perdió | `result`, `winReason` |
+| `sin-victoria-sagrada` | ganó con un motivo que no es sagrado ni religioso | `result`, `winReason` |
 | `sin-2tc` | en ningún instante hubo dos centros urbanos activos: 1 en el segundo 0, y se aplican construcciones y destrucciones en orden | `buildOrder` |
 | `sin-militares-5min` | no se terminó ninguna unidad de combate entre 1 y 300 segundos | `buildOrder` |
 | `sin-barcos-pesqueros` | no se terminó ningún barco pesquero | `buildOrder` |
@@ -249,9 +249,9 @@ incumple).
 | `victoria-minuto-25` | ganó y la partida duró **1500 segundos o más** | `result`, `durationSeconds` |
 | `sin-fuerte-toda-la-partida` | **no se evalúa**: retirada (ver [Desventajas](#desventajas)) | — |
 
-- Solo cuentan las partidas del portador. Las desventajas que miran el resumen se
-  cumplen por lo que pasó en la partida, gane o pierda; `sin-victoria-sagrada` se
-  cumple también con una derrota, y `victoria-minuto-25` es la única que exige ganar.
+- Solo cuentan las partidas del portador y **solo las victorias cumplen**: una
+  derrota no cierra ninguna desventaja, se respete o no la condición. Una derrota sin
+  resumen, por eso, ya no detiene el recorrido: no puede cumplir nada.
 - Un centro urbano **reconstruido tras derribar el anterior** cumple `sin-2tc`; dos
   solapados no. En el mismo segundo, la destrucción se aplica antes que la
   construcción.
@@ -304,7 +304,7 @@ arranque (la unidad inicial, el centro urbano de salida) no se creó en la parti
    cerró algún objeto, sí.
 
 `autoFulfillObjectAwards()` recorre los premios pendientes con portador y, en cada
-uno, las partidas que ese premio tiene excluidas (`excludedByAwardId`, `startedAt >
+uno, las partidas que ese premio tiene marcadas (`excludedByAwardId`, `startedAt >
 heldSince`), **de la más antigua a la más nueva**:
 
 | Partida | Qué hace |
@@ -326,7 +326,7 @@ heldSince`), **de la más antigua a la más nueva**:
   siguiente que empiece, sí.
 - El worker **prioriza los summaries de los portadores** en la cola del resumen (ver
   [`OPERACION.md`](./OPERACION.md#resumen-de-partida)): sin el de su partida no se
-  puede cerrar el objeto, y mientras siga abierto sus partidas no puntúan.
+  puede cerrar el objeto, y mientras siga abierto sus victorias no cobran los puntos de victoria.
 
 ### El respaldo manual del admin
 
@@ -437,7 +437,7 @@ deja de estar pendiente y desaparece del listado. El error se queda bajo el bot�
   (`sameTargetBlocked()`). Las reglas se leen de `src/lib/objects.ts`, no se reescriben
   en la página.
 - **El cumplimiento** trae solo las partidas del portador posteriores a `heldSince`,
-  con fecha, rival, mapa, resultado y si la partida cuenta o está excluida por este
+  con fecha, rival, mapa, resultado y si la partida lleva la marca de este
   objeto o por otro. Es el **respaldo** del automático: sirve para una partida sin
   resumen o para corregir. El aviso recuerda que la partida elegida y las posteriores
   vuelven a puntuar y las anteriores no.
@@ -537,7 +537,7 @@ español como el resto de sus campos— y la forma de la desventaja:
 | Papel | Cuándo | Qué enseña |
 |---|---|---|
 | `throwable` / `lanzable` | El portador es el **ganador original** y no lo ha lanzado nunca | Puede lanzarlo: el icono es un objeto en su mano |
-| `disadvantage` / `desventaja` | Se lo lanzaron, o lo lanzó y **se le devolvió** | Le toca cumplir la desventaja: sus partidas no puntúan hasta que la cumpla |
+| `disadvantage` / `desventaja` | Se lo lanzaron, o lo lanzó y **se le devolvió** | Le toca cumplir la desventaja: sus victorias no pagan los puntos de victoria hasta que la cumpla |
 
 - **Activo** es `exitedAt` a `null`. Un premio cerrado (cumplido o retirado) no se pinta.
 - Solo se publica el del **portador** (`holderId`): a quien ya lo lanzó no le queda nada.
@@ -604,33 +604,37 @@ espacio con el texto. La lectura vive en
 
 ## Exclusión de partidas
 
-Mientras un objeto está pendiente, las partidas del portador **no puntúan** ni dan
-objetivos (`isMatchBlocked()`). La comparación es con `startedAt` y **estricta** en
-los dos bordes:
+Mientras un objeto está pendiente, las partidas del portador **siguen contando** para
+la clasificación: solo sus **victorias** dejan de pagar los 2 puntos del objetivo
+`victorias` y el bono de eventos. Cuentan para el resto de objetivos, para `wins`,
+`matches`, `streak` y los desempates. La comparación es con `startedAt` y **estricta**
+en los dos bordes:
 
-| Partida del portador | ¿Excluida? |
+| Partida del portador | ¿Marcada? |
 |---|---|
 | `startedAt <= heldSince` | No: ya estaba jugando cuando llegó el objeto, o es la partida que se lo dio |
 | `startedAt > heldSince` y `exitedAt` a `null` | Sí: el objeto sigue pendiente |
 | `startedAt > heldSince` y `startedAt < exitedAt` | Sí: cayó dentro de la ventana |
 | `startedAt >= exitedAt` | No: la ventana ya se cerró |
 
-La exclusión se **materializa** en `Match.excludedByAwardId`: `applyObjectBlocks()`
-marca las partidas del portador que caen dentro de la ventana y el motor añade
-`excludedByAwardId IS NULL` a su regla única
-([`ranked-match.ts`](../src/lib/ranked-match.ts)), en las tres traducciones: el
-`where` de Prisma, el predicado SQL y `countsAsRanked()`. Una partida marcada no
-suma puntos ni victorias ni objetivos, aunque siga guardada y visible en el panel.
+La marca se **materializa** en `Match.excludedByAwardId`: `applyObjectBlocks()` marca
+las partidas del portador que caen dentro de la ventana y el motor la consulta con
+`paysVictoryPoints()` / `victoryPointsSql()`
+([`ranked-match.ts`](../src/lib/ranked-match.ts)), solo para el objetivo `victorias` y
+el bono de eventos. **No** forma parte de la regla de partida clasificatoria
+(`countsAsRanked()`, `rankedMatchWhere()`, `rankedMatchSql()`): una partida marcada se
+sigue publicando y sigue sumando en todo lo demás.
 
-La desventaja se da por **cumplida** con la primera partida que la respeta
+La desventaja se da por **cumplida** con la primera **victoria** que la respeta
 (`autoFulfillObjectAwards()` elige esa partida con el resumen; el admin puede marcarla
 a mano como respaldo): `fulfillObject()` cierra `exitedAt` en su `startedAt`,
 desbloquea las partidas del portador con ese `excludedByAwardId` y `startedAt >=
-exitedAt` —la que cumple **cuenta**— y la siguiente vuelve a puntuar. Si el jugador
-estaba en partida cuando el objeto le llegó, no le afecta hasta la siguiente. La regla
-de qué cuenta como partida clasificatoria sigue siendo la de
+`exitedAt` —la que cumple **vuelve a cobrar**— y la siguiente también. Las anteriores
+siguen marcadas: cuentan para los objetivos, pero no pagan los puntos de victoria. Si
+el jugador estaba en partida cuando el objeto le llegó, no le afecta hasta la
+siguiente. La regla de qué cuenta como partida clasificatoria sigue siendo la de
 [`PUNTUACION.md`](./PUNTUACION.md#qué-cuenta-como-partida-clasificatoria); esto solo
-añade una exclusión encima.
+decide qué victorias cobran.
 
 **Limitación conocida.** `applyObjectBlocks()` solo recorre ventanas **abiertas**.
 Una partida que llega a la base **después** de cerrar la ventana (por un relleno
@@ -653,8 +657,8 @@ histórico de ventanas que este diseño evita a propósito.
   pisan.
 - **Evaluación de las desventajas:** `npx vitest run tests/unit/lib/object-penalties.test.ts`.
   Matriz de las nueve reglas con un caso que cumple y otro que incumple, los dos bordes
-  (300 s y 1500 s), el 2TC reconstruido frente al solapado y el `null` cuando faltan
-  datos.
+  (300 s y 1500 s), el 2TC reconstruido frente al solapado, el `null` cuando faltan
+  datos y que una derrota no cumple ninguna.
 - **Avisos y orden del desplegable:** `npx vitest run tests/unit/lib/object-announcements.test.ts
   tests/unit/lib/object-awards.test.ts`. Cubren los textos de los tres avisos, el
   formato de la probabilidad y el orden por puesto de los destinos de lanzamiento,
@@ -681,8 +685,9 @@ histórico de ventanas que este diseño evita a propósito.
 - **Una fila concreta:** `ObjectAward` dice quién lo ganó (`winnerId`,
   `winnerMatchId`), quién lo tiene (`holderId`, `heldSince`), si sigue pendiente
   (`exitedAt`) y con qué partida se cumplió (`satisfiedByMatchId`); `ObjectThrow`
-  dice cada lanzamiento y `Match.excludedByAwardId` qué partidas dejó fuera. La
-  desventaja es `penaltyId`, que se resuelve contra el catálogo.
+  dice cada lanzamiento y `Match.excludedByAwardId` qué partidas dejó sin pagar los
+  puntos de victoria. La desventaja es `penaltyId`, que se resuelve contra el
+  catálogo.
 
 ## Puesta en marcha manual
 
