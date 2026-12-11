@@ -6,7 +6,7 @@ import { ObjectKind } from "@/generated/prisma/enums";
  *
  * Un objeto se gana con una victoria del día y reparte una **desventaja** a quien lo
  * porta. Este módulo decide **quién lo gana**, **qué desventaja le toca** y **qué
- * partidas no puntúan** mientras lo tiene; no escribe nada, no lee la base y no
+ * partidas deja sin los puntos de victoria** mientras lo tiene; no escribe nada, no lee la base y no
  * mira el reloj: las fechas y el azar entran por parámetro. La mecánica completa,
  * con las tablas y los ejemplos, está en `docs/OBJETOS.md`.
  *
@@ -25,12 +25,14 @@ import { ObjectKind } from "@/generated/prisma/enums";
  *    La desventaja sigue pendiente y se cumple como cualquier otra. Si no se devuelve,
  *    el portador pasa a ser el objetivo, con `heldSince` en el instante del lanzamiento
  *    y `exitedAt` cerrado para el portador anterior.
- * 4. Mientras un objeto está pendiente, **las partidas del portador no puntúan**
- *    (`isMatchBlocked()`): quedan fuera de la clasificación y de los objetivos. La
- *    desventaja se da por **cumplida** con la primera partida posterior que la
- *    respete —lo decide el worker con los hechos del summary, `object-penalties.ts`—
- *    o a mano el admin como respaldo: esa partida cuenta y `exitedAt` se cierra en
- *    su `startedAt`, así que la siguiente vuelve a puntuar.
+ * 4. Mientras un objeto está pendiente, **las victorias del portador no suman los
+ *    puntos de victoria** ni el bono de eventos (`isMatchBlocked()`), aunque la
+ *    partida **sí cuenta** para el resto de objetivos, `wins`, `matches`, `streak`
+ *    y los desempates. La desventaja se da por **cumplida** con la primera
+ *    **victoria** posterior que la respete —lo decide el worker con los hechos del
+ *    summary, `object-penalties.ts`— o a mano el admin como respaldo: esa partida
+ *    vuelve a cobrar y `exitedAt` se cierra en su `startedAt`, así que la siguiente
+ *    también.
  * 5. Si el jugador estaba **en partida** cuando el objeto le llegó, no le afecta
  *    hasta la siguiente: la comparación es `startedAt > heldSince`, estricta.
  *
@@ -49,6 +51,14 @@ import { ObjectKind } from "@/generated/prisma/enums";
  * `"Sacred Victory"`, `"Religious Victory"` o `"Victoria sagrada"` caigan del mismo
  * lado sin tener que acertar el literal exacto; cuando se confirme, se aprieta el
  * mapeo y se ajustan sus tests.
+ *
+ * ## La rendición no da objeto
+ *
+ * Una `"Surrender"` **no otorga ningún objeto**: solo lo dan los tres motivos del
+ * catálogo. La regla que repartía reliquia o monumento por retirada temprana se
+ * retiró porque el resumen de AoE4World no trae el estado de la victoria sagrada ni
+ * el de la maravilla, así que no se puede saber cuánto faltaba para completarlas. Si
+ * algún día hay una forma calculable, se recuperará aquí.
  */
 
 /** Una desventaja del catálogo: el id que se guarda y su texto. */
@@ -88,7 +98,7 @@ export const OBJECT_CATALOG: Record<ObjectKind, ObjectDefinition> = {
   [ObjectKind.RELIQUIA]: {
     kind: ObjectKind.RELIQUIA,
     name: "Reliquia pagana",
-    obtainedBy: "victoria sagrada o religiosa, o retirada del rival con 3 minutos o menos",
+    obtainedBy: "victoria sagrada o religiosa",
     penalties: [
       { id: "sin-guarecer-reliquias", text: "No se pueden guarecer reliquias." },
       { id: "sin-unidades-monasterio", text: "No se pueden crear unidades del monasterio." },
@@ -111,7 +121,7 @@ export const OBJECT_CATALOG: Record<ObjectKind, ObjectDefinition> = {
   [ObjectKind.MONUMENTO]: {
     kind: ObjectKind.MONUMENTO,
     name: "Monumento",
-    obtainedBy: "maravilla, o retirada del rival de más de 3 y hasta 5 minutos",
+    obtainedBy: "victoria por maravilla",
     penalties: [
       { id: "sin-fuertes", text: "No se pueden construir fuertes." },
       { id: "victoria-minuto-25", text: "Debes ganar la partida a partir del minuto 25." },
@@ -206,32 +216,6 @@ const WIN_REASON_TOKENS: readonly (readonly [ObjectKind, readonly string[]])[] =
 ];
 
 /**
- * Tokens de una **retirada**. `"Surrender"` es el literal que publica AoE4World y
- * los demás están por si algún día llega traducido o como `"Resign"`.
- */
-const SURRENDER_TOKENS: readonly string[] = ["surrender", "resign", "rendicion", "retirad"];
-
-/**
- * Segundos de partida con los que una retirada del rival cuenta como victoria
- * sagrada (issue 226).
- *
- * Rendirse antes del minuto 3 es una renuncia a pelear la partida religiosa: quien se
- * retira con tres minutos o menos jugados le da al rival el objeto de la victoria
- * sagrada sin que la partida haya llegado a tener reliquias en juego.
- */
-const SURRENDER_SACRED_SECONDS = 3 * 60;
-
-/**
- * Segundos de partida con los que una retirada del rival cuenta como victoria por
- * maravilla (issue 227).
- *
- * Las dos reglas forman **bandas** y no se solapan: con 3 minutos o menos la
- * retirada da la reliquia (sagrada), que es la condición más exigente; con más de 3 y
- * hasta 5, el monumento. Una retirada por encima de los 5 minutos ya no da objeto.
- */
-const SURRENDER_WONDER_SECONDS = 5 * 60;
-
-/**
  * Qué objeto se gana con un motivo de victoria, o `null` si no mapea.
  *
  * Se compara por **tokens** y sin distinguir mayúsculas ni acentos: el payload trae
@@ -240,19 +224,22 @@ const SURRENDER_WONDER_SECONDS = 5 * 60;
  * tolerante que exigir la cadena exacta y no puede confundir dos motivos entre sí
  * porque los tokens de los tres objetos no se solapan.
  *
- * Una **retirada** no da objeto por sí sola, pero sí cuenta como victoria si fue muy
- * temprana, con dos bandas que no se solapan (issues 226 y 227): 3 minutos o menos,
- * la reliquia; más de 3 y hasta 5, el monumento (`SURRENDER_SACRED_SECONDS` y
- * `SURRENDER_WONDER_SECONDS`). Para eso hace falta la duración de la partida; sin ella
- * (`null`) la retirada no mapea.
- *
- * `null` significa "no hay resumen, no traía motivo o la retirada no fue temprana", no
- * "sin motivo".
+ * Una **rendición** (`"Surrender"`) **no da objeto**: la regla de la retirada
+ * temprana se retiró porque el resumen no permite saber cuánto faltaba para la
+ * victoria sagrada o la maravilla. `null` significa "no hay resumen, no traía motivo
+ * o el motivo no reparte objeto", no "sin motivo".
  */
 export function objectKindForWinReason(
   winReason: string | null,
-  durationSeconds: number | null = null,
+  /**
+   * Se acepta por compatibilidad con las filas de `Match`, que lo traen, pero ya
+   * **no se lee**: la retirada temprana no reparte objeto.
+   */
+  durationSeconds?: number | null,
 ): ObjectKind | null {
+  // Se acepta por compatibilidad, pero la rendición ya no reparte objeto.
+  void durationSeconds;
+
   if (winReason === null) {
     return null;
   }
@@ -263,11 +250,7 @@ export function objectKindForWinReason(
     tokens.some((token) => normalized.includes(token)),
   );
 
-  if (match !== undefined) {
-    return match[0];
-  }
-
-  return surrenderObjectKind(normalized, durationSeconds);
+  return match === undefined ? null : match[0];
 }
 
 /** El motivo de la victoria en minúsculas y sin acentos, para comparar por tokens. */
@@ -298,33 +281,6 @@ export function isSacredWinReason(winReason: string | null): boolean {
 }
 
 /**
- * Qué objeto da una retirada, según lo que duró la partida.
- *
- * Solo las retiradas muy tempranas reparten objeto: una retirada normal no da nada y
- * `durationSeconds` en `null` no permite decidir, así que tampoco.
- */
-function surrenderObjectKind(
-  normalizedWinReason: string,
-  durationSeconds: number | null,
-): ObjectKind | null {
-  const isSurrender = SURRENDER_TOKENS.some((token) => normalizedWinReason.includes(token));
-
-  if (!isSurrender || durationSeconds === null) {
-    return null;
-  }
-
-  if (durationSeconds <= SURRENDER_SACRED_SECONDS) {
-    return ObjectKind.RELIQUIA;
-  }
-
-  if (durationSeconds <= SURRENDER_WONDER_SECONDS) {
-    return ObjectKind.MONUMENTO;
-  }
-
-  return null;
-}
-
-/**
  * Una partida candidata a otorgar un objeto.
  *
  * Tiene que llegar **ya filtrada** como clasificatoria y con `result` de victoria:
@@ -349,8 +305,8 @@ export type AwardMatch = {
   /**
    * Duración de la partida en segundos, o `null` si no se conoce.
    *
-   * Solo la usa la regla de la retirada temprana (issues 226 y 227): sin duración no
-   * se puede saber si el rival se rindió dentro del margen.
+   * Se conserva de la fila por si una regla futura la necesita, pero hoy no decide
+   * nada: la retirada temprana ya no reparte objeto.
    */
   durationSeconds: number | null;
 };
@@ -408,7 +364,7 @@ export function pickDailyAwards(
   const byKey = new Map<string, { kind: ObjectKind; day: Date; match: AwardMatch }>();
 
   for (const match of matches) {
-    const kind = objectKindForWinReason(match.winReason, match.durationSeconds);
+    const kind = objectKindForWinReason(match.winReason);
 
     if (kind === null) {
       continue;
@@ -554,22 +510,25 @@ export type ObjectWindow = {
 };
 
 /**
- * Si una partida del portador no puntúa por tener el objeto.
+ * Si una partida del portador queda **sin los puntos de victoria** por tener el
+ * objeto. La partida sigue contando para los objetivos, `wins`, `matches`, `streak`
+ * y los desempates: lo único que no cobra es el objetivo `victorias` y el bono de
+ * eventos (`paysVictoryPoints()` en `ranked-match.ts`).
  *
  * | Partida | Regla |
  * |---|---|
- * | `startedAt <= heldSince` | **No** queda excluida: el jugador ya estaba jugando (o la partida es la que le dio el objeto) |
- * | `startedAt > heldSince` y `exitedAt = null` | Excluida: el objeto sigue pendiente |
- * | `startedAt > heldSince` y `startedAt < exitedAt` | Excluida: cayó dentro de la ventana |
- * | `startedAt >= exitedAt` | **No** queda excluida: la ventana ya se cerró (la partida que cumple la desventaja cuenta) |
+ * | `startedAt <= heldSince` | **No** queda marcada: el jugador ya estaba jugando (o la partida es la que le dio el objeto) |
+ * | `startedAt > heldSince` y `exitedAt = null` | Marcada: el objeto sigue pendiente |
+ * | `startedAt > heldSince` y `startedAt < exitedAt` | Marcada: cayó dentro de la ventana |
+ * | `startedAt >= exitedAt` | **No** queda marcada: la ventana ya se cerró (la partida que cumple la desventaja cobra) |
  *
  * Las dos comparaciones son **estrictas** a propósito. En `heldSince` porque una
  * partida empezada justo cuando llega el objeto ya estaba en marcha; en `exitedAt`
  * porque esa marca es el `startedAt` de la partida que cumple la desventaja, y esa
- * partida tiene que contar.
+ * partida tiene que cobrar.
  *
- * El bloqueo no borra ni revierte nada: es la regla que el motor consultará para
- * dejar la partida fuera de puntos y objetivos mientras el objeto siga pendiente.
+ * La marca no borra ni revierte nada: es la regla que el motor consulta para decidir
+ * qué victorias pagan mientras el objeto siga pendiente.
  */
 export function isMatchBlocked(matchStartedAt: Date, award: ObjectWindow): boolean {
   if (award.heldSince === null) {

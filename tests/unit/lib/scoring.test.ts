@@ -1009,6 +1009,24 @@ describe("computeEventBonuses: victorias dentro de un evento", () => {
 
     expect(bonos.size).toBe(0);
   });
+  it("una victoria con la desventaja de objeto pendiente no cobra bono", () => {
+    // La partida cuenta para los objetivos, pero no paga ni los puntos de victoria
+    // ni el extra del evento: el bono sale de las victorias que `paysVictoryPoints`.
+    const bonos = computeEventBonuses(
+      [
+        { ...fila("a", "2026-09-20T18:00:00.000Z"), paysVictoryPoints: false },
+        fila("a", "2026-09-20T18:30:00.000Z"),
+      ],
+      [CLASICO],
+      SIN_ESTADO,
+      2,
+    );
+
+    expect(bonos.get("a")).toEqual({
+      points: 2,
+      awards: { clasico: { points: 2, wins: 1, multiplier: 2 } },
+    });
+  });
 
   it("el extra es `pointsPerWin × (multiplier - 1)`", () => {
     const x3: EditionEvent = { ...CLASICO, id: "triple", multiplier: 3 };

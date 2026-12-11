@@ -100,8 +100,9 @@ export default async function ObjectivesPage({
         <p className="mt-1 max-w-[72ch] text-sm text-muted">
           Un objeto es la carga que se gana con ciertas victorias y reparte una
           desventaja: no se cobra ni reparte puntos, así que no aparece en este
-          catálogo. Mientras un participante la tiene pendiente, sus partidas tampoco
-          cuentan para ningún objetivo.{" "}
+          catálogo. Mientras un participante la tiene pendiente, sus victorias no
+          pagan el objetivo Victorias ni el bono de eventos, pero sus partidas sí
+          cuentan para estos objetivos. La desventaja se cumple solo ganando.{" "}
           <Link href="/reglas#objetos">Reglas de los objetos</Link>.
         </p>
       </section>

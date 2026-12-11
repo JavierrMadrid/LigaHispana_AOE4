@@ -16,6 +16,13 @@ import { isSacredWinReason } from "@/lib/objects";
  * | `false` | La partida **incumple**: no la cierra, y el worker mira la siguiente |
  * | `null` | No hay **datos suficientes**: ni cumple ni incumple, y el worker se detiene |
  *
+ * **Solo las victorias cumplen.** Una desventaja se juega para ganarla: una derrota
+ * no cierra ninguna, se cumpla o no la condición sobre el resumen, y se devuelve
+ * `false` (la partida sí se pudo evaluar, simplemente no cumple) sin leer siquiera
+ * los hechos. Por eso una derrota sin resumen ya no detiene el recorrido: no puede
+ * cumplir nada, así que el worker sigue con la siguiente. Una partida **en curso**
+ * (`result` a `null`) no decide nada y sigue devolviendo `null`.
+ *
  * El tercer valor es la parte importante. "No se pudo leer el summary" no es "no hizo
  * dos centros urbanos": dar por cumplida una desventaja con un dato ausente cerraría
  * el objeto sobre una partida que quizá la incumplía, y esa partida y las siguientes
@@ -64,6 +71,16 @@ export function penaltySatisfied(
   facts: ObjectFacts | null,
   match: PenaltyMatchFacts,
 ): boolean | null {
+  // Solo se cumple ganando. Una partida en curso no decide; una derrota no cumple
+  // ninguna desventaja y no hace falta leer los hechos para saberlo.
+  if (match.result === null) {
+    return null;
+  }
+
+  if (match.result !== "WIN") {
+    return false;
+  }
+
   switch (penaltyId) {
     case "sin-guarecer-reliquias":
       return facts === null || facts.relicDeposits === null
@@ -112,21 +129,13 @@ export function penaltySatisfied(
 }
 
 /**
- * `sin-victoria-sagrada`: si ganó, que no fuera sagrada; una derrota cumple.
+ * `sin-victoria-sagrada`: la victoria no fue sagrada ni religiosa.
  *
- * Una partida en curso (`result` a `null`) no decide nada. Sin `winReason` en una
- * victoria tampoco: el payload pudo no traerlo y no se puede afirmar que la victoria
- * fuera normal.
+ * Solo llega aquí una victoria (`penaltySatisfied()` ya descartó lo demás). Sin
+ * `winReason` no decide: el payload pudo no traerlo y no se puede afirmar que la
+ * victoria fuera normal.
  */
 function satisfiesNoSacredVictory(match: PenaltyMatchFacts): boolean | null {
-  if (match.result === null) {
-    return null;
-  }
-
-  if (match.result !== "WIN") {
-    return true;
-  }
-
   if (match.winReason === null) {
     return null;
   }
@@ -137,18 +146,9 @@ function satisfiesNoSacredVictory(match: PenaltyMatchFacts): boolean | null {
 /**
  * `victoria-minuto-25`: victoria y al menos 25 minutos de partida.
  *
- * Es la única desventaja que **exige** ganar: una derrota la incumple, no la cumple.
- * Con una duración desconocida no se puede decidir.
+ * Solo llega aquí una victoria. Con una duración desconocida no se puede decidir.
  */
 function satisfiesLateVictory(match: PenaltyMatchFacts): boolean | null {
-  if (match.result === null) {
-    return null;
-  }
-
-  if (match.result !== "WIN") {
-    return false;
-  }
-
   if (match.durationSeconds === null) {
     return null;
   }

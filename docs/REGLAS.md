@@ -72,27 +72,30 @@ encendido, y solo se puede encender antes de que empiece el torneo (ver
 | **Moneda del Rey falsificada** | conquista (incluida la eliminación) |
 | **Monumento** | maravilla |
 
-Una **retirada temprana** del rival también lo otorga, según la duración de la partida: **3 minutos o
-menos**, como victoria sagrada (reliquia); **más de 3 y hasta 5 minutos**, como victoria por maravilla
-(monumento). Pasados los 5 minutos no da objeto. Hay **un objeto de cada tipo por día UTC**.
+Una **rendición** del rival (`Surrender`) **no otorga ningún objeto**. La regla que la repartía por
+retirada temprana se retiró porque el resumen de la partida no permite saber cuánto faltaba para la
+victoria sagrada o la maravilla; si aparece una forma calculable, se recuperará. Hay **un objeto de cada
+tipo por día UTC**.
 
 Cada objeto sortea **una** de las desventajas de su catálogo. Se comprueba con el **resumen de la
-partida**:
+partida** y **solo se cumple ganando**: una derrota no cierra ninguna desventaja, respete o no la
+condición.
 
 | Objeto | Desventaja | Qué prohíbe | Cumple cuando |
 |---|---|---|---|
 | Reliquia pagana | `sin-guarecer-reliquias` | Guarecer reliquias | No hay ningún depósito de reliquia en la partida; recoger una reliquia no cuenta |
 | Reliquia pagana | `sin-unidades-monasterio` | Crear unidades del monasterio | No se termina ninguna unidad del monasterio |
-| Reliquia pagana | `sin-victoria-sagrada` | Ganar por victoria sagrada o religiosa | Se pierde, o se gana con otro motivo |
+| Reliquia pagana | `sin-victoria-sagrada` | Ganar por victoria sagrada o religiosa | Se gana con otro motivo |
 | Moneda del Rey falsificada | `sin-2tc` | Tener dos centros urbanos activos a la vez | Nunca hay dos activos a la vez; reconstruir tras derribar se admite |
 | Moneda del Rey falsificada | `sin-militares-5min` | Crear unidades de combate en los cinco primeros minutos | No se termina ninguna unidad de combate entre el segundo 1 y el 300 |
 | Moneda del Rey falsificada | `sin-barcos-pesqueros` | Crear barcos pesqueros | No se termina ningún barco pesquero |
 | Monumento | `sin-fuertes` | Construir un fuerte, el Keep genérico | No se construye ninguno en toda la partida |
 | Monumento | `victoria-minuto-25` | Ganar antes del minuto 25 | Se gana con 25 minutos o más de partida |
 
-Mientras la desventaja está pendiente, las partidas del portador **no puntúan** ni cuentan para los
-objetivos. La partida que ya estaba en juego cuando le llegó el objeto no se ve afectada; la siguiente
-que empiece, sí.
+Mientras la desventaja está pendiente, las victorias del portador **no suman los 2 puntos del objetivo
+Victorias ni el bono de un evento**, pero la partida **sí cuenta** para el resto de objetivos, para su
+balance de victorias y derrotas, para su racha y para los desempates. La partida que ya estaba en juego
+cuando le llegó el objeto no se ve afectada; la siguiente que empiece, sí.
 
 El portador **lanza** el objeto a otro participante con el comando `/lanzar-objeto` de Discord (el panel
 permite el mismo lanzamiento como respaldo). El lanzamiento es definitivo y puede devolverse. La
@@ -115,12 +118,11 @@ Al ganarlo, el portador recibe un privado con la desventaja y el comando para la
 lanzamiento no se devuelve, el objetivo recibe otro con la desventaja y el aviso de que la partida ya
 en juego no se ve afectada y la siguiente sí.
 
-La desventaja se da por **cumplida** con la primera partida posterior que la respete, según el resumen
-de la partida; desde esa partida el portador vuelve a puntuar. Las desventajas que miran el resumen se
-cumplen por lo que pasó en la partida, gane o pierda el portador; `sin-victoria-sagrada` se cumple
-también con una derrota, y `victoria-minuto-25` es la única que exige ganar. Una partida sin resumen
-suficiente no cumple ni incumple: el objeto sigue pendiente, y la organización puede darlo por cumplido
-**a mano** (partida sin resumen, resumen ilegible o corrección).
+La desventaja se da por **cumplida** con la primera **victoria** posterior que la respete, según el
+resumen de la partida; desde esa partida el portador vuelve a cobrar los puntos de victoria. Una derrota
+no cumple ninguna desventaja, se respete o no la condición, así que no cierra el objeto. Una partida sin
+resumen suficiente no cumple ni incumple: el objeto sigue pendiente, y la organización puede darlo por
+cumplido **a mano** (partida sin resumen, resumen ilegible o corrección).
 
 Apagar el modo **levanta las exclusiones** pendientes y no borra el histórico.
 

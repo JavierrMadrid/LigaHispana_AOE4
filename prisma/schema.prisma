@@ -750,8 +750,9 @@ model Match {
   streamManualUrl        String?
   streamManualAt         DateTime?
   // Puntos que esta partida aporta según el ruleset activo: hoy
-  // `DEFAULT_RULESET.pointsPerWin` en cada victoria clasificatoria resuelta y 0 en
-  // el resto. El motor es el único que lo escribe, y solo en las filas cuyo valor
+  // `DEFAULT_RULESET.pointsPerWin` en cada victoria clasificatoria resuelta que
+  // además no esté excluida por una desventaja de objeto pendiente, y 0 en el
+  // resto. El motor es el único que lo escribe, y solo en las filas cuyo valor
   // cambia (ver `recomputeScores` en `src/lib/scoring.ts`).
   points            Int          @default(0)
   // Cuándo se dejó de contar esta partida para el torneo. `null` es el estado
@@ -769,16 +770,20 @@ model Match {
   // todo lo que tenga `revertedAt`, así que una partida revertida no da ni
   // victorias ni objetivos.
   revertedAt        DateTime?
-  // Partida excluida del torneo por una desventaja de objeto (`ObjectAward`),
-  // mientras el objeto estaba pendiente y la partida empezó después de que le
-  // llegara. `null` = cuenta (si cumple el resto de condiciones).
+  // Partida del portador de una desventaja de objeto (`ObjectAward`) que todavía
+  // no la había cumplido: empezó después de que le llegara y el premio seguía
+  // pendiente. `null` = no hay desventaja que la marque.
   //
-  // **Por qué es una columna y no un cálculo en vivo.** El motor ya tiene un
-  // predicado central de "qué cuenta" (`rankedMatchSql()`), y la ventana del objeto
+  // **No excluye la partida del torneo.** La partida cuenta para los objetivos,
+  // `wins`, `matches`, `streak` y los desempates; solo deja de cobrar los puntos
+  // de victoria (`Match.points` a 0) y el bono de evento. La regla en memoria y en
+  // SQL vive en `paysVictoryPoints()` / `victoryPointsSql()`.
+  //
+  // **Por qué es una columna y no un cálculo en vivo.** La ventana del objeto
   // (`heldSince`/`exitedAt`) y su portador cambian con el tiempo: calcularlo en cada
-  // consulta obligaría a un `join` contra `ObjectAward` en las tres traducciones de
-  // la regla y a reescribir su forma. Con la marca, la regla sigue siendo una
-  // columna nula más y el bloqueo se materializa en la pasada del worker.
+  // consulta obligaría a un `join` contra `ObjectAward` en las consultas del motor
+  // y a reescribir su forma. Con la marca, el bloqueo se materializa en la pasada
+  // del worker y el motor la lee como un campo más.
   excludedByAwardId String?
   rawJson           Json
   createdAt         DateTime     @default(now())

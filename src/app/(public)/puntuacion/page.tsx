@@ -250,14 +250,6 @@ export default async function ScoringPage() {
               <li>
                 <Check size={16} aria-hidden="true" />
                 <span>
-                  No está excluida por un objeto pendiente: mientras el jugador porta
-                  una desventaja sin cumplir, sus partidas no puntúan.{" "}
-                  <Link href="/reglas#objetos">Reglas de los objetos</Link>.
-                </span>
-              </li>
-              <li>
-                <Check size={16} aria-hidden="true" />
-                <span>
                   En las partidas por equipos, ningún compañero está a dos
                   escalones o más de división del jugador.
                 </span>
@@ -273,6 +265,17 @@ export default async function ScoringPage() {
               conquistador), sin el subrango I/II/III. Así, un jugador en oro
               cuenta con compañeros en plata, oro o platino, y no con uno en
               bronce ni con uno en diamante.
+            </p>
+
+            <p className="scoring-note">
+              Mientras un jugador porta una desventaja sin cumplir, sus victorias no
+              suman{" "}
+              {pointsPerWin !== null
+                ? `los ${pointsPerWin} ${pointsPerWin === 1 ? "punto" : "puntos"} del objetivo Victorias`
+                : "los puntos del objetivo Victorias"}{" "}
+              ni el bono de eventos, pero la partida cuenta para el resto de objetivos
+              y para la clasificación. La desventaja se cumple solo ganando.{" "}
+              <Link href="/reglas#objetos">Reglas de los objetos</Link>.
             </p>
 
             <div className="scoring-modes">
