@@ -1262,6 +1262,7 @@ ni avisa.
   `streamEvidenceSamples`, `streamEvidenceVerified`, `streamEvidenceWithout` y
   `streamEvidenceError`. Un fallo **no** mueve `lastSuccessAt`: no poder comprobar un directo no ha
   parado ninguna partida.
+- **Idioma de la emisión.** La norma de `/reglas` exige que más del 50 % sea hablado en español (issue 272) y la inscripción en modo streamers lo anuncia antes de inscribirse. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mide el idioma, así que un directo en otro idioma no deja la partida sin verificar ni genera alerta nueva.
 - **Título de la emisión.** La norma de `/reglas` exige `#LaLigaHispana` en el título (issue 283) y recomienda el comando `!laligahispana` en el chat del canal. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mira el título en Twitch ni en Kick (usa la categoría) y en YouTube lo usa solo como señal del juego, así que un título sin el hashtag no deja la partida sin verificar ni genera alerta nueva.
 - **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo y,
   en Twitch/Kick, con la categoría del juego), no sanciona, no bloquea puntos y no publica la evidencia
@@ -1419,7 +1420,11 @@ cuentas**: `discordUserId`, o el `@usuario` resuelto por la lista de miembros.
 
 ## Avisos del torneo en Discord
 
-El bot manda mensajes a un canal (`DISCORD_ANNOUNCE_CHANNEL_ID`). Son de seis clases: los **hitos de
+El bot manda mensajes a un canal (`DISCORD_ANNOUNCE_CHANNEL_ID`). Todos salen con
+`SUPPRESS_EMBEDS`: Discord no antepone la tarjeta automática de cada enlace (issue 282) y
+el enlace queda clicable sin vista previa. Los privados no llevan el flag.
+
+Son de seis clases: los **hitos de
 la edición** (esta sección), los **avisos de los eventos puntuales** (recordatorios, inicio y fin; ver
 [Eventos puntuales](#eventos-puntuales)), el **informe diario de clasificación**, los **avisos de las
 acciones de administración** (las dos subsecciones de abajo), el **aviso de inscripción aceptada** (ver

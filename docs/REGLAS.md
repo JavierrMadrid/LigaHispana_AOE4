@@ -88,9 +88,9 @@ organización; las demás las comprueba la organización.
 | Norma | Cómo se controla |
 |---|---|
 | **Cuenta real y personal**: no se admiten cuentas *smurf* (alternativas o de segunda cuenta). | Organización |
-| **Partidas de posicionamiento**: hay que haber completado las **5 partidas de posicionamiento** de ranked 1v1 de la temporada actual. | Organización |
+| **Partidas de posicionamiento**: hay que haber completado las **5 partidas de posicionamiento** de ranked 1v1 de la temporada actual **o de la anterior**. | Organización |
 | **Presencia en Discord**: permanecer en el servidor del torneo durante todo el torneo. | Alerta de Discord fuera del servidor |
-| **Retransmisión en directo**: declarar al menos un canal de Twitch, YouTube o Kick y emitir las partidas del torneo en directo por alguno de ellos, con `#LaLigaHispana` en el título de la emisión. Como recomendación, el comando `!laligahispana` en el chat del canal. | Organización; alerta de participante sin canal y alerta de partida sin evidencia **cuando la edición la exige** |
+| **Retransmisión en directo**: declarar al menos un canal de Twitch, YouTube o Kick y emitir las partidas del torneo en directo por alguno de ellos, con más del 50 % de la emisión hablado en español y `#LaLigaHispana` en el título de la emisión. Como recomendación, el comando `!laligahispana` en el chat del canal. | Organización; alerta de participante sin canal y alerta de partida sin evidencia **cuando la edición la exige** |
 | **Historial público**: mantener el historial de partidas de la cuenta en público. | Alerta de historial no público |
 | **Jugar hasta el final**: no abandonar ni perder a propósito para manipular el elo. | Alerta de partidas cortas |
 | **Sin rivales repetidos**: no repetir rival en 1v1 para acumular victorias. | Alerta de rival repetido |
@@ -115,6 +115,7 @@ interruptor de la configuración (`Setting["edition.config"]`). Cuando lo es:
 | Alta de la organización | Los mismos tres canales. |
 | Aprobación | Los tres canales o el `twitchUrl` que publica AoE4World como respaldo. |
 
+- **Idioma de la emisión**: más del 50 % debe ser hablado en español. Es una obligación de la norma: la organización la comprueba al revisar el directo o el VOD; la evidencia automática no la mide y no bloquea la verificación de una partida por el idioma.
 - **Título de la emisión**: debe incluir `#LaLigaHispana`. Es una obligación de la norma: la organización lo comprueba al revisar el directo o el VOD; la evidencia automática no lo exige para dar la partida por verificada. Como recomendación, sin obligación, se sugiere añadir el comando `!laligahispana` al chat del canal, para que quien vea el directo sepa que está siguiendo la liga.
 - El motor guarda **evidencia automática por partida**: si el canal estaba en directo durante la partida
   y, en Twitch y Kick, con categoría de Age of Empires IV. YouTube no publica categoría de juego y usa

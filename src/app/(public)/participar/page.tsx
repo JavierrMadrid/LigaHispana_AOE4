@@ -66,7 +66,7 @@ export default async function ParticipatePage({ searchParams }: PageProps<"/part
           organización antes de aprobarse, así que no aparecerás en la clasificación
           hasta entonces.
           {streamingRequired
-            ? " En esta edición la retransmisión es obligatoria y hay que declarar al menos un canal de directo."
+            ? " En esta edición la retransmisión es obligatoria, hay que declarar al menos un canal de directo y la mayor parte de la emisión debe ser en español."
             : null}
         </p>
       </header>

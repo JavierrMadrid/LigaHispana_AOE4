@@ -16,7 +16,16 @@ import type { DiscordHttpClient } from "./http";
  *
  * El `content` va como JSON y nunca lleva el token: el cliente ya deja el token en la
  * cabecera y no lo escribe en ningún mensaje de error.
+ *
+ * Todo mensaje al canal sale con el flag `SUPPRESS_EMBEDS` (issue 282): sin él,
+ * Discord genera una tarjeta automática por cada URL del texto —el enlace a la web
+ * del informe diario, el de una inscripción aceptada o el de una actuación— y esa
+ * tarjeta ocupa el canal entero para decir lo que el texto ya dice. El enlace sigue
+ * siendo clicable; lo que se quita es su vista previa.
  */
+
+/** Bit de `flags` que suprime la tarjeta automática de los enlaces del texto. */
+export const DISCORD_MESSAGE_FLAG_SUPPRESS_EMBEDS = 4;
 
 /**
  * Con qué menciones sale un mensaje.
@@ -64,7 +73,10 @@ export async function postChannelMessage(
     throw new Error("No hay ningún canal de Discord configurado para este aviso.");
   }
 
-  const json: Record<string, unknown> = { content };
+  const json: Record<string, unknown> = {
+    content,
+    flags: DISCORD_MESSAGE_FLAG_SUPPRESS_EMBEDS,
+  };
   const roles = options.mentionRoleIds ?? [];
 
   if (options.suppressMentions === true || roles.length > 0) {

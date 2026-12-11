@@ -167,7 +167,7 @@ export function RegistrationForm({
           Necesitas tu identificador de perfil de AoE4World. El nombre, el correo, el
           país y el Discord son obligatorios.{" "}
           {streamingRequired
-            ? "En esta edición la retransmisión también lo es: hay que declarar al menos un canal de Twitch, YouTube o Kick, y la organización comprueba la emisión durante las partidas."
+            ? "En esta edición la retransmisión también lo es: hay que declarar al menos un canal de Twitch, YouTube o Kick, la organización comprueba la emisión durante las partidas y más del 50 % de la emisión debe ser hablado en español."
             : "Los canales de directo (Twitch, YouTube y Kick) son opcionales y solo sirven para señalar tu emisión cuando juegas partidas de la liga."}
         </p>
         {/* Requisito de participación (F11): se explica aquí, no como un campo

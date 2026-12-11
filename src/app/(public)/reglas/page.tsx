@@ -353,7 +353,7 @@ export default async function RulesPage() {
                   Partidas de posicionamiento.
                 </strong>{" "}
                 Hay que haber completado las 5 partidas de posicionamiento de{" "}
-                <em>ranked</em> 1vs1 de la temporada actual.
+                <em>ranked</em> 1vs1 de la temporada actual o de la anterior.
               </li>
               <li>
                 <strong className="font-semibold text-foreground">
@@ -373,7 +373,8 @@ export default async function RulesPage() {
                   </strong>{" "}
                   Es obligatorio declarar al menos un canal de Twitch, YouTube o
                   Kick y emitir las partidas del torneo en directo por alguno de
-                  ellos. El título de la emisión debe incluir{" "}
+                  ellos. Más del 50 % de la emisión debe ser hablado en español.
+                  El título de la emisión debe incluir{" "}
                   <code className="font-mono text-[0.92em] font-semibold text-foreground">
                     #LaLigaHispana
                   </code>
