@@ -95,9 +95,11 @@ export default async function RulesPage() {
                 con su perfil de AoE4World.
               </p>
               <p>
-                Se juega en la misma ladder <em>ranked</em> del juego. No hay que
-                jugar amistosas ni apuntarse a nada: basta con jugar partidas{" "}
-                <em>ranked</em> con la cuenta dada de alta.
+                Se juega en la misma ladder <em>ranked</em> del juego: 1vs1 o por
+                equipos (2v2, 3v3 y 4v4). No hay que apuntarse a nada ni jugar
+                partidas aparte: basta con jugar <em>ranked</em> con la cuenta dada
+                de alta. El <em>quick match</em> y las partidas personalizadas no
+                cuentan.
               </p>
               <p>
                 Solo cuentan las partidas{" "}
@@ -158,6 +160,14 @@ export default async function RulesPage() {
                 </strong>{" "}
                 y un correo de contacto. Toda solicitud queda pendiente de que la
                 organización la apruebe o la rechace.
+              </li>
+              <li>
+                Cada edición exige una{" "}
+                <strong className="font-semibold text-foreground">
+                  inscripción nueva
+                </strong>
+                : los participantes de la edición anterior no entran
+                automáticamente. Hay que volver a inscribirse y ser aprobado.
               </li>
               <li>
                 Las inscripciones se deben hacer{" "}
@@ -279,45 +289,277 @@ export default async function RulesPage() {
             <div className="mt-4 flex flex-col gap-3">
               <p>
                 Un <strong className="font-semibold text-foreground">objeto</strong>{" "}
-                es una carga que se gana con ciertas victorias del día y que llega con
-                una{" "}
+                es una carga que se gana con una victoria del día y que reparte una{" "}
                 <strong className="font-semibold text-foreground">desventaja</strong>{" "}
-                que el portador tiene que cumplir.
-              </p>
-              <p>
-                Se gana con la{" "}
+                a quien lo porta. Mientras la desventaja está pendiente, las partidas
+                del portador{" "}
                 <strong className="font-semibold text-foreground">
-                  primera victoria del día
-                </strong>{" "}
-                (en UTC) que cumpla su condición: sagrada o religiosa para la
-                reliquia, conquista para la moneda y maravilla para el monumento. Una
-                retirada temprana del rival también cuenta: con 3 minutos o menos,
-                como sagrada; entre 3 y 5, como maravilla. Hay un objeto de cada tipo
-                por día.
+                  no puntúan ni cuentan para los objetivos
+                </strong>
+                .
               </p>
               <p>
-                El portador recibe un privado con la desventaja y el comando para
-                lanzarlo. Mientras no la cumpla, sus{" "}
+                Hay uno de cada tipo por{" "}
+                <strong className="font-semibold text-foreground">día UTC</strong> (el
+                día empieza a medianoche UTC) y lo gana la primera victoria de ese día
+                que cumpla la condición del objeto:
+              </p>
+            </div>
+
+            <div className="mt-5 overflow-x-auto overscroll-x-contain rounded-lg border border-line">
+              <table className="w-full border-collapse text-sm">
+                <caption className="sr-only">
+                  Los tres objetos y la victoria que otorga cada uno.
+                </caption>
+                <thead className="bg-surface">
+                  <tr className="text-left text-xs font-medium text-muted">
+                    <th scope="col" className="px-3 py-3 sm:px-4">
+                      Objeto
+                    </th>
+                    <th scope="col" className="px-3 py-3 sm:px-4">
+                      Se gana con
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  <tr>
+                    <th
+                      scope="row"
+                      className="px-3 py-3 text-left font-medium text-foreground sm:px-4"
+                    >
+                      Reliquia pagana
+                    </th>
+                    <td className="px-3 py-3 sm:px-4">
+                      Una victoria sagrada o religiosa.
+                    </td>
+                  </tr>
+                  <tr>
+                    <th
+                      scope="row"
+                      className="px-3 py-3 text-left font-medium text-foreground sm:px-4"
+                    >
+                      Moneda del Rey falsificada
+                    </th>
+                    <td className="px-3 py-3 sm:px-4">
+                      Una victoria por conquista o por eliminación.
+                    </td>
+                  </tr>
+                  <tr>
+                    <th
+                      scope="row"
+                      className="px-3 py-3 text-left font-medium text-foreground sm:px-4"
+                    >
+                      Monumento
+                    </th>
+                    <td className="px-3 py-3 sm:px-4">
+                      Una victoria por maravilla.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <p className="mt-4">
+              Una{" "}
+              <strong className="font-semibold text-foreground">
+                retirada temprana del rival
+              </strong>{" "}
+              también da objeto, según lo que duró la partida: con 3 minutos o menos,
+              reliquia; más de 3 y hasta 5 minutos, monumento. Pasados los 5 minutos no
+              da nada, y sin duración conocida no se aplica.
+            </p>
+
+            <h3 className="mt-6 font-semibold text-foreground">Desventajas</h3>
+            <p className="mt-2">
+              Cada objeto sortea una desventaja de su catálogo al ganarse. El portador
+              la conoce en un privado de Discord.
+            </p>
+
+            <div className="mt-4 flex flex-col gap-5">
+              <div>
+                <h4 className="text-base font-semibold text-foreground">
+                  Reliquia pagana
+                </h4>
+                <ul className="mt-2 flex flex-col gap-3">
+                  <li>
+                    <p className="text-foreground">
+                      <span className="font-semibold">Prohíbe</span> guarecer
+                      reliquias.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-foreground">Cumple</span>{" "}
+                      cuando no hay ningún depósito de reliquia en la partida; recoger
+                      una reliquia no cuenta.
+                    </p>
+                  </li>
+                  <li>
+                    <p className="text-foreground">
+                      <span className="font-semibold">Prohíbe</span> crear unidades del
+                      monasterio.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-foreground">Cumple</span>{" "}
+                      cuando no se termina ninguna unidad del monasterio.
+                    </p>
+                  </li>
+                  <li>
+                    <p className="text-foreground">
+                      <span className="font-semibold">Prohíbe</span> ganar por victoria
+                      sagrada o religiosa.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-foreground">Cumple</span>{" "}
+                      cuando se pierde o se gana con otro motivo.
+                    </p>
+                  </li>
+                </ul>
+              </div>
+
+              <div>
+                <h4 className="text-base font-semibold text-foreground">
+                  Moneda del Rey falsificada
+                </h4>
+                <ul className="mt-2 flex flex-col gap-3">
+                  <li>
+                    <p className="text-foreground">
+                      <span className="font-semibold">Prohíbe</span> tener dos centros
+                      urbanos activos a la vez (2TC).
+                    </p>
+                    <p>
+                      <span className="font-semibold text-foreground">Cumple</span>{" "}
+                      cuando nunca hay dos activos a la vez; reconstruir tras derribar
+                      el anterior se admite.
+                    </p>
+                  </li>
+                  <li>
+                    <p className="text-foreground">
+                      <span className="font-semibold">Prohíbe</span> crear unidades de
+                      combate en los cinco primeros minutos.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-foreground">Cumple</span>{" "}
+                      cuando no se termina ninguna entre el segundo 1 y el 300.
+                    </p>
+                  </li>
+                  <li>
+                    <p className="text-foreground">
+                      <span className="font-semibold">Prohíbe</span> crear barcos
+                      pesqueros.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-foreground">Cumple</span>{" "}
+                      cuando no se termina ninguno.
+                    </p>
+                  </li>
+                </ul>
+              </div>
+
+              <div>
+                <h4 className="text-base font-semibold text-foreground">Monumento</h4>
+                <ul className="mt-2 flex flex-col gap-3">
+                  <li>
+                    <p className="text-foreground">
+                      <span className="font-semibold">Prohíbe</span> construir fuertes.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-foreground">Cumple</span>{" "}
+                      cuando no se construye ninguno en toda la partida. El fuerte es
+                      el Keep genérico: quedan fuera los outposts, las murallas y los
+                      landmarks únicos.
+                    </p>
+                  </li>
+                  <li>
+                    <p className="text-foreground">
+                      <span className="font-semibold">Prohíbe</span> ganar antes del
+                      minuto 25.
+                    </p>
+                    <p>
+                      <span className="font-semibold text-foreground">Cumple</span>{" "}
+                      cuando la victoria llega con 25 minutos o más de partida (1.500
+                      segundos).
+                    </p>
+                  </li>
+                </ul>
+              </div>
+            </div>
+
+            <h3 className="mt-6 font-semibold text-foreground">
+              Lanzamiento y devolución
+            </h3>
+            <div className="mt-2 flex flex-col gap-3">
+              <p>
+                El portador lanza el objeto a otro participante con el comando{" "}
                 <strong className="font-semibold text-foreground">
-                  partidas no puntúan
+                  /lanzar-objeto
                 </strong>{" "}
-                ni cuentan para los objetivos. Lo normal es que{" "}
-                <strong className="font-semibold text-foreground">él mismo</strong> lance
-                el objeto a otro participante con el comando /lanzar-objeto en Discord;
-                la organización puede hacerlo desde el panel como respaldo. Si el
-                lanzamiento prospera, el objetivo recibe un privado y la desventaja viaja
-                con el objeto: la partida que ya tenga en juego no se ve afectada y la
-                siguiente que empiece, sí. Si se lo devuelven, la desventaja se queda con
-                quien lo lanzó y el objeto se pierde.
+                en Discord; la organización puede hacerlo desde el panel como respaldo.
+                El lanzamiento es{" "}
+                <strong className="font-semibold text-foreground">definitivo</strong> y
+                cada lanzamiento es una tirada única: no se repite.
               </p>
               <p>
-                La desventaja{" "}
-                <strong className="font-semibold text-foreground">se cumple sola</strong>
-                : el sistema la comprueba con el resumen de la partida y cierra el objeto
-                en la primera que respete la condición. Desde esa partida el portador
-                vuelve a puntuar. Una derrota cumple, salvo «ganar a partir del minuto
-                25», que exige victoria. La organización puede revisarlo o corregirlo a
-                mano cuando el resumen no basta.
+                La tirada puede devolverlo. La probabilidad depende de los puestos en
+                la clasificación (1 es el primero) y del número de clasificados:
+              </p>
+              <p className="rounded-md border border-line bg-surface px-3 py-2.5 font-mono text-[13px] leading-6 text-foreground">
+                min(0,99, max(0,01, (puestoObjetivo - puestoLanzador) /
+                totalJugadores))
+              </p>
+              <ul className="flex flex-col gap-2">
+                <li>
+                  Lanzar a alguien peor clasificado sube la probabilidad de la
+                  devolución; lanzar a alguien mejor la baja.
+                </li>
+                <li>
+                  La probabilidad nunca es 0 ni 1: siempre hay tirada. Si falta el
+                  puesto de alguno de los dos o no hay clasificados, es 0,01.
+                </li>
+              </ul>
+            </div>
+
+            <div className="mt-5 flex flex-col gap-3">
+              <p>
+                <strong className="font-semibold text-foreground">
+                  Si no se devuelve
+                </strong>
+                , el objetivo pasa a ser el portador: la desventaja viaja con el objeto,
+                el lanzador vuelve a puntuar y el nuevo portador es quien queda
+                excluido. Puede volver a lanzarlo.
+              </p>
+              <p>
+                <strong className="font-semibold text-foreground">Si se devuelve</strong>
+                , la desventaja se queda en el lanzador y el objeto se pierde: no vuelve
+                a su mano, no se puede relanzar y el objetivo no llega a recibirlo. El
+                lanzador sigue excluido hasta que la cumpla.
+              </p>
+              <p>
+                Un mismo objetivo no puede recibir el mismo objeto dos veces el mismo
+                día UTC, ni tener dos objetos del mismo tipo pendientes, ni recibir uno
+                del mismo tipo ese día.
+              </p>
+            </div>
+
+            <h3 className="mt-6 font-semibold text-foreground">Cómo se cumple</h3>
+            <div className="mt-2 flex flex-col gap-3">
+              <p>
+                La desventaja se da por cumplida con la{" "}
+                <strong className="font-semibold text-foreground">
+                  primera partida posterior que la respete
+                </strong>
+                , según el resumen de la partida. Desde esa partida el portador vuelve
+                a puntuar. La partida que ya tenía en juego al recibir el objeto no se
+                ve afectada; la siguiente que empiece, sí.
+              </p>
+              <p>
+                Las desventajas que miran la partida se cumplen por lo que pasó en
+                ella, gane o pierda el portador: una derrota no las cumple por sí
+                sola. Solo «no ganar por victoria sagrada o religiosa» se cumple
+                también al perder, y «ganar a partir del minuto 25» es la única que
+                exige ganar.
+              </p>
+              <p>
+                Una partida con datos insuficientes no cumple ni incumple: el objeto
+                sigue pendiente y la organización puede darlo por cumplido a mano.
               </p>
             </div>
 
@@ -396,6 +638,14 @@ export default async function RulesPage() {
               </li>
               <li>
                 <strong className="font-semibold text-foreground">
+                  Partidas verificables.
+                </strong>{" "}
+                Las partidas de ladder deben llegar a la organización y poder
+                verificarse. Una partida que no llega o no se puede comprobar queda
+                pendiente de revisión.
+              </li>
+              <li>
+                <strong className="font-semibold text-foreground">
                   Jugar hasta el final.
                 </strong>{" "}
                 Está prohibido abandonar o dejarse perder de forma continuada para
@@ -429,20 +679,34 @@ export default async function RulesPage() {
             <SectionHeading title="Organización" />
             <ul className="mt-4 flex flex-col gap-3">
               <li>
-                La organización{" "}
                 <strong className="font-semibold text-foreground">
-                  aprueba, rechaza o edita
+                  Aprueba, rechaza o edita
                 </strong>{" "}
                 participantes.
               </li>
               <li>
+                Puede <strong className="font-semibold text-foreground">expulsar</strong>{" "}
+                a un participante: deja de puntuar, conserva todos sus datos y se puede
+                revertir.
+              </li>
+              <li>
                 Puede{" "}
                 <strong className="font-semibold text-foreground">
-                  revertir o restaurar
-                </strong>{" "}
-                una partida: deja de contar sin borrarla.
+                  anular partidas ganadas
+                </strong>
+                : dejan de contar sin borrarse y se pueden revertir.
               </li>
-              <li>Cada acción de la organización queda registrada.</li>
+              <li>
+                Cada expulsión y cada anulación queda{" "}
+                <strong className="font-semibold text-foreground">registrada</strong>{" "}
+                con su razón pública y su autor, se anuncia en el canal de avisos de
+                Discord y se avisa por privado a la persona afectada.
+              </li>
+              <li>
+                Un cambio de estructura del reglamento{" "}
+                <strong className="font-semibold text-foreground">sube la versión</strong>{" "}
+                y recalcula la clasificación.
+              </li>
             </ul>
             <div className="mt-8 border-t border-line pt-6">
               <CreditsBlock />

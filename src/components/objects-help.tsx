@@ -78,8 +78,8 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
             </p>
             <p className="objects-help-footnote">
               La retirada del rival también cuenta si es temprana: con 3 minutos o
-              menos, como victoria sagrada; entre 3 y 5 minutos, como victoria por
-              maravilla.
+              menos, como victoria sagrada; más de 3 y hasta 5 minutos, como victoria
+              por maravilla.
             </p>
           </section>
 
@@ -103,16 +103,25 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               El portador lo lanza a otro participante con el comando /lanzar-objeto
               desde Discord, que elige objeto y objetivo con autocompletado y pide
               confirmación. La organización puede lanzarlo desde el panel como respaldo.
-              La desventaja viaja con el objeto y el nuevo portador queda en la misma
-              situación; si el lanzamiento prospera, recibe un privado.
+              El lanzamiento es definitivo y cada lanzamiento es una tirada única.
             </p>
             <p>
-              La partida que el objetivo ya tenga en juego no se ve afectada; la
+              La tirada puede devolverlo. Cuanto peor clasificado esté el objetivo
+              respecto al lanzador, más probable es la devolución; cuanto mejor esté,
+              menos. La probabilidad es la diferencia de puestos dividida entre el
+              número de clasificados y se queda siempre entre el 1 % y el 99 %: nunca es
+              una certeza. Si falta el puesto de alguno de los dos, se aplica el 1 %.
+            </p>
+            <p>
+              Si no se devuelve, el objetivo pasa a ser el portador: la desventaja viaja
+              con el objeto, el lanzador vuelve a puntuar y el nuevo portador es quien
+              queda excluido. La partida que ya tenga en juego no se ve afectada; la
               siguiente que empiece, sí.
             </p>
             <p>
-              Si se lo devuelven, la desventaja se queda con quien lo lanzó y el objeto se
-              pierde: no vuelve a su mano.
+              Si se devuelve, la desventaja se queda con quien lo lanzó y el objeto se
+              pierde: no vuelve a su mano y no se puede relanzar. El objetivo no llega a
+              recibirlo.
             </p>
           </section>
 
@@ -127,8 +136,10 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               mano.
             </p>
             <p className="objects-help-footnote">
-              Una derrota cumple la desventaja, salvo «ganar a partir del minuto 25», que
-              exige victoria.
+              Las desventajas que miran la partida se cumplen por lo que pasó en ella,
+              gane o pierda el portador: una derrota no las cumple por sí sola. Solo «no
+              ganar por victoria sagrada o religiosa» se cumple también al perder, y
+              «ganar a partir del minuto 25» es la única que exige ganar.
             </p>
           </section>
 

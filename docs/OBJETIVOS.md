@@ -18,8 +18,10 @@ Hay **dos formas de cobrar**, y es la diferencia de fondo de este catálogo:
   victoria de la regla activa por cada victoria). **No hay poseedor único.**
 
 Se resuelven sobre las mismas partidas que puntúan, así que el corte de inscripción de cada jugador
-también les aplica: un alta a mitad de torneo no puede ganar un objetivo con partidas anteriores. El
-catálogo está en código (`src/lib/objectives.ts`) y la web lo lee con `getObjectives()`.
+también les aplica: un alta a mitad de torneo no puede ganar un objetivo con partidas anteriores. Una
+partida excluida por un objeto pendiente tampoco cuenta para ningún objetivo (ver
+[Objetos](#los-objetos-no-son-objetivos)). El catálogo está en código (`src/lib/objectives.ts`) y la
+web lo lee con `getObjectives()`.
 
 En la clasificación, los puntos de un logro se publican como **permanentes** y los de una competición
 como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.md`](./PUNTUACION.md).
@@ -34,8 +36,6 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
 | Formatos | 4 | 0 | 4 |
 | Civilizaciones | 25 | 78 | 103 |
 | **Total** | **31** | **91** | **122** |
-
-El grupo **Divisiones desaparece**: los antiguos `sensei-*` ya no existen.
 
 ## Competiciones (winner-takes-all, un poseedor)
 
@@ -82,10 +82,9 @@ El grupo **Divisiones desaparece**: los antiguos `sensei-*` ya no existen.
 - `victorias` **no tiene premio propio**: cada victoria vale lo que diga `pointsPerWin` del ruleset (hoy
   2). Es la única fuente de lo que vale una victoria, así que un `objectives["victorias"]` retocado en
   `Setting` se ignora. Su `points` en el catálogo (2) es documental.
-- La hoja de la organización expresa algunos valores con decimales (40,5 y 4,5). El catálogo los
-  redondea al entero normal —41 y 5— porque `PlayerScore.total` es un entero y el panel solo admite
-  enteros. **Polifacético y Jugón no son un redondeo**: llevan los importes de la propuesta de la
-  organización para el extra por totalidad de cada familia (134 y 69).
+- Los importes son enteros porque `PlayerScore.total` es entero y el panel solo admite enteros: 41 y 5
+  son los valores redondeados de 40,5 y 4,5; 134 y 69 son los importes pactados para el extra por
+  totalidad de Polifacético y Jugón.
 - En `agresor`/`estratega` las partidas sin duración quedan fuera. Umbrales: `< 600 s` y `> 1200 s`.
 - **`ansioso`, los tres `avance-relampago-*` y `defensor-del-pueblo`** salen del **resumen de partida**
   (APM, tiempos de edad y pérdidas), que vive en el sitio de AoE4World —no en su API— y el worker pide
@@ -103,7 +102,7 @@ El grupo **Divisiones desaparece**: los antiguos `sensei-*` ya no existen.
 - En la familia **Maestro** el subobjetivo cobra **por unidad**: 1 punto por victoria con esa
   civilización, hasta 5. El padre es un **bonus extra**, no el total de la familia: paga 50 solo cuando
   las 25 civilizaciones tienen al menos 5 victorias. La familia reparte 25 × 5 + 50 = 175 puntos
-  nominales. Es la prueba de concepto de objetivos con subobjetivos (`pointsPerUnit` en el catálogo).
+  nominales. Los hijos se modelan con `pointsPerUnit` en el catálogo.
 
 ### Familias
 
@@ -210,8 +209,8 @@ logro (que no decide puntos: todos los que cumplen cobran):
 ## Calendario
 
 - **Todos** los objetivos se resuelven en caliente: se recalculan con los datos de ahora mismo y su
-  poseedor o sus beneficiarios pueden cambiar de una jornada a otra. Ya **no hay carreras**: el
-  catálogo no tiene ningún objetivo que se cierre al completarse.
+  poseedor o sus beneficiarios pueden cambiar de una jornada a otra. Ningún objetivo se cierra al
+  completarse.
 - El registro de **logros** (`ObjectiveEvent`) solo se escribe **cuando la ventana del torneo ya ha
   terminado**, con `achievedAt` = el fin de la ventana. Con la ventana abierta no se registra nada.
   Hay un evento por objetivo y jugador, porque un logro tiene varios beneficiarios.
@@ -227,7 +226,7 @@ logro (que no decide puntos: todos los que cumplen cobran):
 
 ## Total de puntos
 
-A diferencia del catálogo anterior, el total en juego **no es un número cerrado**: un logro lo cobra
+El total en juego **no es un número cerrado**: un logro lo cobra
 cada participante que lo cumple, así que su reparto se multiplica por el número de beneficiarios.
 `imparable` reparte puntos variables por jugador. La **suma nominal** del catálogo —cada objetivo de
 premio fijo contado una vez, `imparable` a su tope de 14 y cada `maestro-<civ>` a su premio máximo de
@@ -238,14 +237,18 @@ reparte. El criterio está en código (`hasFixedPrize()`), y en una tarjeta ya r
 `kind === "achievement" && target === null`. Los puntos por objetivo, uno a uno, están en las tablas de
 arriba y en `OBJECTIVE_POINTS`.
 
+## Los objetos no son objetivos
+
+Los **objetos utilizables** (la carga que se gana con ciertas victorias y reparte una desventaja) no
+forman parte de este catálogo: no se poseen, no se cobran, no reparten puntos y no aparecen en
+`/objetivos`. Su efecto es el contrario: mientras un participante porta una desventaja pendiente, sus
+partidas **no cuentan para ningún objetivo**; la primera partida que la cumple vuelve a contar. El
+detalle está en [`OBJETOS.md`](./OBJETOS.md).
+
 ## El bono de eventos no es un objetivo
 
-Los **eventos puntuales** (una ventana con multiplicador) no forman parte de este catálogo:
-
-- No se poseen ni se cobran como logro o competición, y no aparecen en `/objetivos` ni en el reparto de
-  objetivos.
-- No alteran `victorias` ni su precio: el bono es un concepto aparte que se suma en
-  `PlayerScore.breakdown.events` y sube el total de la clasificación. `Match.points` sigue siendo el
-  punto base por victoria.
-- Por eso no cuentan en la suma nominal del catálogo ni en `OBJECTIVE_COUNT`, y no cambian los
-  desempates dentro de un objetivo. La regla del bono está en [`PUNTUACION.md`](./PUNTUACION.md).
+Los **eventos puntuales** (una ventana con multiplicador) no forman parte de este catálogo: no se
+poseen, no se cobran y no aparecen en `/objetivos`; su bono se suma aparte en
+`PlayerScore.breakdown.events`, no altera `victorias` ni `Match.points` y no entra en la suma
+nominal ni en los desempates. La regla está en
+[`PUNTUACION.md`](./PUNTUACION.md#eventos-puntuales).

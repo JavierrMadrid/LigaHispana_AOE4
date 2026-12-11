@@ -26,7 +26,7 @@ publicable, y las tablas no son accesibles desde la Data API ([RLS](#rls-y-privi
 | `Admin` | Una cuenta con acceso al panel de administración. | `id`; `email` único |
 | `RateLimitCounter` | Un contador de frecuencia por IP hasheada. | `key` |
 | `Setting` | Configuración y memoria de los procesos. | `key` |
-| `ObjectAward` | Un objeto utilizable del POC de la issue 134: tipo, día, portador y si sigue pendiente. | `id`; único `(kind, day)` |
+| `ObjectAward` | Un objeto utilizable: tipo, día, portador y si sigue pendiente. | `id`; único `(kind, day)` |
 | `ObjectThrow` | Un lanzamiento de un objeto y si se devolvió (append-only). | `id` |
 | `ObjectDraft` | Un **borrador de lanzamiento** pedido desde Discord, con su token y su caducidad. | `id`; `token` único |
 | `ObjectNotice` | El último **privado** de un objeto a un jugador y cómo acabó (enviado, sin cuenta o fallido). | `id`; único `(awardId, playerId, kind)` |
@@ -100,7 +100,7 @@ Un participante. `status` decide quién puntúa: solo `APPROVED` entra en la cla
 | `twitchUrl` | `String?` | Respaldo: el canal que declara AoE4World. La ladder lo escribe siempre. |
 | `contactEmail` | `String?` | Correo de contacto (nullable: el panel lo pide opcional y las filas antiguas no lo tienen). El motor no lo lee. |
 | `country` | `String?` | País con el rótulo canónico de `registration.countries`. El motor no lo lee. |
-| `discordUserId` | `String?` **único** | Identidad de Discord. La firma Discord (OAuth, el worker o el comando `/lanzar-objeto` cuando la fila solo tenía `@usuario` y el roster resuelve la cuenta, issue 284); el panel no la edita. |
+| `discordUserId` | `String?` **único** | Identidad de Discord. La firma Discord (OAuth, el worker o el comando `/lanzar-objeto` cuando la fila solo tenía `@usuario` y el roster resuelve la cuenta); el panel no la edita. |
 | `discordUsername` | `String?` **único** | `@usuario` en forma canónica: sin arroba y en minúsculas. |
 | `discordInGuild` | `Boolean?` | `null` = sin comprobar; un `false` solo se escribe ante una respuesta de Discord. |
 | `discordCheckedAt` | `DateTime?` | Cuándo se comprobó lo anterior (caché de 12 h). |
@@ -167,7 +167,7 @@ puntúa lo aplica el motor, no el importador.
 | `summaryCheckedAt` | `DateTime?` | Cuándo se obtuvo una respuesta **concluyente** del resumen (200 o 404). `null` = nunca. Saca la partida de la cola: ya se sabe si hay resumen o no. |
 | `summaryLastAttemptAt` | `DateTime?` | Cuándo se pidió el resumen por última vez, con **cualquier** desenlace (200, 404, fallo o 429). `null` = nunca se intentó. Sostiene el reintento de 1 h y detecta las partidas que se intentaron y nunca se resolvieron (`SUMMARY_NOT_REVIEWED`). |
 | `summaryAnomalies` | `Json?` | Evidencia compacta del resumen para las alertas. `null` = no hay resumen. Forma: `{ buildOrderReadable, firstVillagerSeconds, militaryNoGrowth: { fromSeconds, toSeconds }[], noResourceGain: { fromSeconds, toSeconds } \| null }`, con `null` en lo que no se pudo leer. `militaryNoGrowth` es una **lista** (todos los tramos sin máximo nuevo, los 10 más largos y de mayor a menor) porque la gracia inicial se descuenta después; `noResourceGain` es solo el más largo. Ver `src/lib/aoe4world/summary-anomalies.ts`. |
-| `summaryObjectFacts` | `Json?` | Evidencia compacta del resumen para las **desventajas de objeto** (issue 284). `null` = no hay resumen o no se pudo leer; nunca "cero". Forma **versionada**: `{ version: 1, townCentersBuilt, townCentersDestroyed, keepsBuilt, monasteryUnitsFinished, fishingBoatsFinished, combatUnitsFinished, relicDeposits }`, cada lista de segundos desde el inicio, ordenada y **sin el segundo 0** (lo que existe en el arranque no se creó en la partida), o `null` si esa parte del payload no se pudo leer. Se guarda el resumen del `buildOrder` y de `actions`, no el payload. Ver `src/lib/aoe4world/summary-objects.ts` y [`OBJETOS.md`](./OBJETOS.md#la-forma-de-los-hechos). |
+| `summaryObjectFacts` | `Json?` | Evidencia compacta del resumen para las **desventajas de objeto**. `null` = no hay resumen o no se pudo leer; nunca "cero". Forma **versionada**: `{ version: 1, townCentersBuilt, townCentersDestroyed, keepsBuilt, monasteryUnitsFinished, fishingBoatsFinished, combatUnitsFinished, relicDeposits }`, cada lista de segundos desde el inicio, ordenada y **sin el segundo 0** (lo que existe en el arranque no se creó en la partida), o `null` si esa parte del payload no se pudo leer. Se guarda el resumen del `buildOrder` y de `actions`, no el payload. Ver `src/lib/aoe4world/summary-objects.ts` y [`OBJETOS.md`](./OBJETOS.md#la-forma-de-los-hechos). |
 | `streamVerified` | `Boolean?` | Evidencia de directo (issue 261). `null` = sin comprobar (no se muestreó: sin canal, sin credenciales o la partida empezó y acabó entre dos pasadas); `true` = se vio el canal en directo con Age of Empires IV, o el admin lo verificó a mano; `false` = se comprobó y no hubo evidencia válida. Solo `false` dispara `MATCH_WITHOUT_STREAM_EVIDENCE`; no bloquea puntos. |
 | `streamEvidence` | `Json?` | Muestras de directo de la partida. Forma: `{ status: "live_aoe4" \| "live_other" \| "offline" \| "unknown", lastCheckedAt, samples: [{ at, platform, live, gameName, title, startedAt }] }`. `samples` está acotado a 24 y conserva las de `live_aoe4`. `null` = sin comprobar. Ver `src/lib/streams/evidence.ts`. |
 | `streamManualUrl`, `streamManualAt` | `String?`, `DateTime?` | VOD e instante de la revisión manual del admin. Se escriben juntos desde `verifyMatchStream` y se limpian al deshacerla. El worker no los toca. |
@@ -612,8 +612,8 @@ Claves vivas en producción, con quién las escribe:
 
 ## `ObjectAward`
 
-Un **objeto utilizable** del POC de la issue 134: quién lo ganó, quién lo tiene y
-cuándo dejó de estar pendiente. Es el estado; las reglas están en
+Un **objeto utilizable**: quién lo ganó, quién lo tiene y cuándo dejó de estar
+pendiente. Es el estado; las reglas están en
 [`OBJETOS.md`](./OBJETOS.md) y las funciones puras en `src/lib/objects.ts`.
 
 | Campo | Tipo | Nota |
@@ -621,7 +621,7 @@ cuándo dejó de estar pendiente. Es el estado; las reglas están en
 | `id` | `String` (cuid) | |
 | `kind` | `ObjectKind` | `RELIQUIA`, `MONEDA` o `MONUMENTO`. Decide el catálogo de desventajas. |
 | `day` | `DateTime` | Medianoche **UTC** del día de la partida que lo otorga. Normalizado para que el índice único `(kind, day)` sea "un objeto de este tipo por día". |
-| `penaltyId` | `String` | Id de la desventaja del catálogo (`sin-2tc`, `sin-fuertes`…). Se guarda el id y no el texto, como en los objetivos: el texto se resuelve al leer con `objectPenaltyText()`, que además resuelve las **retiradas** (`RETIRED_PENALTY_TEXTS`, hoy `sin-fuerte-toda-la-partida`, que dejó de sortearse en la issue 284 y sigue siendo legible en el histórico). |
+| `penaltyId` | `String` | Id de la desventaja del catálogo (`sin-2tc`, `sin-fuertes`…). Se guarda el id y no el texto, como en los objetivos: el texto se resuelve al leer con `objectPenaltyText()`, que además resuelve las **retiradas** (`RETIRED_PENALTY_TEXTS`, hoy `sin-fuerte-toda-la-partida`, que dejó de sortearse y sigue siendo legible en el histórico). |
 | `winnerId`, `winnerMatchId` | `String` | `Player.id` y `Match.id` de la partida que lo otorga (la primera del día UTC con un motivo que mapee). |
 | `holderId` | `String?` | `Player.id` del portador actual. `null` = todavía sin portador. |
 | `heldSince` | `DateTime?` | Cuándo le llegó al portador. `null` = sin portador. La exclusión compara con `>`: una partida empezada en el mismo instante no se excluye. |
@@ -653,7 +653,7 @@ desbloquea las de `startedAt >= exitedAt`. La ventana la cierra el **cumplimient
 automático** con la primera partida que respeta la desventaja según su resumen
 (`autoFulfillObjectAwards()`, ver [`OBJETOS.md`](./OBJETOS.md#cumplimiento-automático)),
 o el admin a mano como respaldo. Una partida que llega a la base después
-de cerrar la ventana ya no se marca: es la limitación conocida del POC.
+de cerrar la ventana ya no se marca: es una limitación conocida del diseño.
 
 **Aplicadas.** Estas dos tablas y `Match.excludedByAwardId` ya están en el esquema y en
 la base de desarrollo (a fecha de la comprobación, 2 premios y 4 lanzamientos), y
@@ -661,7 +661,7 @@ cualquier base que se actualice con `db:push` las recibe. Están en la lista exp
 [`scripts/db-security.ts`](../scripts/db-security.ts), porque una tabla nueva nace con
 los permisos por defecto de Supabase (ver [RLS y privilegios](#rls-y-privilegios)).
 
-`Match.summaryObjectFacts` (issue 284) es una columna **nueva**: llega con el siguiente
+`Match.summaryObjectFacts` es una columna **nueva**: llega con el siguiente
 `npm run db:push`, es aditiva y no toca ninguna fila. Hay que aplicarla **antes** de
 desplegar el código que la usa: sin la columna, el `update` del resumen falla y el paso
 del summary no guarda nada (el motivo queda en `summariesError` y en `objectsError`).
@@ -689,7 +689,7 @@ consultan.
 
 ## `ObjectDraft`
 
-Un **borrador de lanzamiento** pedido desde Discord (issue 284). Existe porque el
+Un **borrador de lanzamiento** pedido desde Discord. Existe porque el
 lanzamiento se pide con el comando y se confirma con un botón: entre las dos cosas
 pueden pasar minutos y el `custom_id` del botón solo lleva el **token**, así que la
 fila es lo que dice qué se iba a lanzar, quién lo pidió y si sigue vivo.

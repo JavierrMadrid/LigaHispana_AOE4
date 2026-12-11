@@ -21,7 +21,7 @@ import {
 } from "@/lib/objects";
 
 /**
- * Los objetos utilizables del POC de la issue 134.
+ * Los objetos utilizables.
  *
  * Todo lo que se prueba aquí es puro: las fechas y el azar entran por parámetro y
  * no hay base de datos, red ni reloj. Los casos están escritos con fechas UTC
@@ -392,7 +392,7 @@ describe("pickPenalty", () => {
   });
 
   it("el monumento sortea entre dos: el fuerte de toda la partida se retiró", () => {
-    // Issue 284: `sin-fuerte-toda-la-partida` duplicaba `sin-fuertes`.
+    // `sin-fuerte-toda-la-partida` duplicaba `sin-fuertes`.
     const ids = new Set<string>();
 
     for (let draw = 0; draw < 1; draw += 0.01) {
@@ -415,7 +415,7 @@ describe("pickPenalty", () => {
     expect(calls).toBe(1);
   });
 
-  it("el catálogo del POC: tres objetos, ocho desventajas y ocho ids únicos", () => {
+  it("el catálogo: tres objetos, ocho desventajas y ocho ids únicos", () => {
     const ids = new Set<string>();
 
     expect(OBJECT_KINDS).toHaveLength(3);
@@ -425,6 +425,7 @@ describe("pickPenalty", () => {
 
       expect(definition.kind).toBe(kind);
       expect(definition.name.length).toBeGreaterThan(0);
+      expect(definition.obtainedBy.length).toBeGreaterThan(0);
       expect(definition.penalties.length).toBeGreaterThanOrEqual(2);
 
       for (const penalty of definition.penalties) {
@@ -436,6 +437,19 @@ describe("pickPenalty", () => {
 
     expect(ids.size).toBe(8);
     expect(ids.has("sin-fuerte-toda-la-partida")).toBe(false);
+  });
+
+  it("el catálogo anuncia las bandas y motivos que aplica el mapeo", () => {
+    // El texto se pinta en el panel y en el modal de /objetos: tiene que decir lo
+    // mismo que `objectKindForWinReason()` y `surrenderObjectKind()`.
+    expect(OBJECT_CATALOG[ObjectKind.RELIQUIA].obtainedBy).toContain("3 minutos o menos");
+    expect(OBJECT_CATALOG[ObjectKind.MONEDA].obtainedBy).toContain("eliminación");
+    expect(OBJECT_CATALOG[ObjectKind.MONUMENTO].obtainedBy).toContain(
+      "más de 3 y hasta 5 minutos",
+    );
+    expect(OBJECT_CATALOG[ObjectKind.MONUMENTO].obtainedBy).not.toContain(
+      "5 minutos o menos",
+    );
   });
 });
 

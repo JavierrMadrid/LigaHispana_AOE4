@@ -203,7 +203,7 @@ partida como emitida; la revisión queda en el historial de acciones y se puede 
 automática no prueba que se viera la partida concreta: la prueba es el VOD o la revisión manual. La
 falta de evidencia no resta puntos ni bloquea la clasificación.
 
-La pestaña **Objetos** (`/admin/objetos`) supervisa los objetos utilizables del POC: cada tarjeta
+La pestaña **Objetos** (`/admin/objetos`) supervisa los objetos utilizables: cada tarjeta
 enseña el objeto pendiente y el estado del privado de su portador —enviado, sin cuenta de Discord o
 fallido, con reenvío—, y el lanzamiento y el cumplimiento manual quedan como respaldo; la desventaja se
 cumple **sola** con el resumen de la partida. El worker guarda los hechos del resumen en
