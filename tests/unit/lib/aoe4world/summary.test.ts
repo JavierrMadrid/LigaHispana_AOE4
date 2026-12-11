@@ -231,9 +231,10 @@ describe("fetchGameSummary", () => {
     // El mismo 200 trae los hechos de las desventajas de objeto, en el mismo
     // desenlace: no hay una petición aparte para ellos.
     expect(outcome.objectFacts).toMatchObject({
-      version: 1,
+      version: 2,
       townCentersBuilt: [],
-      relicDeposits: [],
+      relicPickups: [],
+      wallsBuilt: [],
     });
   });
 

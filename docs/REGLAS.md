@@ -83,7 +83,7 @@ condición.
 
 | Objeto | Desventaja | Qué prohíbe | Cumple cuando |
 |---|---|---|---|
-| Reliquia pagana | `sin-guarecer-reliquias` | Guarecer reliquias | No hay ningún depósito de reliquia en la partida; recoger una reliquia no cuenta |
+| Reliquia pagana | `sin-recoger-reliquias` | Recoger reliquias | No se recoge ninguna reliquia; depositarla después no cambia nada |
 | Reliquia pagana | `sin-unidades-monasterio` | Crear unidades del monasterio | No se termina ninguna unidad del monasterio |
 | Reliquia pagana | `sin-victoria-sagrada` | Ganar por victoria sagrada o religiosa | Se gana con otro motivo |
 | Moneda del Rey falsificada | `sin-2tc` | Tener dos centros urbanos activos a la vez | Nunca hay dos activos a la vez; reconstruir tras derribar se admite |
@@ -91,6 +91,7 @@ condición.
 | Moneda del Rey falsificada | `sin-barcos-pesqueros` | Crear barcos pesqueros | No se termina ningún barco pesquero |
 | Monumento | `sin-fuertes` | Construir un fuerte, el Keep genérico | No se construye ninguno en toda la partida |
 | Monumento | `victoria-minuto-25` | Ganar antes del minuto 25 | Se gana con 25 minutos o más de partida |
+| Monumento | `sin-murallas` | Construir murallas o palizadas | No se construye ninguna, aunque luego se derribe |
 
 Mientras la desventaja está pendiente, las victorias del portador **no suman los 2 puntos del objetivo
 Victorias ni el bono de un evento**, pero la partida **sí cuenta** para el resto de objetivos, para su

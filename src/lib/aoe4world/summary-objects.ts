@@ -6,9 +6,9 @@ import { readInteger } from "./summary-anomalies";
  *
  * ## Qué problema resuelve
  *
- * Seis de las ocho desventajas que se sortean se cumplen o se incumplen dentro de la
- * partida: si se guareció una reliquia, si se creó una unidad de monasterio, si hubo
- * dos centros urbanos a la vez, si se construyó un fuerte… Las otras dos
+ * Siete de las nueve desventajas que se sortean se cumplen o se incumplen dentro de la
+ * partida: si se recogió una reliquia, si se creó una unidad de monasterio, si hubo
+ * dos centros urbanos a la vez, si se construyó un fuerte o una muralla… Las otras dos
  * (`sin-victoria-sagrada` y `victoria-minuto-25`) se deciden con columnas que ya
  * existen en `Match` (`winReason`, `durationSeconds` y `result`). Lo que se guarda
  * aquí no es el payload: es la **evidencia compacta** (`Match.summaryObjectFacts`),
@@ -28,34 +28,46 @@ import { readInteger } from "./summary-anomalies";
  * especialmente importante: "no creó unidades de monasterio" y "no se pudo leer el
  * `buildOrder`" no son lo mismo, y confundirlos daría una desventaja por cumplida en
  * una partida de la que no sabemos nada. Si `buildOrder` no es una lista, las listas
- * salen a `null` (nunca vacías); si `actions` falta, los depósitos salen a `null`.
+ * salen a `null` (nunca vacías); si `actions` falta, las recogidas salen a `null`.
  *
  * ## Los `pbgid` y por qué son conjuntos
  *
  * Un `pbgid` identifica una **variación** concreta (una civilización, una edad, una
  * variante de DLC), no un tipo genérico: el centro urbano tiene 25 y el fuerte 19.
- * Las listas están contrastadas contra `github.com/aoe4world/data` el 2026-12-10
- * (`buildings/unified/*.json` y `units/unified/*.json`, campo `variations[].pbgid`).
- * Un DLC que añada variantes nuevas deja sus ids fuera hasta que se actualicen, y
- * eso solo puede **infravalorar** el incumplimiento: ningún id de aquí es de otra
- * unidad ni de otro edificio.
+ * Las listas están contrastadas contra `github.com/aoe4world/data` el 2026-12-11
+ * (`buildings/unified/*.json`, `buildings/all.json` y `units/unified/*.json`, campo
+ * `variations[].pbgid`). Un DLC que añada variantes nuevas deja sus ids fuera hasta que
+ * se actualicen, y eso solo puede **infravalorar** el incumplimiento: ningún id de aquí
+ * es de otra unidad ni de otro edificio.
  *
  * | Conjunto | Qué entra | Fuente |
  * |---|---|---|
  * | `TOWN_CENTER_PBGIDS` | Todas las variaciones del centro urbano | `buildings/unified/town-center.json` |
  * | `KEEP_PBGIDS` | Todas las variaciones del **fuerte genérico** | `buildings/unified/keep.json` |
+ * | `WALL_PBGIDS` | Palizadas, puertas, muros de piedra y torres de muralla de todos los civs, sin landmarks | `buildings/all.json` (filtrado por `baseId`) |
  * | `FISHING_BOAT_PBGIDS` | Todas las variaciones del barco pesquero | `units/unified/fishing-boat.json` |
- * | `MONASTERY_UNIT_PBGIDS` | Variaciones cuyo `producedBy` incluya `monastery` | `units/unified/*.json` |
+ * | `MONASTERY_UNIT_PBGIDS` | Monjes producidos por un edificio religioso | `units/unified/*.json` |
  * | `COMBAT_UNIT_PBGIDS` | Militares de tierra o agua, sin exploradores, monjes ni apoyo | `units/unified/*.json` |
  *
  * **Fuerte es el Keep genérico**: quedan fuera el *outpost*, las murallas y los
  * landmarks únicos (el `tughlaqabad_fort` de Delhi, por ejemplo), que en el juego son
  * otra cosa aunque cumplan una función defensiva.
  *
- * **Unidades de monasterio**: las variaciones cuyo `producedBy` contiene
- * `monastery`, que hoy son el monje, el prelado, el monje guerrero, el *kirkman*
- * escocés y el monje de Shaolin (producido por el `shaolin-monastery`, que contiene
- * la palabra).
+ * **Murallas**: los cinco `baseId` de `buildings/all.json` que son muralla o
+ * palizada —`palisade`, `palisade-gate`, `stone-wall`, `stone-wall-gate` y
+ * `stone-wall-tower`—, todas sus variantes de civilización y **sin** las que son
+ * `landmark`. Son 112 `pbgid`. La Great Wall Gatehouse china y el acueducto de los
+ * mongoles no entran: son landmarks con clase propia, no secciones de muralla.
+ *
+ * **Unidades de monasterio**: las variaciones con clase `monk` cuyo `producedBy`
+ * incluya un **edificio religioso**: `monastery`, `mosque`, `prayer-tent`,
+ * `dome-of-the-faith`, `grand-winery`, `buddhist-temple`, `shinto-shrine` o
+ * `shaolin-monastery`. Son 27 y cubren, además del monje, el prelado, el monje
+ * guerrero, el *kirkman* y el monje de Shaolin, al **erudito** (producido por la
+ * mezquita y la Cúpula de la Fe), los **imanes** (mezquita y Cúpula), los **chamanes**
+ * (tienda de oración), el **sacerdote sintoísta** (santuario sintoísta), el
+ * **derviche** (mezquita), el **monje ikko-ikki** (templo budista) y el **monje
+ * budista** (templo budista).
  *
  * **Unidades de combate**: las que el dato marca como `military` y además
  * `land_military` o `naval_military`, con tres exclusiones:
@@ -71,8 +83,14 @@ import { readInteger } from "./summary-anomalies";
  * construyen para pelear, aunque su clase incluya `non_aggressive`.
  */
 
-/** Versión de la forma de `ObjectFacts`. Cambiarla invalida lo guardado. */
-export const OBJECT_FACTS_VERSION = 1;
+/**
+ * Versión de la forma de `ObjectFacts`.
+ *
+ * La 2 añade `wallsBuilt` y cambia `relicDeposits` por `relicPickups`. El lector de lo
+ * guardado (`readObjectFacts()`) **tolera la 1** para no invalidar las listas que ya
+ * había: de una fila v1 solo se pierden los dos hechos nuevos.
+ */
+export const OBJECT_FACTS_VERSION = 2;
 
 /**
  * Los hechos de una partida que leen las desventajas de objeto.
@@ -98,10 +116,13 @@ export type ObjectFacts = {
   /** Unidades de combate terminadas después del segundo 0. */
   combatUnitsFinished: number[] | null;
   /**
-   * Instantes de los depósitos de reliquia (`*DepositRelic*` en `actions`). Las
-   * recogidas (`pickupRelic`) no cuentan: lo que la desventaja prohíbe es guarecer.
+   * Instantes de las recogidas de reliquia (`pickupRelic` en `actions`). Los
+   * depósitos (`*DepositRelic*`) no cuentan: lo que la desventaja prohíbe es recoger.
+   * En una fila v1 este hecho no existe y sale a `null`.
    */
-  relicDeposits: number[] | null;
+  relicPickups: number[] | null;
+  /** Murallas y palizadas construidas después del segundo 0. En v1, `null`. */
+  wallsBuilt: number[] | null;
 };
 
 /** Un conjunto de `pbgid` a partir de una lista separada por espacios. */
@@ -122,6 +143,25 @@ export const KEEP_PBGIDS: ReadonlySet<number> = new Set([
   2675396, 2779506, 4015152, 4116936, 4571464, 7159776, 8086882, 9000929, 9004041,
 ]);
 
+/**
+ * Las 112 variaciones de muralla y palizada (`buildings/all.json`): los `baseId`
+ * `palisade`, `palisade-gate`, `stone-wall`, `stone-wall-gate` y
+ * `stone-wall-tower`, todas sus variantes de civilización y sin las `landmark`.
+ */
+export const WALL_PBGIDS: ReadonlySet<number> = new Set([
+  132682, 132683, 132684, 132686, 132687, 133439, 133441, 133442, 134925, 134926, 134927,
+  134929, 134930, 135796, 135797, 135798, 135800, 135801, 144654, 144656, 144657, 144659,
+  144660, 166246, 166247, 166248, 166251, 166252, 199625, 199626, 199627, 199629, 199630,
+  2034593, 2034594, 2034596, 2034599, 2034601, 2128948, 2164399, 2194705, 2287614, 2370186,
+  2460499, 2552578, 2586732, 2626542, 2730992, 2739989, 2784311, 2867809, 2986701, 3027485,
+  3174473, 3254210, 3329586, 3456144, 3695373, 3708972, 4253235, 4446420, 4820930, 4836399,
+  4964555, 5000030, 5000031, 5000032, 5000033, 5000035, 5000217, 5000218, 5000219, 5000221,
+  5000222, 5396352, 5397326, 5400246, 5472991, 5545497, 5833938, 5958789, 5960907, 5976475,
+  6030286, 6602206, 7342620, 7374098, 7401281, 7498415, 7593884, 7870299, 7914115, 8021511,
+  8362025, 8566071, 8681855, 8819555, 8889006, 8903393, 8953901, 9000922, 9000923, 9000924,
+  9000926, 9000927, 9001776, 9001777, 9004044, 9004045, 9004046, 9004048, 9004049,
+]);
+
 /** Los 23 barcos pesqueros (`fishing-boat.json`). */
 export const FISHING_BOAT_PBGIDS: ReadonlySet<number> = new Set([
   193111, 193116, 193121, 193126, 193131, 193141, 199728, 2046449, 2206733, 2389375,
@@ -130,12 +170,15 @@ export const FISHING_BOAT_PBGIDS: ReadonlySet<number> = new Set([
 ]);
 
 /**
- * Las 16 variaciones producidas por un monasterio: monje, prelado, monje guerrero,
- * *kirkman* y monje de Shaolin.
+ * Las 27 variaciones de monje producidas por un edificio religioso: monasterio,
+ * mezquita, tienda de oración, Cúpula de la Fe, gran bodega, templo budista, santuario
+ * sintoísta o monasterio de Shaolin. Incluye erudito, imanes, chamanes, sacerdote
+ * sintoísta, derviche, monje ikko-ikki y monje budista, no solo los del monasterio.
  */
 export const MONASTERY_UNIT_PBGIDS: ReadonlySet<number> = new Set([
-  132286, 133469, 136918, 142042, 166408, 2127467, 2874147, 3346193, 5000097, 5210201, 5982677,
-  6782850, 7704205, 8999946, 9001021, 9003931,
+  132286, 133469, 136056, 136918, 137169, 142042, 166408, 200107, 2046445, 2059001, 2124341,
+  2127467, 2528652, 2874147, 3346193, 4457354, 5000097, 5210201, 5709822, 5982677, 6782850,
+  6891673, 7704205, 8610159, 8999946, 9001021, 9003931,
 ]);
 
 /** Las 896 variaciones de unidad de combate. Ver el criterio en el docblock. */
@@ -228,7 +271,7 @@ export const COMBAT_UNIT_PBGIDS: ReadonlySet<number> = pbgidSet(`
 
 /** Si un `pbgid` es de edificio; el resto de conjuntos son de unidades. */
 function isBuildingPbgid(pbgid: number): boolean {
-  return TOWN_CENTER_PBGIDS.has(pbgid) || KEEP_PBGIDS.has(pbgid);
+  return TOWN_CENTER_PBGIDS.has(pbgid) || KEEP_PBGIDS.has(pbgid) || WALL_PBGIDS.has(pbgid);
 }
 
 /**
@@ -292,18 +335,23 @@ function builtMarks(entry: Record<string, unknown>, kind: "unit" | "building"): 
   return readMarks(entry.finished) ?? [];
 }
 
-/** Los depósitos de reliquia de `actions`, o `null` si no hay `actions`. */
-function readRelicDeposits(entry: Record<string, unknown>): number[] | null {
+/**
+ * Las recogidas de reliquia de `actions`, o `null` si no hay `actions`.
+ *
+ * La clave se compara por **igualdad** sin mayúsculas, no por inclusión: `pickupRelic`
+ * y nada más. Los depósitos (`*DepositRelic*`) no se leen nunca; depositar ya no
+ * incumple. Si la clave falta o está vacía, la lista es vacía: el jugador no recogió
+ * ninguna, que es distinto de no saberlo.
+ */
+function readRelicPickups(entry: Record<string, unknown>): number[] | null {
   if (!isRecord(entry.actions)) {
     return null;
   }
 
-  const deposits: number[] = [];
+  const pickups: number[] = [];
 
   for (const [key, value] of Object.entries(entry.actions)) {
-    // La clave no está confirmada: se compara por inclusión y sin mayúsculas, como
-    // el `winReason`. Las recogidas (`pickupRelic`) no se leen nunca.
-    if (!key.toLowerCase().includes("depositrelic") || !Array.isArray(value)) {
+    if (key.toLowerCase() !== "pickuprelic" || !Array.isArray(value)) {
       continue;
     }
 
@@ -311,12 +359,12 @@ function readRelicDeposits(entry: Record<string, unknown>): number[] | null {
       const seconds = readInteger(mark);
 
       if (seconds !== null && seconds >= 0) {
-        deposits.push(seconds);
+        pickups.push(seconds);
       }
     }
   }
 
-  return deposits.sort((a, b) => a - b);
+  return pickups.sort((a, b) => a - b);
 }
 
 /**
@@ -324,7 +372,7 @@ function readRelicDeposits(entry: Record<string, unknown>): number[] | null {
  * no es un objeto, no trae `players` o no aparece ese jugador.
  *
  * Cada lista es independiente: un `buildOrder` ilegible deja las suyas a `null` sin
- * arrastrar a los depósitos, que salen de `actions`.
+ * arrastrar a las recogidas, que salen de `actions`.
  */
 export function parseGameSummaryObjectFacts(
   value: unknown,
@@ -342,7 +390,7 @@ export function parseGameSummaryObjectFacts(
     return null;
   }
 
-  const relicDeposits = readRelicDeposits(entry);
+  const relicPickups = readRelicPickups(entry);
   const buildOrder = Array.isArray(entry.buildOrder) ? entry.buildOrder : null;
 
   if (buildOrder === null) {
@@ -354,13 +402,15 @@ export function parseGameSummaryObjectFacts(
       monasteryUnitsFinished: null,
       fishingBoatsFinished: null,
       combatUnitsFinished: null,
-      relicDeposits,
+      relicPickups,
+      wallsBuilt: null,
     };
   }
 
   const townCentersBuilt: number[] = [];
   const townCentersDestroyed: number[] = [];
   const keepsBuilt: number[] = [];
+  const wallsBuilt: number[] = [];
   const monasteryUnitsFinished: number[] = [];
   const fishingBoatsFinished: number[] = [];
   const combatUnitsFinished: number[] = [];
@@ -385,6 +435,10 @@ export function parseGameSummaryObjectFacts(
       townCentersDestroyed.push(...(readMarks(item.destroyed) ?? []));
     } else if (KEEP_PBGIDS.has(pbgid)) {
       keepsBuilt.push(...builtMarks(item, kind));
+    } else if (WALL_PBGIDS.has(pbgid)) {
+      // Lo prohibido es construir: se lee `constructed` y da igual que la muralla
+      // se destruya después, así que `destroyed` no entra en ninguna cuenta.
+      wallsBuilt.push(...(readMarks(item.constructed) ?? []));
     } else if (MONASTERY_UNIT_PBGIDS.has(pbgid)) {
       monasteryUnitsFinished.push(...builtMarks(item, kind));
     } else if (FISHING_BOAT_PBGIDS.has(pbgid)) {
@@ -404,7 +458,8 @@ export function parseGameSummaryObjectFacts(
     monasteryUnitsFinished: sorted(monasteryUnitsFinished),
     fishingBoatsFinished: sorted(fishingBoatsFinished),
     combatUnitsFinished: sorted(combatUnitsFinished),
-    relicDeposits,
+    relicPickups,
+    wallsBuilt: sorted(wallsBuilt),
   };
 }
 
@@ -439,6 +494,16 @@ function readStoredMarks(value: unknown): number[] | null | undefined {
   return marks;
 }
 
+/** Las seis listas que comparten la v1 y la v2. */
+const STORED_SHARED_KEYS = [
+  "townCentersBuilt",
+  "townCentersDestroyed",
+  "keepsBuilt",
+  "monasteryUnitsFinished",
+  "fishingBoatsFinished",
+  "combatUnitsFinished",
+] as const;
+
 /**
  * Valida el JSON que hay en `Match.summaryObjectFacts`.
  *
@@ -448,25 +513,51 @@ function readStoredMarks(value: unknown): number[] | null | undefined {
  * entiende este código, devuelve `null`, que significa "no hay datos" y deja la
  * desventaja pendiente para que la revise el admin: ante la duda no se da por
  * cumplida.
+ *
+ * **Tolera la v1** para no invalidar las listas ya guardadas al pasar la forma a la v2.
+ * De una fila v1 se conservan las seis listas compartidas y los dos hechos nuevos
+ * salen a `null`: `relicPickups` porque la v1 guardaba depósitos, no recogidas, y
+ * `wallsBuilt` porque no existía. Ninguno se puede deducir, y `null` es "no hay
+ * datos", no "cero". En la v2 la forma sigue siendo estricta: un instante ilegible
+ * invalida el conjunto entero.
  */
 export function readObjectFacts(value: unknown): ObjectFacts | null {
-  if (!isRecord(value) || readInteger(value.version) !== OBJECT_FACTS_VERSION) {
+  if (!isRecord(value)) {
     return null;
   }
 
-  const keys = [
-    "townCentersBuilt",
-    "townCentersDestroyed",
-    "keepsBuilt",
-    "monasteryUnitsFinished",
-    "fishingBoatsFinished",
-    "combatUnitsFinished",
-    "relicDeposits",
-  ] as const;
+  const version = readInteger(value.version);
+
+  if (version !== 1 && version !== OBJECT_FACTS_VERSION) {
+    return null;
+  }
 
   const facts: Record<string, number[] | null> = {};
 
-  for (const key of keys) {
+  for (const key of STORED_SHARED_KEYS) {
+    const marks = readStoredMarks(value[key]);
+
+    if (marks === undefined) {
+      return null;
+    }
+
+    facts[key] = marks;
+  }
+
+  const shared = {
+    townCentersBuilt: facts.townCentersBuilt ?? null,
+    townCentersDestroyed: facts.townCentersDestroyed ?? null,
+    keepsBuilt: facts.keepsBuilt ?? null,
+    monasteryUnitsFinished: facts.monasteryUnitsFinished ?? null,
+    fishingBoatsFinished: facts.fishingBoatsFinished ?? null,
+    combatUnitsFinished: facts.combatUnitsFinished ?? null,
+  };
+
+  if (version === 1) {
+    return { version, ...shared, relicPickups: null, wallsBuilt: null };
+  }
+
+  for (const key of ["relicPickups", "wallsBuilt"] as const) {
     const marks = readStoredMarks(value[key]);
 
     if (marks === undefined) {
@@ -477,13 +568,9 @@ export function readObjectFacts(value: unknown): ObjectFacts | null {
   }
 
   return {
-    version: OBJECT_FACTS_VERSION,
-    townCentersBuilt: facts.townCentersBuilt ?? null,
-    townCentersDestroyed: facts.townCentersDestroyed ?? null,
-    keepsBuilt: facts.keepsBuilt ?? null,
-    monasteryUnitsFinished: facts.monasteryUnitsFinished ?? null,
-    fishingBoatsFinished: facts.fishingBoatsFinished ?? null,
-    combatUnitsFinished: facts.combatUnitsFinished ?? null,
-    relicDeposits: facts.relicDeposits ?? null,
+    version,
+    ...shared,
+    relicPickups: facts.relicPickups ?? null,
+    wallsBuilt: facts.wallsBuilt ?? null,
   };
 }

@@ -100,7 +100,7 @@ export const OBJECT_CATALOG: Record<ObjectKind, ObjectDefinition> = {
     name: "Reliquia pagana",
     obtainedBy: "victoria sagrada o religiosa",
     penalties: [
-      { id: "sin-guarecer-reliquias", text: "No se pueden guarecer reliquias." },
+      { id: "sin-recoger-reliquias", text: "No se pueden recoger reliquias." },
       { id: "sin-unidades-monasterio", text: "No se pueden crear unidades del monasterio." },
       { id: "sin-victoria-sagrada", text: "No se puede ganar por victoria sagrada." },
     ],
@@ -125,21 +125,26 @@ export const OBJECT_CATALOG: Record<ObjectKind, ObjectDefinition> = {
     penalties: [
       { id: "sin-fuertes", text: "No se pueden construir fuertes." },
       { id: "victoria-minuto-25", text: "Debes ganar la partida a partir del minuto 25." },
+      { id: "sin-murallas", text: "No se pueden construir murallas ni palizadas." },
     ],
   },
 };
 
 /**
- * El texto de las desventajas **retiradas** del catálogo, por id.
+ * El texto de las desventajas **retiradas o renombradas** del catálogo, por id.
  *
  * Se retiró `sin-fuerte-toda-la-partida` (issue 284) porque duplicaba `sin-fuertes`:
- * la misma construcción incumplía las dos. El id no se sortea, pero los premios
- * históricos que lo llevan tienen que seguir enseñando su texto: el panel, el
- * historial público y la API del overlay lo resuelven con `objectPenaltyText()` y no
- * con `OBJECT_CATALOG`, que ya no lo tiene.
+ * la misma construcción incumplía las dos. Y se renombró `sin-guarecer-reliquias` a
+ * `sin-recoger-reliquias`: la regla pasó de prohibir los depósitos a prohibir las
+ * recogidas. Ninguno de los dos ids se sortea ya, pero los premios históricos que los
+ * llevan tienen que seguir enseñando su texto: el panel, el historial público y la API
+ * del overlay lo resuelven con `objectPenaltyText()` y no con `OBJECT_CATALOG`, que ya
+ * no los tiene. No se migran los datos: el evaluador devuelve `null` para esos ids y
+ * el premio se cierra a mano.
  */
 export const RETIRED_PENALTY_TEXTS: ReadonlyMap<string, string> = new Map([
   ["sin-fuerte-toda-la-partida", "No se puede construir un fuerte en toda la partida."],
+  ["sin-guarecer-reliquias", "No se pueden guarecer reliquias."],
 ]);
 
 /**

@@ -61,7 +61,7 @@ servidor y las Server Actions.
 
 | Objeto | `penaltyId` | Texto |
 |---|---|---|
-| Reliquia pagana | `sin-guarecer-reliquias` | No se pueden guarecer reliquias. |
+| Reliquia pagana | `sin-recoger-reliquias` | No se pueden recoger reliquias. |
 | Reliquia pagana | `sin-unidades-monasterio` | No se pueden crear unidades del monasterio. |
 | Reliquia pagana | `sin-victoria-sagrada` | No se puede ganar por victoria sagrada. |
 | Moneda del Rey falsificada | `sin-2tc` | No se puede hacer 2TC. |
@@ -69,19 +69,23 @@ servidor y las Server Actions.
 | Moneda del Rey falsificada | `sin-barcos-pesqueros` | No se pueden crear barcos pesqueros. |
 | Monumento | `sin-fuertes` | No se pueden construir fuertes. |
 | Monumento | `victoria-minuto-25` | Debes ganar la partida a partir del minuto 25. |
+| Monumento | `sin-murallas` | No se pueden construir murallas ni palizadas. |
 
-Cada objeto sortea **una** de sus desventajas con `pickPenalty()`: tres en la reliquia
-y la moneda, dos en el monumento. En la base se guarda su **id**
-(`ObjectAward.penaltyId`), no el texto: el texto vive en el catálogo y una redacción
-nueva no reescribe el histórico.
+Cada objeto sortea **una** de sus desventajas con `pickPenalty()`: tres en la reliquia,
+tres en la moneda y tres en el monumento (nueve en total). En la base se guarda su
+**id** (`ObjectAward.penaltyId`), no el texto: el texto vive en el catálogo y una
+redacción nueva no reescribe el histórico.
 
-**Una desventaja retirada.** `sin-fuerte-toda-la-partida` («No se puede construir un
-fuerte en toda la partida») **no se sortea**: duplicaba `sin-fuertes`, porque la misma
-construcción incumplía las dos. Los premios anteriores que la llevan
-se siguen leyendo: su texto vive en `RETIRED_PENALTY_TEXTS` y lo resuelve
+**Dos desventajas retiradas o renombradas.** `sin-fuerte-toda-la-partida` («No se
+puede construir un fuerte en toda la partida») **no se sortea**: duplicaba
+`sin-fuertes`, porque la misma construcción incumplía las dos. Y
+`sin-guarecer-reliquias` («No se pueden guarecer reliquias») se **renombró** a
+`sin-recoger-reliquias`: la regla pasó de prohibir los depósitos a prohibir las
+recogidas. No se migran los datos. Los premios anteriores que llevan cualquiera de los
+dos ids se siguen leyendo: su texto vive en `RETIRED_PENALTY_TEXTS` y lo resuelve
 `objectPenaltyText()`, la única función que traduce un `penaltyId` a texto (la usan el
 panel, el historial público, la API del overlay y los avisos del bot). Su evaluación
-no existe: un premio histórico con ese id solo se puede cerrar a mano.
+no existe: un premio histórico con esos ids solo se puede cerrar a mano.
 
 ## Cómo se obtienen
 
@@ -239,15 +243,16 @@ mirar los hechos, aunque la condición se cumpliera.
 
 | `penaltyId` | Cumple si… | Sale de |
 |---|---|---|
-| `sin-guarecer-reliquias` | no hay ningún depósito de reliquia (`*DepositRelic*`); las recogidas (`pickupRelic`) no cuentan | `actions` |
+| `sin-recoger-reliquias` | no hay ninguna recogida de reliquia (`pickupRelic`); los depósitos (`*DepositRelic*`) no cuentan | `actions` |
 | `sin-unidades-monasterio` | no se terminó ninguna unidad de monasterio después del segundo 0 | `buildOrder` |
 | `sin-victoria-sagrada` | ganó con un motivo que no es sagrado ni religioso | `result`, `winReason` |
 | `sin-2tc` | en ningún instante hubo dos centros urbanos activos: 1 en el segundo 0, y se aplican construcciones y destrucciones en orden | `buildOrder` |
 | `sin-militares-5min` | no se terminó ninguna unidad de combate entre 1 y 300 segundos | `buildOrder` |
 | `sin-barcos-pesqueros` | no se terminó ningún barco pesquero | `buildOrder` |
 | `sin-fuertes` | no se construyó ningún fuerte (Keep genérico) en toda la partida | `buildOrder` |
+| `sin-murallas` | no se construyó ninguna muralla ni palizada; que luego se derribe no importa | `buildOrder` |
 | `victoria-minuto-25` | ganó y la partida duró **1500 segundos o más** | `result`, `durationSeconds` |
-| `sin-fuerte-toda-la-partida` | **no se evalúa**: retirada (ver [Desventajas](#desventajas)) | — |
+| `sin-fuerte-toda-la-partida`, `sin-guarecer-reliquias` | **no se evalúan**: retiradas (ver [Desventajas](#desventajas)) | — |
 
 - Solo cuentan las partidas del portador y **solo las victorias cumplen**: una
   derrota no cierra ninguna desventaja, se respete o no la condición. Una derrota sin
@@ -260,31 +265,43 @@ mirar los hechos, aunque la condición se cumpliera.
 
 ### La forma de los hechos
 
-`Match.summaryObjectFacts` es un JSON versionado (`version: 1`) con los instantes en
+`Match.summaryObjectFacts` es un JSON versionado (`version: 2`) con los instantes en
 segundos desde el inicio, ordenados y **sin el segundo 0**: lo que existe en el
 arranque (la unidad inicial, el centro urbano de salida) no se creó en la partida.
 
 ```jsonc
 {
-  "version": 1,
+  "version": 2,
   "townCentersBuilt": [400],        // sin el del segundo 0, uno por edificio
   "townCentersDestroyed": [900],
   "keepsBuilt": [720],
   "monasteryUnitsFinished": [610],
   "fishingBoatsFinished": [],
   "combatUnitsFinished": [120, 240],
-  "relicDeposits": [941]
+  "relicPickups": [700],
+  "wallsBuilt": [380]
 }
 ```
 
 - **`null` no es cero.** Una lista a `null` es "no se pudo leer": si el `buildOrder`
-  no se puede leer, sus seis listas salen a `null` (nunca vacías); si falta `actions`,
-  los depósitos salen a `null`. La columna entera a `null` es "no hay resumen".
+  no se puede leer, sus siete listas salen a `null` (nunca vacías); si falta `actions`,
+  las recogidas salen a `null`. La columna entera a `null` es "no hay resumen".
+- **Tolerancia con la v1.** `readObjectFacts()` acepta la forma anterior para no
+  invalidar lo guardado: de una fila v1 conserva las seis listas compartidas y deja
+  `relicPickups` y `wallsBuilt` a `null`, porque la v1 guardaba depósitos y no tenía
+  murallas. En la v2 la lectura es estricta: un instante ilegible invalida el conjunto.
 - **Qué es un fuerte**: el **Keep genérico**, con sus 19 variaciones. Quedan fuera el
   *outpost*, las murallas y los landmarks únicos (el `tughlaqabad_fort` de Delhi, por
   ejemplo).
-- **Qué es una unidad de monasterio**: la variación cuyo `producedBy` incluye
-  `monastery`: monje, prelado, monje guerrero, *kirkman* escocés y monje de Shaolin.
+- **Qué es una muralla**: los cinco `baseId` de `buildings/all.json` —`palisade`,
+  `palisade-gate`, `stone-wall`, `stone-wall-gate` y `stone-wall-tower`—, con todas
+  sus variantes de civilización y sin las `landmark`: 112 `pbgid`. La Great Wall
+  Gatehouse y el acueducto mongol no entran.
+- **Qué es una unidad de monasterio**: la variación con clase `monk` cuyo
+  `producedBy` incluye un edificio religioso (`monastery`, `mosque`, `prayer-tent`,
+  `dome-of-the-faith`, `grand-winery`, `buddhist-temple`, `shinto-shrine` o
+  `shaolin-monastery`): 27 `pbgid`, del monje y el prelado al erudito, los imanes, los
+  chamanes, el sacerdote sintoísta, el derviche, el monje ikko-ikki y el monje budista.
 - **Qué es una unidad de combate**: militar de tierra o agua, sin exploradores
   (`scout`: explorador, explorador guerrero, el del hipódromo y el khan), sin monjes
   ni prelados (salvo los de combate: monje guerrero, caballero hospitalario y monje
@@ -437,10 +454,14 @@ deja de estar pendiente y desaparece del listado. El error se queda bajo el bot�
   (`sameTargetBlocked()`). Las reglas se leen de `src/lib/objects.ts`, no se reescriben
   en la página.
 - **El cumplimiento** trae solo las partidas del portador posteriores a `heldSince`,
-  con fecha, rival, mapa, resultado y si la partida lleva la marca de este
-  objeto o por otro. Es el **respaldo** del automático: sirve para una partida sin
-  resumen o para corregir. El aviso recuerda que la partida elegida y las posteriores
-  vuelven a puntuar y las anteriores no.
+  con fecha, rival, mapa, resultado y si la partida lleva la marca de este objeto o
+  por otro. Cada una llega además con su **veredicto** frente a la desventaja
+  (`verdict`: `cumple`, `no-cumple` o `sin-datos`; `verdictReason`: el texto corto),
+  calculado con la misma lectura de hechos que hace el worker. No filtra: el cierre
+  manual acepta cualquier partida posterior a `heldSince`, la cumpla o no, que es el
+  **respaldo** del automático para una partida sin resumen o para corregir. El aviso
+  recuerda que la partida elegida y las posteriores vuelven a puntuar y las anteriores
+  no.
 - **La probabilidad no se guarda.** `ObjectThrow` conserva la tirada (`roll`) y si se
   devolvió, pero no el umbral que se aplicó; la tarjeta enseña la tirada y el
   resultado, y lo dice.
@@ -652,11 +673,12 @@ histórico de ventanas que este diseño evita a propósito.
   `tests/unit/lib/aoe4world/sync.test.ts` y `tests/unit/lib/ranked-match.test.ts`.
 - **Hechos del resumen:** `npx vitest run tests/unit/lib/aoe4world/summary-objects.test.ts`.
   Cubre la lectura del payload real (tipos capitalizados, `constructed`/`finished`,
-  unidades iniciales a 0, `pickupRelic` frente a `*DepositRelic*`), el `null` de lo que
-  no se pudo leer, la validación de lo guardado y que los conjuntos de `pbgid` no se
+  unidades iniciales a 0, `pickupRelic` frente a `*DepositRelic*`, las murallas y los
+  landmarks que no cuentan), el `null` de lo que no se pudo leer, la validación de lo
+  guardado (también la tolerancia con la v1) y que los conjuntos de `pbgid` no se
   pisan.
 - **Evaluación de las desventajas:** `npx vitest run tests/unit/lib/object-penalties.test.ts`.
-  Matriz de las nueve reglas con un caso que cumple y otro que incumple, los dos bordes
+  Matriz de las nueve reglas activas con un caso que cumple y otro que incumple, los dos bordes
   (300 s y 1500 s), el 2TC reconstruido frente al solapado, el `null` cuando faltan
   datos y que una derrota no cumple ninguna.
 - **Avisos y orden del desplegable:** `npx vitest run tests/unit/lib/object-announcements.test.ts

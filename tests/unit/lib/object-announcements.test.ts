@@ -23,10 +23,10 @@ describe("newObjectAwardAnnouncementText", () => {
       newObjectAwardAnnouncementText({
         kind: ObjectKind.RELIQUIA,
         winnerName: "BeastWizard",
-        penaltyId: "sin-guarecer-reliquias",
+        penaltyId: "sin-recoger-reliquias",
       }),
     ).toBe(
-      "Objeto nuevo: «Reliquia pagana» para BeastWizard, por victoria sagrada o religiosa. Desventaja: No se pueden guarecer reliquias.",
+      "Objeto nuevo: «Reliquia pagana» para BeastWizard, por victoria sagrada o religiosa. Desventaja: No se pueden recoger reliquias.",
     );
   });
 
@@ -62,10 +62,10 @@ describe("objectThrowAnnouncementText", () => {
         toName: "Rival",
         returned: true,
         probability: 0.12,
-        penaltyId: "sin-guarecer-reliquias",
+        penaltyId: "sin-recoger-reliquias",
       }),
     ).toBe(
-      "Objeto lanzado: «Reliquia pagana» de BeastWizard a Rival, con un 12 % de probabilidad de devolución. Se ha devuelto: la desventaja se queda con BeastWizard y el objeto se pierde. Desventaja: No se pueden guarecer reliquias.",
+      "Objeto lanzado: «Reliquia pagana» de BeastWizard a Rival, con un 12 % de probabilidad de devolución. Se ha devuelto: la desventaja se queda con BeastWizard y el objeto se pierde. Desventaja: No se pueden recoger reliquias.",
     );
   });
 

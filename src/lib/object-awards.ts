@@ -25,7 +25,7 @@ import {
   type KindApplication,
   type ObjectThrowRecord,
 } from "@/lib/objects";
-import { scanPenaltyMatches } from "@/lib/object-penalties";
+import { penaltyVerdict, scanPenaltyMatches } from "@/lib/object-penalties";
 import { readObjectFacts } from "@/lib/aoe4world/summary-objects";
 import { rankedMatchSql } from "@/lib/ranked-match";
 import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
@@ -1073,6 +1073,14 @@ export type ObjectAwardMatchView = {
    * partida que el objeto está quemando.
    */
   excludedByAwardId: string | null;
+  /**
+   * Cómo queda la partida frente a la desventaja del premio, calculado con
+   * `penaltySatisfied()` y los mismos hechos que lee el worker: `cumple`,
+   * `no-cumple` o `sin-datos`.
+   */
+  verdict: "cumple" | "no-cumple" | "sin-datos";
+  /** Explicación corta del veredicto, ya redactada para enseñarla en el panel. */
+  verdictReason: string;
 };
 
 /**
@@ -1083,6 +1091,12 @@ export type ObjectAwardMatchView = {
  * `fulfillObject()` (`startedAt > heldSince`, estricta), así que todo lo que sale aquí
  * se puede marcar; el orden es el de la partida más reciente primero, que es la que
  * el admin suele estar mirando.
+ *
+ * Cada partida llega con su **veredicto** frente a la desventaja del premio
+ * (`penaltyVerdict()`, la misma lectura de hechos que hace el worker): el panel puede
+ * avisar de cuál la cumple antes de que el admin elija. El veredicto **no filtra**: el
+ * cierre manual acepta cualquier partida posterior a `heldSince`, la cumpla o no, que
+ * es el respaldo.
  *
  * Si el premio no existe, no tiene portador o no tiene `heldSince`, devuelve una lista
  * vacía **sin lanzar**: no es un fallo, es un objeto que todavía no se puede cumplir.
@@ -1095,7 +1109,7 @@ export async function listAwardMatchesForAdmin(
 
   const award = await client.objectAward.findUnique({
     where: { id: options.awardId },
-    select: { holderId: true, heldSince: true },
+    select: { holderId: true, heldSince: true, penaltyId: true },
   });
 
   if (award === null || award.holderId === null || award.heldSince === null) {
@@ -1113,6 +1127,9 @@ export async function listAwardMatchesForAdmin(
       gameId: true,
       startedAt: true,
       result: true,
+      durationSeconds: true,
+      winReason: true,
+      summaryObjectFacts: true,
       opponentName: true,
       map: true,
       points: true,
@@ -1120,16 +1137,26 @@ export async function listAwardMatchesForAdmin(
     },
   });
 
-  return matches.map((match) => ({
-    matchId: match.id,
-    gameId: match.gameId,
-    startedAt: match.startedAt,
-    result: match.result,
-    opponentName: match.opponentName,
-    map: match.map,
-    points: match.points,
-    excludedByAwardId: match.excludedByAwardId,
-  }));
+  return matches.map((match) => {
+    const verdict = penaltyVerdict(award.penaltyId, readObjectFacts(match.summaryObjectFacts), {
+      result: match.result,
+      durationSeconds: match.durationSeconds,
+      winReason: match.winReason,
+    });
+
+    return {
+      matchId: match.id,
+      gameId: match.gameId,
+      startedAt: match.startedAt,
+      result: match.result,
+      opponentName: match.opponentName,
+      map: match.map,
+      points: match.points,
+      excludedByAwardId: match.excludedByAwardId,
+      verdict: verdict.verdict,
+      verdictReason: verdict.reason,
+    };
+  });
 }
 
 /** Un jugador aprobado al que se puede lanzar un objeto, con su puesto si lo tiene. */

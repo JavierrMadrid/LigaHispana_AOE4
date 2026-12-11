@@ -405,11 +405,11 @@ export default async function RulesPage() {
                           scope="row"
                           className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
                         >
-                          Guarecer reliquias.
+                          Recoger reliquias.
                         </th>
                         <td className="px-3 py-3 align-top sm:px-4">
-                          Gana sin ningún depósito de reliquia en la partida; recoger
-                          una reliquia no cuenta.
+                          Gana sin haber recogido ninguna reliquia. Da igual que luego
+                          la deposites o la pierdas: la recogida ya cuenta.
                         </td>
                       </tr>
                       <tr>
@@ -530,6 +530,18 @@ export default async function RulesPage() {
                           Gana sin construir ninguno en toda la partida. El fuerte es
                           el Keep genérico: quedan fuera los outposts, las murallas y
                           los landmarks únicos.
+                        </td>
+                      </tr>
+                      <tr>
+                        <th
+                          scope="row"
+                          className="px-3 py-3 text-left align-top font-medium text-foreground sm:px-4"
+                        >
+                          Construir murallas ni palizadas.
+                        </th>
+                        <td className="px-3 py-3 align-top sm:px-4">
+                          Gana sin construir ningún tramo, puerta ni torre de muralla o
+                          de palizada. Que luego se destruya no lo arregla.
                         </td>
                       </tr>
                       <tr>
