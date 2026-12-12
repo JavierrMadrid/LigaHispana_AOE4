@@ -27,6 +27,11 @@ type ThrowFormProps = {
 /**
  * Formulario de lanzamiento de un objeto.
  *
+ * Es el **respaldo** del comando `/lanzar-objeto` de Discord (issue 284): el
+ * camino normal es que el portador lo lance desde allí, y esta vía existe para
+ * cuando no puede —sin cuenta, privados cerrados— o para corregir. Hace el mismo
+ * trabajo y deja el mismo estado, privados incluidos.
+ *
  * El fallo de la Server Action se pinta **tal cual llega** bajo el botón, y el
  * éxito se publica en la banda del panel: al revalidar, un lanzamiento devuelto deja
  * el objeto perdido y la tarjeta cambia este formulario por su explicación, así que
@@ -70,10 +75,15 @@ export function ThrowForm({
   return (
     <form
       action={formAction}
-      aria-label={`Lanzar ${objectName}`}
+      aria-label={`Lanzar ${objectName} en nombre de ${holderName} (respaldo)`}
       className="mt-3 flex flex-col gap-3"
     >
       <input type="hidden" name="awardId" value={awardId} />
+
+      <p className="max-w-[60ch] text-xs leading-relaxed text-muted">
+        Respaldo del comando <span className="text-foreground">/lanzar-objeto</span> de
+        Discord: deja el mismo estado y manda los mismos privados.
+      </p>
 
       <div className="flex flex-col gap-1.5">
         <label htmlFor={selectId} className="text-sm text-muted">

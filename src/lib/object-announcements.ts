@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { postChannelMessage } from "@/lib/discord/channel";
 import { getDiscordConfig, isDiscordObjectsConfigured, type DiscordConfig } from "@/lib/discord/env";
 import { createDiscordHttpClient } from "@/lib/discord/http";
-import { OBJECT_CATALOG } from "@/lib/objects";
+import { OBJECT_CATALOG, objectPenaltyText } from "@/lib/objects";
 
 /**
  * Los avisos de **objetos utilizables** al canal de Discord (issue 134).
@@ -64,17 +64,6 @@ const UNKNOWN_PENALTY_TEXT = "desventaja no reconocida en el catálogo.";
 /** El nombre del jugador, o una fórmula de respaldo si la fila ya no existe. */
 function playerLabel(name: string | null | undefined): string {
   return name === null || name === undefined || name === "" ? MISSING_PLAYER_LABEL : name;
-}
-
-/**
- * El texto de la desventaja, resuelto contra el catálogo.
- *
- * Devuelve `null` si el `penaltyId` no está: el premio se guarda con su id y el
- * catálogo puede cambiar de redacción (o perder una entrada), y el aviso no puede
- * inventarse un texto.
- */
-export function objectPenaltyText(kind: ObjectKind, penaltyId: string): string | null {
-  return OBJECT_CATALOG[kind].penalties.find((penalty) => penalty.id === penaltyId)?.text ?? null;
 }
 
 /**

@@ -101,7 +101,7 @@ Los nombres son los de esta API, no los del tipo interno que comparte con la web
 |---|---|---|
 | `objeto` | `ObjectAward.kind` | `reliquia`, `moneda` o `monumento`: el mismo id que `objeto.id` de `/objetos`. |
 | `rol` | `holderId`, `winnerId` y los `ObjectThrow` | `lanzable` o `desventaja`, ver abajo. |
-| `desventaja` | `ObjectAward.penaltyId` + catálogo | **Texto** de la desventaja, como en [`/objetos`](#objetos-1). `""` si el id guardado ya no está en el catálogo o si el premio todavía no tiene desventaja asignada. |
+| `desventaja` | `ObjectAward.penaltyId` + catálogo | **Texto** de la desventaja, como en [`/objetos`](#objetos-1). `""` si el id guardado no está en el catálogo ni entre las desventajas retiradas, o si el premio todavía no tiene desventaja asignada. |
 
 | `rol` | Cuándo |
 |---|---|
@@ -307,7 +307,7 @@ rival y lanzarlo para que se devuelva.
 | `fechahora` | `createdAt` / `at` | ISO 8601 con zona. En un premio es el alta de la fila, **no** `heldSince`. |
 | `objeto.id` | `ObjectKind` | `reliquia`, `moneda` o `monumento`. |
 | `objeto.nombre` | Catálogo | `Reliquia pagana`, `Moneda del Rey falsificada` o `Monumento`. |
-| `desventaja` | Catálogo | Texto de la desventaja del objeto. `""` si el id guardado ya no está en el catálogo. |
+| `desventaja` | Catálogo | Texto de la desventaja del objeto. `""` si el id guardado no está en el catálogo ni entre las retiradas. |
 | `contrario.alias` | `Player.name` | Alias del otro jugador del evento. |
 | `contrario.pais` | `Player.country` | Rótulo canónico del país, o `null` si no consta. No es un código ISO. |
 

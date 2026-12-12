@@ -54,7 +54,7 @@ function award(overrides: Partial<ObjectHistoryAwardSource> = {}): ObjectHistory
   return {
     id: "a1",
     kind: ObjectKind.RELIQUIA,
-    penaltyId: "sin-guarecer-reliquias",
+    penaltyId: "sin-recoger-reliquias",
     winnerId: "p1",
     winnerMatchId: "m1",
     holderId: "p1",
@@ -74,7 +74,7 @@ function objectThrow(
     toId: "p2",
     at: T3,
     returned: false,
-    award: { kind: ObjectKind.RELIQUIA, penaltyId: "sin-guarecer-reliquias" },
+    award: { kind: ObjectKind.RELIQUIA, penaltyId: "sin-recoger-reliquias" },
     ...overrides,
   };
 }
@@ -87,7 +87,7 @@ function event(
     player: { name: "Uno", profileId: 1 },
     opponent: null,
     object: { kind: ObjectKind.RELIQUIA, name: "Reliquia pagana" },
-    penalty: { id: "sin-guarecer-reliquias", text: "No se pueden guarecer reliquias." },
+    penalty: { id: "sin-recoger-reliquias", text: "No se pueden recoger reliquias." },
     ...overrides,
   };
 }
@@ -148,8 +148,8 @@ describe("buildObjectHistoryEvents", () => {
       opponent: null,
       object: { kind: ObjectKind.RELIQUIA, name: "Reliquia pagana" },
       penalty: {
-        id: "sin-guarecer-reliquias",
-        text: "No se pueden guarecer reliquias.",
+        id: "sin-recoger-reliquias",
+        text: "No se pueden recoger reliquias.",
       },
     });
 

@@ -43,6 +43,11 @@ export default function Loading() {
                 </div>
               </div>
 
+              <div className="flex flex-col gap-2 border-t border-line px-4 py-3">
+                <span className="h-4 w-44 rounded bg-surface-raised" />
+                <span className="h-3 w-64 rounded bg-surface-raised" />
+              </div>
+
               <div className="grid border-t border-line lg:grid-cols-2">
                 <div className="flex flex-col gap-3 px-4 py-4 lg:border-r lg:border-line">
                   <span className="h-4 w-36 rounded bg-surface-raised" />

@@ -39,6 +39,7 @@ import {
   RANKED_MODES,
   parseWindow,
   rankedMatchSql,
+  victoryPointsSql,
   type ScoringWindow,
 } from "@/lib/ranked-match";
 import { readMapPool, writeScoringLastRun } from "@/lib/settings";
@@ -173,7 +174,7 @@ export const LEGACY_RULESET_VERSION = 3;
  * `maestro`), mismo motivo. La **v5** es por las familias de hazañas
  * (`avance-relampago` y `tira-y-afloja`): el catálogo pasa a 122 objetivos y, sin el
  * salto, el primer pase podría saltarse el recálculo y el extra de las familias no
- * repartiría hasta la siguiente partida. La **v6** es por la octava condición del
+ * repartiría hasta la siguiente partida. La **v6** es por la séptima condición del
  * predicado único (issue 294): una partida excluida por falta de directo
  * (`Match.streamExcludedAt`) ya no puede contar, así que el valor vigente en
  * `Setting["scoring.lastRun"]` pudo correr con el predicado anterior. Sin el
@@ -1330,6 +1331,12 @@ export type EventBonusRow = {
   startedAtMs: number;
   /** `Match.result` (`WIN`, `LOSS`). */
   result: string;
+  /**
+   * ¿La victoria paga? Es `paysVictoryPoints()` de `ranked-match.ts`. Ausente
+   * significa `true`: "no hay marca de objeto", la misma degradación que en el
+   * resto del módulo.
+   */
+  paysVictoryPoints?: boolean;
 };
 
 /**
@@ -1337,8 +1344,11 @@ export type EventBonusRow = {
  *
  * Es una función **pura** y por eso se puede probar sin base de datos. Las reglas:
  *
- * - Solo cuenta `WIN`. El multiplicador **no** toca derrotas, objetivos ni partidas
- *   que no son clasificatorias: quien llama ya le pasa únicamente las clasificatorias.
+ * - Solo cuenta `WIN` que **pague**: el multiplicador no toca derrotas, ni partidas
+ *   que no son clasificatorias —quien llama ya le pasa únicamente las
+ *   clasificatorias—, ni una victoria con la desventaja de un objeto pendiente
+ *   (`paysVictoryPoints === false`), que cuenta para los objetivos pero no cobra el
+ *   bono.
  * - La ventana es `[from, to)` sobre `startedAt`, con `from` incluido y `to`
  *   excluido, igual que la del torneo.
  * - El extra por victoria es `pointsPerWin × (multiplier - 1)`: el punto base
@@ -1411,7 +1421,7 @@ export function computeEventBonuses(
   }
 
   for (const row of rows) {
-    if (row.result !== MatchResult.WIN) {
+    if (row.result !== MatchResult.WIN || row.paysVictoryPoints === false) {
       continue;
     }
 
@@ -1607,6 +1617,10 @@ export async function recomputeScores(): Promise<RecomputeScoresResult> {
       // El `join` con `Player` no es decorativo: el corte de inscripción sale de
       // `p."registeredAt"`. Es un `join` interior sobre la clave foránea, que no
       // admite nulos, así que no deja fuera ninguna partida.
+      //
+      // Y el `victoryPointsSql()` es la única condición **de más**: una partida del
+      // portador con la desventaja pendiente pasa la regla y cuenta para todo, pero
+      // no cobra los puntos de victoria, así que su auditoría es 0.
       const clasificatoria = rankedMatchSql(
         Prisma.sql`m`,
         Prisma.sql`p`,
@@ -1620,7 +1634,7 @@ export async function recomputeScores(): Promise<RecomputeScoresResult> {
           select
             m.id,
             case
-              when ${clasificatoria} and m.result = 'WIN'
+              when ${clasificatoria} and m.result = 'WIN' and ${victoryPointsSql(Prisma.sql`m`)}
               then ${ruleset.pointsPerWin}::int
               else 0
             end as puntos
@@ -1640,7 +1654,9 @@ export async function recomputeScores(): Promise<RecomputeScoresResult> {
       // El bono de los eventos sale de las **mismas filas clasificatorias** que los
       // objetivos: ya vienen filtradas por `rankedMatchSql()`, así que un evento no
       // puede contar una partida que no puntúa (modo, resultado, ventana, corte de
-      // inscripción, reversión o equipo desequilibrado). Aquí no se toca
+      // inscripción, reversión o equipo desequilibrado). La única que se descarta
+      // dentro es la que no `paysVictoryPoints` (desventaja de objeto pendiente):
+      // cuenta para los objetivos, pero no cobra el bono. Aquí no se toca
       // `Match.points`: el punto base sigue siendo el de la victoria y el extra va
       // aparte, en el desglose.
       const eventBonuses = computeEventBonuses(

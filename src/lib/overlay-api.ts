@@ -14,7 +14,7 @@ import {
   objectiveRepeatable,
   type ObjectiveDefinition,
 } from "@/lib/objectives";
-import { OBJECT_CATALOG } from "@/lib/objects";
+import { OBJECT_CATALOG, objectPenaltyText } from "@/lib/objects";
 import {
   objectiveLookup,
   resolveStandingsVersion,
@@ -288,7 +288,7 @@ export function overlayObjetosActivos(
   return objects.map((badge) => ({
     objeto: OVERLAY_OBJETO_ID[badge.kind],
     rol: OVERLAY_OBJETO_ROL[badge.role],
-    desventaja: objectPenaltyText(badge.kind, badge.penaltyId),
+    desventaja: overlayPenaltyText(badge.kind, badge.penaltyId),
   }));
 }
 
@@ -920,7 +920,7 @@ export function overlayObjetoEventos(
       id: OVERLAY_OBJETO_ID[evento.kind],
       nombre: OBJECT_CATALOG[evento.kind].name,
     },
-    desventaja: objectPenaltyText(evento.kind, evento.penaltyId),
+    desventaja: overlayPenaltyText(evento.kind, evento.penaltyId),
     contrario: objectOpponent(opponents, evento.otherId),
   }));
 }
@@ -946,15 +946,16 @@ function compareObjectEvents(a: OverlayObjetoEventoBase, b: OverlayObjetoEventoB
  * La desventaja se guarda como id (`ObjectAward.penaltyId`) y se resuelve al
  * leer, como los objetivos: retocar una redacción no reescribe el histórico. Un id
  * que el catálogo ya no tiene no se inventa, y un premio **sin** desventaja tampoco
- * tiene texto: `null` y un id retirado publican la misma cadena vacía, que es lo que
- * el contrato promete en los dos casos.
+ * tiene texto: `null` y un id desconocido publican la misma cadena vacía, que es lo
+ * que el contrato promete en los dos casos. Las desventajas **retiradas** sí tienen
+ * texto (`RETIRED_PENALTY_TEXTS`): un premio histórico sigue siendo legible.
  */
-function objectPenaltyText(kind: ObjectKind, penaltyId: string | null): string {
+function overlayPenaltyText(kind: ObjectKind, penaltyId: string | null): string {
   if (penaltyId === null) {
     return "";
   }
 
-  return OBJECT_CATALOG[kind].penalties.find((penalty) => penalty.id === penaltyId)?.text ?? "";
+  return objectPenaltyText(kind, penaltyId) ?? "";
 }
 
 /**

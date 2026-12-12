@@ -5,7 +5,7 @@ import { PlayerStatus } from "@/generated/prisma/enums";
 import type { ObjectKind } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
 import { readFromDatabase, type PublicRead } from "@/lib/db-errors";
-import { OBJECT_CATALOG } from "@/lib/objects";
+import { OBJECT_CATALOG, objectPenaltyText } from "@/lib/objects";
 import { readProfileIdFilter } from "@/lib/public";
 import {
   DEFAULT_PAGE_SIZE,
@@ -268,9 +268,7 @@ function objectHistoryPenalty(
   kind: ObjectKind,
   penaltyId: string,
 ): { id: string; text: string | null } {
-  const text = OBJECT_CATALOG[kind].penalties.find((penalty) => penalty.id === penaltyId)?.text;
-
-  return { id: penaltyId, text: text ?? null };
+  return { id: penaltyId, text: objectPenaltyText(kind, penaltyId) };
 }
 
 /**

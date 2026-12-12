@@ -410,7 +410,7 @@ Criterio: si un módulo cambia en el diff de la edición y no tiene test, se añ
 | ID | Caso | Esperado | Estado |
 |---|---|---|---|
 | DAT-01 | `db:check` contra local y desarrollo | 0 en los dos | Pasa (desarrollo) |
-| DAT-02 | `db:security -- --check` en desarrollo | Sin tablas abiertas a `anon`/`authenticated`; 17 tablas | Pasa |
+| DAT-02 | `db:security -- --check` en desarrollo | Sin tablas abiertas a `anon`/`authenticated`; 19 tablas | Pasa |
 | DAT-03 | Prueba RLS con la clave anónima | `SELECT` y escrituras denegados en todas las tablas | Pendiente |
 | DAT-04 | `mock:tournament` dos veces | Idempotente: mismos jugadores, partidas y puntos; sin duplicados | Pendiente |
 | DAT-05 | `mock:clean` | Borra exactamente 10 jugadores y sus cursores; no toca a los demás | Pendiente |
@@ -443,7 +443,7 @@ Criterio: si un módulo cambia en el diff de la edición y no tiene test, se añ
 | DAT-32 | Idempotencia global | Sync + score + objetos + alertas dos veces: sin duplicados | Pendiente |
 | DAT-33 | Planes de consulta | Consultas calientes usan índices; sin seq scan en tablas grandes | Pendiente |
 | DAT-34 | Backup/restore local | Dump restaurado íntegro; conteos y puntos iguales | Pendiente |
-| DAT-35 | Documentación del modelo | `docs/MODELO-DATOS.md` coincide con el esquema (17 tablas) y los objetos figuran como aplicados | Pasa |
+| DAT-35 | Documentación del modelo | `docs/MODELO-DATOS.md` coincide con el esquema (19 tablas) y los objetos figuran como aplicados | Pasa |
 | DAT-36 | `db:window -- --check` | 1 con ventana caducada (D0); 0 con ventana vigente | Pendiente |
 | DAT-37 | `verify:sync -- --db` aislado | Solo contra base local/clonada; deja el estado restaurado y no toca aprobados compartidos | Pendiente |
 | DAT-38 | Recálculo a escala | 20.000 partidas dentro del timeout de 60 s; `createMany` sin superar 65.535 parámetros | Pendiente |
@@ -753,7 +753,7 @@ Si el torneo se mueve, se mantiene el orden y se comprime S2–S4; no se saltan 
 | `npm run db:check` | 0, sin deriva |
 | `npx tsc --noEmit` | 0 errores |
 | `npx prisma validate` | Schema válido |
-| `npm run db:security -- --check` | 17 tablas con RLS, 0 políticas y sin grants a clientes |
+| `npm run db:security -- --check` | 19 tablas con RLS, 0 políticas y sin grants a clientes |
 | `npm run verify:overlay-api` | 6 comprobaciones, 0 errores |
 | `npm run verify:sync` | 78 correctas, 0 fallos (PRU-001 corregido en S0) |
 | Inventario D0 | 13 jugadores, 6.100 partidas, 1.689 eventos de progreso, 58 alertas |

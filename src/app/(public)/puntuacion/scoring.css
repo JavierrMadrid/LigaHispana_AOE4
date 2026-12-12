@@ -117,6 +117,50 @@
   vertical-align: -2px;
 }
 
+/* El total partido en dos: dos filas de datos cerradas por filetes, no una
+   frase con paréntesis dentro de paréntesis. */
+.scoring-split {
+  margin-block-start: 20px;
+}
+
+.scoring-split h3 {
+  color: var(--foreground);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.scoring-split dl {
+  margin-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+}
+
+.scoring-split dl > div {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding-block: 8px;
+  border-block-end: 1px solid var(--line);
+}
+
+.scoring-split dt {
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.scoring-split dd {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.scoring-split-note {
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .scoring-conditions li + li,
 .scoring-tiebreaks li + li {
   margin-block-start: 6px;
@@ -152,8 +196,7 @@
   gap: 8px;
 }
 
-.scoring-prize svg,
-.scoring-next svg {
+.scoring-prize svg {
   flex-shrink: 0;
 }
 
@@ -162,6 +205,11 @@
 }
 
 @media (max-width: 640px) {
+  .scoring-split dl > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
   .scoring-summary {
     margin-block-end: 28px;
   }

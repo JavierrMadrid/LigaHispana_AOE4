@@ -12,6 +12,7 @@ import {
   type SummaryBackfillCandidate,
 } from "@/lib/aoe4world/summary";
 import type { SummaryAnomalies } from "@/lib/aoe4world/summary-anomalies";
+import type { ObjectFacts } from "@/lib/aoe4world/summary-objects";
 import { db } from "@/lib/db";
 import { rankedMatchSql } from "@/lib/ranked-match";
 import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
@@ -32,7 +33,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  *
  * | Respuesta | Qué se escribe |
  * |---|---|
- * | métricas leídas | las siete columnas de métricas + `winReason` + `summaryAnomalies` + `summaryCheckedAt` + `summaryLastAttemptAt` |
+ * | métricas leídas | las siete columnas de métricas + `winReason` + `summaryAnomalies` + `summaryObjectFacts` + `summaryCheckedAt` + `summaryLastAttemptAt` |
  * | 404 (la partida no tiene summary) | `summaryCheckedAt` + `summaryLastAttemptAt` |
  * | fallo de red, 5xx, timeout, 200 ilegible | solo `summaryLastAttemptAt` |
  * | 429 | `summaryLastAttemptAt`, y **se corta la pasada** |
@@ -59,8 +60,9 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * las métricas que se piden sean las de las partidas que de verdad cuentan), dentro
  * de la ventana de revisión y de un jugador que no tenga el historial cerrado. La
  * cola y el presupuesto los decide el planificador puro (`planSummaryBackfill()`),
- * que va de la partida más nueva a la más vieja: lo que el torneo está viviendo
- * primero, el histórico por detrás.
+ * que va primero a los **portadores de un objeto pendiente** y después de la partida
+ * más nueva a la más vieja: lo que el torneo está viviendo primero, el histórico por
+ * detrás.
  *
  * El acotado de la **base** —la ventana de revisión y el margen de reintento— vive
  * en la consulta y no en el planificador, porque es lo que mantiene el conjunto
@@ -213,7 +215,13 @@ function summaryCandidateQuery(
            p."profileId" as "profileId",
            m."finishedAt" as "finishedAt",
            m."summaryCheckedAt" as "summaryCheckedAt",
-           m."summaryLastAttemptAt" as "summaryLastAttemptAt"
+           m."summaryLastAttemptAt" as "summaryLastAttemptAt",
+           exists (
+             select 1 from "ObjectAward" a
+             where a."holderId" = m."playerId"
+               and a."exitedAt" is null
+               and m."startedAt" > a."heldSince"
+           ) as "objectAwardPending"
     from "Match" m
     join "Player" p on p."id" = m."playerId"
     where p."status" = ${PlayerStatus.APPROVED}
@@ -268,6 +276,7 @@ function unreviewedQuery(
 function metricsData(
   metrics: GameSummaryMetrics,
   anomalies: SummaryAnomalies | null,
+  objectFacts: ObjectFacts | null,
   attemptedAt: Date,
 ): Prisma.MatchUpdateInput {
   return {
@@ -285,6 +294,10 @@ function metricsData(
     // como está" y `DbNull` es "escríbelo nulo en la base".
     summaryAnomalies:
       anomalies === null ? Prisma.DbNull : (anomalies as unknown as Prisma.InputJsonValue),
+    // Los hechos de las desventajas de objeto van en el mismo `update`: es el mismo
+    // summary y tienen que quedar escritos (o nulos) con él.
+    summaryObjectFacts:
+      objectFacts === null ? Prisma.DbNull : (objectFacts as unknown as Prisma.InputJsonValue),
     summaryCheckedAt: attemptedAt,
     summaryLastAttemptAt: attemptedAt,
   };
@@ -435,7 +448,7 @@ export async function backfillMatchSummaries(
           where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
           data:
             outcome.kind === "summary"
-              ? metricsData(outcome.metrics, outcome.anomalies, attemptedAt)
+              ? metricsData(outcome.metrics, outcome.anomalies, outcome.objectFacts, attemptedAt)
               : { summaryCheckedAt: attemptedAt, summaryLastAttemptAt: attemptedAt },
         });
 

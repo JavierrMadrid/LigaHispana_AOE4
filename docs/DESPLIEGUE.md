@@ -381,6 +381,18 @@ vive en el secreto `PRODUCTION_DATABASE_URL`. `db:cron` es **solo de producción
   del modelo y la que falta tumba el panel y la sincronización. El porqué, en
   [`MODELO-DATOS.md`](./MODELO-DATOS.md#cambios-de-esquema).
 
+- **Las tablas nuevas se añaden a la lista de `db-security`** en el mismo cambio que el schema.
+  `ObjectDraft` y `ObjectNotice` (issue 284) ya están: llevan tokens de un solo uso y cuentas de
+  Discord, y sin la lista nacerían legibles con la clave publicable antes del primer `db:security`.
+
+- **El comando de Discord se registra una vez**, con `npm run discord:commands` (necesita
+  `DISCORD_CLIENT_ID` y `DISCORD_BOT_TOKEN`; el script no imprime secretos). No va en el build: el
+  comando global tarda hasta una hora en propagarse y no hace falta redesplegar para registrarlo. Si el
+  comando no aparece en el servidor ni en el privado del bot, falta el scope `applications.commands` en
+  la invitación: se arregla **re-invitando** al bot con
+  `scope=bot applications.commands&permissions=…` y la misma URL. El detalle, en
+  [`OPERACION.md`](./OPERACION.md#comando-lanzar-objeto).
+
 - La variable de Hyperdrive en la build del trigger, o el despliegue no publica.
 - Las `NEXT_PUBLIC_*` y los secretos de servidor, en la lista de build que corresponda.
 - El **cron primario** de Supabase, después de desplegar o si la portada avanza de 10 en 10 minutos:

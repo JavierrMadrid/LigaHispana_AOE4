@@ -881,6 +881,7 @@ describe("shouldRecomputeScores", () => {
     summariesFetched: 0,
     objectAwardsCreated: 0,
     objectMatchesBlocked: 0,
+    objectAwardsFulfilled: 0,
     streamMatchesExcluded: 0,
     mapPoolUpdated: false,
     playersChanged: 0,
@@ -924,6 +925,12 @@ describe("shouldRecomputeScores", () => {
     // La marca cambia lo que puntúa: sin recalcular, la partida seguiría sumando
     // en la clasificación publicada y en los objetivos.
     expect(shouldRecomputeScores({ ...LIMPIO, objectMatchesBlocked: 1 })).toBe(true);
+  });
+
+  it("un objeto cerrado por cumplimiento automático fuerza el recálculo", () => {
+    // Cerrar el objeto desbloquea la partida que cumple la desventaja y las
+    // posteriores: los puntos cambian en la misma pasada que los cierra.
+    expect(shouldRecomputeScores({ ...LIMPIO, objectAwardsFulfilled: 1 })).toBe(true);
   });
 
   it("una partida excluida por falta de directo fuerza el recálculo", () => {

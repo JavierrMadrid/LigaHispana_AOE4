@@ -1,7 +1,7 @@
 import "server-only";
 
 import { PlayerStatus } from "@/generated/prisma/enums";
-import { db } from "@/lib/db";
+import { db, holdDatabaseUntil } from "@/lib/db";
 import { postChannelMessage } from "@/lib/discord/channel";
 import { getDiscordConfig } from "@/lib/discord/env";
 import { createDiscordHttpClient } from "@/lib/discord/http";
@@ -207,9 +207,14 @@ export async function sendParticipantApprovedNotice(
 export function dispatchParticipantApprovedNotice(
   request: ParticipantApprovedNoticeRequest,
 ): void {
-  const promise = sendParticipantApprovedNotice(request).catch((error) => {
-    console.error(`${LOG_PREFIX} Fallo inesperado al avisar: ${toErrorMessage(error)}`);
-  });
+  // El envío lee la base (la edición y el listado de aprobados) **después** de
+  // responder: va como *hold* para que el cierre del cliente no se lo lleve por
+  // delante (ver `holdDatabaseUntil()` en `db.ts`).
+  const promise = holdDatabaseUntil(
+    sendParticipantApprovedNotice(request).catch((error) => {
+      console.error(`${LOG_PREFIX} Fallo inesperado al avisar: ${toErrorMessage(error)}`);
+    }),
+  );
 
   const ctx = readCloudflareContext()?.ctx;
 

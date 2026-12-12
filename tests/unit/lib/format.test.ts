@@ -10,6 +10,7 @@ import {
   formatEventWindow,
   formatMadridDateTime,
   formatRelativeTime,
+  formatShortMadridDate,
   formatTournamentWindow,
   kickChannelUrl,
   multistreamViewerUrl,
@@ -394,6 +395,33 @@ describe("formatMadridDateTime", () => {
   it("un valor que no es una fecha se pinta como `null`, no como Invalid Date", () => {
     expect(formatMadridDateTime("no es una fecha")).toBeNull();
     expect(formatMadridDateTime(new Date("no"))).toBeNull();
+  });
+});
+
+describe("formatShortMadridDate", () => {
+  it("escribe día y mes abreviado, en el huso de Madrid", () => {
+    // Medianoche UTC es la misma fecha en Madrid, así que el día no se mueve.
+    expect(formatShortMadridDate("2026-12-14T00:00:00.000Z", AHORA)).toBe("14 dic");
+  });
+
+  it("añade el año solo cuando no es el año en curso", () => {
+    expect(formatShortMadridDate("2027-01-15T00:00:00.000Z", AHORA)).toBe(
+      "15 ene 2027",
+    );
+    expect(formatShortMadridDate("2026-01-15T00:00:00.000Z", AHORA)).toBe("15 ene");
+  });
+
+  it("el año se compara en Madrid, no en UTC", () => {
+    // Las 23:30 UTC del 31 de diciembre ya son el 1 de enero en Madrid, así que
+    // las dos fechas son del mismo año *allí* y el año no se repite. Comparado en
+    // UTC saldría 2026 frente a 2027 y se escribiría de más.
+    const ahora = new Date("2026-12-31T23:30:00.000Z");
+
+    expect(formatShortMadridDate("2027-01-01T00:00:00.000Z", ahora)).toBe("1 ene");
+  });
+
+  it("un valor ilegible se pinta como `null`", () => {
+    expect(formatShortMadridDate("no es una fecha", AHORA)).toBeNull();
   });
 });
 

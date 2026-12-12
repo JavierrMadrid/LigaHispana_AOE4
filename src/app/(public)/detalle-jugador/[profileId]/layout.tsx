@@ -1,6 +1,5 @@
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { notFound } from "next/navigation";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
@@ -151,7 +150,6 @@ async function ParticipantFrame({
             className="participant-overlay-link"
           >
             Abrir overlay del directo
-            <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
         </div>
         {children}

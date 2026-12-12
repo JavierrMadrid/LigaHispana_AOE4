@@ -1,11 +1,16 @@
 # Objetos utilizables
 
-POC de la issue 134. Un **objeto** se gana con una victoria del día y reparte una
+Un **objeto** es una carga que se gana con una victoria del día y reparte una
 **desventaja** a quien lo porta hasta que la cumple. Está conectado a la puntuación,
-al worker y al bot. El panel tiene la página **`/admin/objetos`** para lanzar y dar
-la desventaja por cumplida. Aquí están las reglas y el alcance, el catálogo y las
-funciones puras en [`src/lib/objects.ts`](../src/lib/objects.ts), la persistencia y
-las operaciones en [`src/lib/object-awards.ts`](../src/lib/object-awards.ts), las
+al worker y al bot. El panel tiene la página **`/admin/objetos`** como
+respaldo para lanzar y cerrar a mano; el camino normal es el comando
+`/lanzar-objeto` de Discord. Aquí están las reglas y el alcance, el
+catálogo y las funciones puras en [`src/lib/objects.ts`](../src/lib/objects.ts), la
+evaluación de las desventajas en
+[`src/lib/object-penalties.ts`](../src/lib/object-penalties.ts), la persistencia y
+las operaciones en [`src/lib/object-awards.ts`](../src/lib/object-awards.ts), los
+hechos del resumen en
+[`src/lib/aoe4world/summary-objects.ts`](../src/lib/aoe4world/summary-objects.ts), las
 acciones del panel en
 [`src/app/admin/objetos/actions.ts`](../src/app/admin/objetos/actions.ts), los avisos
 en [`src/lib/object-announcements.ts`](../src/lib/object-announcements.ts), el feed
@@ -16,9 +21,13 @@ tablas en [`MODELO-DATOS.md`](./MODELO-DATOS.md#objectaward).
 
 Un objeto es una **carga** que viaja entre participantes y que no se puede rechazar.
 Se otorga una vez al día por tipo, se puede lanzar a otro jugador y, mientras está
-pendiente, las partidas de quien lo porta **no puntúan** (ver
-[Exclusión de partidas](#exclusión-de-partidas)). La desventaja no se aplica sola: el
-admin la da por cumplida sobre una partida concreta, cuando la comprueba.
+pendiente, las victorias de quien lo porta **no suman los 2 puntos del objetivo
+Victorias ni el bono de eventos**, aunque la partida **sí cuenta** para el resto de
+objetivos, `wins`, `matches`, `streak` y los desempates (ver
+[Exclusión de partidas](#exclusión-de-partidas)). La desventaja se cumple sola: con
+la primera **victoria** posterior que la respete, que el worker detecta en el resumen
+de la partida (ver [Cumplimiento automático](#cumplimiento-automático)). Una derrota
+no cumple ninguna. El admin conserva el cumplimiento manual como respaldo.
 
 ## Modo configurable
 
@@ -42,17 +51,17 @@ servidor y las Server Actions.
 
 ## Los tres objetos
 
-| `kind` | Nombre | Se obtiene con la primera victoria del día por... |
+| `kind` | Nombre | Se obtiene con la primera victoria del día UTC por... |
 |---|---|---|
-| `RELIQUIA` | Reliquia pagana | victoria sagrada o religiosa, o retirada del rival con 3 minutos o menos |
-| `MONEDA` | Moneda del Rey falsificada | conquista |
-| `MONUMENTO` | Monumento | maravilla, o retirada del rival con 5 minutos o menos |
+| `RELIQUIA` | Reliquia pagana | victoria sagrada o religiosa |
+| `MONEDA` | Moneda del Rey falsificada | conquista (incluida la eliminación) |
+| `MONUMENTO` | Monumento | victoria por maravilla |
 
 ### Desventajas
 
 | Objeto | `penaltyId` | Texto |
 |---|---|---|
-| Reliquia pagana | `sin-guarecer-reliquias` | No se pueden guarecer reliquias. |
+| Reliquia pagana | `sin-recoger-reliquias` | No se pueden recoger reliquias. |
 | Reliquia pagana | `sin-unidades-monasterio` | No se pueden crear unidades del monasterio. |
 | Reliquia pagana | `sin-victoria-sagrada` | No se puede ganar por victoria sagrada. |
 | Moneda del Rey falsificada | `sin-2tc` | No se puede hacer 2TC. |
@@ -60,11 +69,23 @@ servidor y las Server Actions.
 | Moneda del Rey falsificada | `sin-barcos-pesqueros` | No se pueden crear barcos pesqueros. |
 | Monumento | `sin-fuertes` | No se pueden construir fuertes. |
 | Monumento | `victoria-minuto-25` | Debes ganar la partida a partir del minuto 25. |
-| Monumento | `sin-fuerte-toda-la-partida` | No se puede construir un fuerte en toda la partida. |
+| Monumento | `sin-murallas` | No se pueden construir murallas ni palizadas. |
 
-Cada objeto tiene **tres** desventajas y se sortea una con `pickPenalty()`. En la base
-se guarda su **id** (`ObjectAward.penaltyId`), no el texto: el texto vive en el
-catálogo y una redacción nueva no reescribe el histórico.
+Cada objeto sortea **una** de sus desventajas con `pickPenalty()`: tres en la reliquia,
+tres en la moneda y tres en el monumento (nueve en total). En la base se guarda su
+**id** (`ObjectAward.penaltyId`), no el texto: el texto vive en el catálogo y una
+redacción nueva no reescribe el histórico.
+
+**Dos desventajas retiradas o renombradas.** `sin-fuerte-toda-la-partida` («No se
+puede construir un fuerte en toda la partida») **no se sortea**: duplicaba
+`sin-fuertes`, porque la misma construcción incumplía las dos. Y
+`sin-guarecer-reliquias` («No se pueden guarecer reliquias») se **renombró** a
+`sin-recoger-reliquias`: la regla pasó de prohibir los depósitos a prohibir las
+recogidas. No se migran los datos. Los premios anteriores que llevan cualquiera de los
+dos ids se siguen leyendo: su texto vive en `RETIRED_PENALTY_TEXTS` y lo resuelve
+`objectPenaltyText()`, la única función que traduce un `penaltyId` a texto (la usan el
+panel, el historial público, la API del overlay y los avisos del bot). Su evaluación
+no existe: un premio histórico con esos ids solo se puede cerrar a mano.
 
 ## Cómo se obtienen
 
@@ -87,22 +108,23 @@ catálogo y una redacción nueva no reescribe el histórico.
 
   El mapeo es deliberadamente **tolerante**: los literales de la victoria sagrada y la
   maravilla no están confirmados (sí los de `"Surrender"`, `"Conquest"` y
-  `"Elimination"`). Una retirada normal no otorga objeto, y un motivo desconocido o
-  `null` tampoco: no se crea nada.
-- **Retirada temprana (issues 226 y 227).** Una `"Surrender"` reparte objeto según lo
-  que duró la partida, en dos bandas que **no se solapan**: con **3 minutos o menos**
-  cuenta como victoria sagrada (reliquia); **entre 3 y 5 minutos**, como victoria por
-  maravilla (monumento). Es una renuncia a pelear esa partida, aunque no haya reliquias
-  ni maravilla de por medio. Se decide con `Match.durationSeconds`; sin duración no se
-  aplica y la retirada no da nada.
+  `"Elimination"`). Un motivo desconocido o `null` no crea nada.
+- **La rendición no da objeto.** Una `"Surrender"` no reparte reliquia ni monumento.
+  La regla de la retirada temprana se retiró porque el resumen no trae el estado de la
+  victoria sagrada ni el de la maravilla, así que no se puede saber cuánto faltaba
+  para completarlas. Si se encuentra una forma calculable, se recuperará.
 - **Un objeto por tipo y día.** El segundo ganador del día de un tipo ya otorgado no
   crea fila: la regla la sostiene el índice único `(kind, day)`.
 
 ## Lanzamiento y devolución
 
-- El portador puede **lanzar el objeto a otro jugador**. En el POC el lanzamiento se
-  hace desde el panel de admin, no hay automatismo ni bot. Cada objeto se juega una
-  sola vez: o viaja al objetivo o se pierde, así que no hay segunda tirada (issue 224).
+- El portador **lanza el objeto desde Discord** con el comando `/lanzar-objeto`, en el
+  servidor o en el privado del bot. Elige el objeto y el objetivo con
+  autocompletado, el bot le pide confirmación y el lanzamiento es **definitivo**. El
+  panel conserva el mismo lanzamiento como **respaldo** (portador sin Discord, privados
+  cerrados, correcciones).
+- Cada **lanzamiento** se juega una sola vez: la tirada no se repite. O el objeto viaja al
+  objetivo —que puede volver a lanzarlo— o se devuelve y se pierde.
 - **Probabilidad de devolución** (`returnProbability()`), con el puesto en la
   clasificación (`1` = primero) y el total de jugadores clasificados:
 
@@ -113,13 +135,12 @@ catálogo y una redacción nueva no reescribe el histórico.
   Lanzar a alguien **peor clasificado** (un puesto mayor) sube la probabilidad de que
   se devuelva; lanzar a alguien mejor la deja en el suelo. Nunca es `0` ni `1`: la
   tirada siempre existe. Con menos de un jugador clasificado no hay proporción que
-  calcular y devuelve `0,01`.
-- Si **se devuelve**, la tirada sale mal: la desventaja se aplica al propio lanzador
-  —sus partidas siguen sin puntuar hasta que el admin la dé por cumplida— y el objeto
-  **se pierde**. No vuelve a su mano y no se puede volver a lanzar nunca, ni ese día ni
-  los siguientes (`objectLost()`): si se quedara con él, se relanzaría y la desventaja
-  se duplicaría. El objeto perdido sigue pendiente y se cumple sobre una partida
-  posterior del portador como cualquier otro premio.
+  calcular, y si falta el puesto de alguno de los dos, la probabilidad es `0,01`.
+- Si **se devuelve**, la tirada sale mal: la desventaja se queda en el propio lanzador
+  y el objeto **se pierde**. No vuelve a su mano y no se puede volver a lanzar nunca,
+  ni ese día ni los siguientes (`objectLost()`): si se quedara con él, se relanzaría y
+  la desventaja se duplicaría. Sigue pendiente y se cumple sobre una partida posterior
+  del portador como cualquier otro premio, o a mano si el resumen no basta.
 - Si **no se devuelve**, el portador pasa a ser el objetivo, con `heldSince` en el
   instante del lanzamiento; las partidas de la ventana anterior ya quedaron marcadas
   y la ventana nueva queda abierta (ver [Estados de la ventana](#estados-de-la-ventana)).
@@ -130,10 +151,10 @@ catálogo y una redacción nueva no reescribe el histórico.
   mismo día UTC (`sameTargetBlocked()`). Cuenta cualquier lanzamiento anotado, se
   devolviera o no: lo que evita es insistir sobre la misma persona; que el objeto siga
   en juego lo controla `objectLost()`.
-- **Un objeto de cada tipo** (issue 225): nadie puede tener dos objetos del mismo
-  tipo aplicados. Se bloquea el lanzamiento si el objetivo ya lo tiene **pendiente** o
-  si ya le llegó uno del mismo tipo ese día UTC (`sameKindBlocked()`); los
-  lanzamientos devueltos no cuentan porque nunca llegaron al objetivo.
+- **Un objeto de cada tipo**: nadie puede tener dos objetos del mismo tipo aplicados.
+  Se bloquea el lanzamiento si el objetivo ya lo tiene **pendiente** o si ya le llegó
+  uno del mismo tipo ese día UTC (`sameKindBlocked()`); los lanzamientos devueltos no
+  cuentan porque nunca llegaron al objetivo.
 
 ## Persistencia y worker
 
@@ -146,9 +167,11 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
 | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`; es la puerta de las operaciones que escriben | Servicio, en cada operación |
 | `syncDailyObjectAwards()` | Lee las partidas que puntúan y crea los premios que faltan, uno por tipo y día UTC, con el portador y la desventaja sorteados. Con el modo apagado devuelve vacío | Worker, en cada pasada |
 | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen en una ventana abierta. Con el modo apagado devuelve 0 | Worker, en cada pasada |
+| `autoFulfillObjectAwards()` | Cierra solo el premio pendiente cuya primera partida posterior cumple la desventaja, con los hechos del resumen. Con el modo apagado no lee nada | Worker, en cada pasada, después de `applyObjectBlocks()` |
 | `disableObjectsMode()` | Cierra los premios pendientes y desbloquea todas las partidas marcadas: el efecto de apagar el modo | `saveEditionConfig`, fuera de la transacción |
-| `throwObject()` | Valida el lanzamiento, anota `ObjectThrow` y mueve la ventana si no se devuelve. Con el modo apagado lanza un error | Panel, vía `throwObjectAction()` |
-| `fulfillObject()` | Da la desventaja por cumplida sobre una partida y desbloquea esa y las posteriores. Con el modo apagado lanza un error | Panel, vía `fulfillObjectAction()` |
+| `throwObject()` | Valida el lanzamiento, anota `ObjectThrow` y mueve la ventana si no se devuelve. Con el modo apagado lanza un error | Comando `/lanzar-objeto` y `throwObjectAction()` del panel |
+| `readObjectThrowBlockers()` | Los lanzamientos del objeto y las desventajas del mismo tipo ya aplicadas: la lectura que comparten el lanzamiento y el autocompletado | `throwObject()` y el comando |
+| `fulfillObject()` | Da la desventaja por cumplida sobre una partida y desbloquea esa y las posteriores. Con el modo apagado lanza un error | `autoFulfillObjectAwards()` y, como respaldo, el panel vía `fulfillObjectAction()` |
 | `listObjectAwardsForAdmin()` | Devuelve los premios de los últimos 14 días con nombres, perfiles, desventaja y lanzamientos ya resueltos. No se filtra por el modo: el histórico se sigue viendo | Panel (lectura de la página) |
 | `listAwardMatchesForAdmin()` | Las partidas del portador actual posteriores a `heldSince`, con su `excludedByAwardId`, para elegir la que cumple la desventaja | Panel (lectura de la página) |
 | `listObjectThrowTargetsForAdmin()` | Los aprobados con nombre, perfil y puesto en la clasificación vigente, ordenados por puesto | Panel (lectura de la página) |
@@ -178,13 +201,14 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
   moverla y anota el `ObjectThrow` en la misma transacción. La probabilidad sale de
   `PlayerScore.rank` del ruleset vigente; si falta la fila de alguno de los dos, se
   degrada a `0,01` con `throwReturnProbability()` y el lanzamiento no se bloquea.
-- **La pasada del worker** ejecuta los dos primeros pasos **después** del resumen de
-  partida y **antes** de decidir si recalcula. Cada uno va en su `try`/`catch`: un
-  fallo no tumba la pasada, se avisa por `console.warn` y queda en `objectsError`
-  del resumen y del rastro. Si se creó algún premio o se marcó alguna partida, la
-  pasada **fuerza el recálculo** de la clasificación (`shouldRecomputeScores()`).
-  Con el modo apagado, los dos pasos no hacen nada: el servicio lo comprueba antes
-  de consultar partidas y devuelve vacío.
+- **La pasada del worker** ejecuta los tres pasos **después** del resumen de partida y
+  **antes** de decidir si recalcula: crear premios, marcar ventanas y cerrar las
+  desventajas cumplidas. Cada uno va en su `try`/`catch`: un fallo no tumba la pasada,
+  se avisa por `console.warn` y queda en `objectsError` del resumen y del rastro. Si se
+  creó algún premio, se marcó alguna partida o se cerró algún objeto, la pasada
+  **fuerza el recálculo** de la clasificación (`shouldRecomputeScores()`). Con el modo
+  apagado, los tres pasos no hacen nada: el servicio lo comprueba antes de consultar
+  partidas y devuelve vacío.
 
 ### Estados de la ventana
 
@@ -202,29 +226,211 @@ cambiar de portador, que es lo que deja la desventaja nueva activa. Una devoluci
 cambia esos campos, pero sí consume el objeto: no vuelve a su mano y no se puede
 relanzar.
 
+## Cumplimiento automático
+
+El cumplimiento de la desventaja es **automático con el resumen de la partida**.
+El worker ya pide ese resumen para las métricas de los objetivos, así que
+no hay peticiones nuevas: lo que se guarda es una **evidencia compacta y versionada**
+de lo que pasó dentro (`Match.summaryObjectFacts`, forma en
+[`MODELO-DATOS.md`](./MODELO-DATOS.md#match)).
+
+### Las reglas
+
+Las evalúa `penaltySatisfied()` (`src/lib/object-penalties.ts`), que es pura y
+devuelve `true` (cumple), `false` (incumple) o `null` (**no hay datos**: ni cumple ni
+incumple). **Solo una victoria puede cumplir**: en una derrota devuelve `false` sin
+mirar los hechos, aunque la condición se cumpliera.
+
+| `penaltyId` | Cumple si… | Sale de |
+|---|---|---|
+| `sin-recoger-reliquias` | no hay ninguna recogida de reliquia (`pickupRelic`); los depósitos (`*DepositRelic*`) no cuentan | `actions` |
+| `sin-unidades-monasterio` | no se terminó ninguna unidad de monasterio después del segundo 0 | `buildOrder` |
+| `sin-victoria-sagrada` | ganó con un motivo que no es sagrado ni religioso | `result`, `winReason` |
+| `sin-2tc` | en ningún instante hubo dos centros urbanos activos: 1 en el segundo 0, y se aplican construcciones y destrucciones en orden | `buildOrder` |
+| `sin-militares-5min` | no se terminó ninguna unidad de combate entre 1 y 300 segundos | `buildOrder` |
+| `sin-barcos-pesqueros` | no se terminó ningún barco pesquero | `buildOrder` |
+| `sin-fuertes` | no se construyó ningún fuerte (Keep genérico) en toda la partida | `buildOrder` |
+| `sin-murallas` | no se construyó ninguna muralla ni palizada; que luego se derribe no importa | `buildOrder` |
+| `victoria-minuto-25` | ganó y la partida duró **1500 segundos o más** | `result`, `durationSeconds` |
+| `sin-fuerte-toda-la-partida`, `sin-guarecer-reliquias` | **no se evalúan**: retiradas (ver [Desventajas](#desventajas)) | — |
+
+- Solo cuentan las partidas del portador y **solo las victorias cumplen**: una
+  derrota no cierra ninguna desventaja, se respete o no la condición. Una derrota sin
+  resumen, por eso, ya no detiene el recorrido: no puede cumplir nada.
+- Un centro urbano **reconstruido tras derribar el anterior** cumple `sin-2tc`; dos
+  solapados no. En el mismo segundo, la destrucción se aplica antes que la
+  construcción.
+- Lo que ya está en una columna (`result`, `durationSeconds`, `winReason`) **no se
+  deduce** del `buildOrder`: son dos fuentes y la de la columna manda.
+
+### La forma de los hechos
+
+`Match.summaryObjectFacts` es un JSON versionado (`version: 2`) con los instantes en
+segundos desde el inicio, ordenados y **sin el segundo 0**: lo que existe en el
+arranque (la unidad inicial, el centro urbano de salida) no se creó en la partida.
+
+```jsonc
+{
+  "version": 2,
+  "townCentersBuilt": [400],        // sin el del segundo 0, uno por edificio
+  "townCentersDestroyed": [900],
+  "keepsBuilt": [720],
+  "monasteryUnitsFinished": [610],
+  "fishingBoatsFinished": [],
+  "combatUnitsFinished": [120, 240],
+  "relicPickups": [700],
+  "wallsBuilt": [380]
+}
+```
+
+- **`null` no es cero.** Una lista a `null` es "no se pudo leer": si el `buildOrder`
+  no se puede leer, sus siete listas salen a `null` (nunca vacías); si falta `actions`,
+  las recogidas salen a `null`. La columna entera a `null` es "no hay resumen".
+- **Tolerancia con la v1.** `readObjectFacts()` acepta la forma anterior para no
+  invalidar lo guardado: de una fila v1 conserva las seis listas compartidas y deja
+  `relicPickups` y `wallsBuilt` a `null`, porque la v1 guardaba depósitos y no tenía
+  murallas. En la v2 la lectura es estricta: un instante ilegible invalida el conjunto.
+- **Qué es un fuerte**: el **Keep genérico**, con sus 19 variaciones. Quedan fuera el
+  *outpost*, las murallas y los landmarks únicos (el `tughlaqabad_fort` de Delhi, por
+  ejemplo).
+- **Qué es una muralla**: los cinco `baseId` de `buildings/all.json` —`palisade`,
+  `palisade-gate`, `stone-wall`, `stone-wall-gate` y `stone-wall-tower`—, con todas
+  sus variantes de civilización y sin las `landmark`: 112 `pbgid`. La Great Wall
+  Gatehouse y el acueducto mongol no entran.
+- **Qué es una unidad de monasterio**: la variación con clase `monk` cuyo
+  `producedBy` incluye un edificio religioso (`monastery`, `mosque`, `prayer-tent`,
+  `dome-of-the-faith`, `grand-winery`, `buddhist-temple`, `shinto-shrine` o
+  `shaolin-monastery`): 27 `pbgid`, del monje y el prelado al erudito, los imanes, los
+  chamanes, el sacerdote sintoísta, el derviche, el monje ikko-ikki y el monje budista.
+- **Qué es una unidad de combate**: militar de tierra o agua, sin exploradores
+  (`scout`: explorador, explorador guerrero, el del hipódromo y el khan), sin monjes
+  ni prelados (salvo los de combate: monje guerrero, caballero hospitalario y monje
+  guerrero del kanato) y sin apoyo (economía, comercio, sanación y el oficial de
+  apoyo). Los barcos de demolición y de fuego sí cuentan.
+- Los conjuntos de `pbgid` se mantienen a mano desde `github.com/aoe4world/data`,
+  como el de aldeanos de `summary-anomalies.ts`: un DLC que añada variantes dejará sus
+  ids fuera hasta que se actualicen, y eso solo puede **infravalorar** el
+  incumplimiento.
+
+### El orden del worker y la parada
+
+1. Se crean los premios del día (`syncDailyObjectAwards()`) y se avisan.
+2. Se marcan las partidas de las ventanas abiertas (`applyObjectBlocks()`).
+3. Se cierra lo que se haya cumplido con el resumen (`autoFulfillObjectAwards()`).
+4. Se decide si toca recalcular: si se creó algún premio, se marcó alguna partida o se
+   cerró algún objeto, sí.
+
+`autoFulfillObjectAwards()` recorre los premios pendientes con portador y, en cada
+uno, las partidas que ese premio tiene marcadas (`excludedByAwardId`, `startedAt >
+heldSince`), **de la más antigua a la más nueva**:
+
+| Partida | Qué hace |
+|---|---|
+| Cumple (`true`) | Cierra el objeto con esa partida (`fulfillObject()`) y deja de mirar |
+| Incumple (`false`) | Sigue con la siguiente |
+| **Sin datos** (`null`) | **Se detiene** y no mira las posteriores |
+
+- La parada es la parte fina: una partida anterior **sin resumen** podría cumplir la
+  desventaja, y cerrar el objeto sobre una posterior dejaría la anterior (y las de en
+  medio) excluidas para siempre sin motivo. El objeto se queda pendiente y lo revisa
+  el admin.
+- Es idempotente y tolerante a carreras: el modo puede apagarse, el premio puede dejar
+  de estar pendiente o el portador puede cambiar entre la lectura y la escritura;
+  `fulfillObject()` lo vuelve a validar y un fallo en un premio no impide cerrar los
+  demás.
+- La regla de exclusión no cambia: la ventana sigue siendo `startedAt > heldSince`, así
+  que una partida **ya en juego** cuando llega la desventaja no la cumple; la
+  siguiente que empiece, sí.
+- El worker **prioriza los summaries de los portadores** en la cola del resumen (ver
+  [`OPERACION.md`](./OPERACION.md#resumen-de-partida)): sin el de su partida no se
+  puede cerrar el objeto, y mientras siga abierto sus victorias no cobran los puntos de victoria.
+
+### El respaldo manual del admin
+
+El panel conserva el cumplimiento manual (`fulfillObjectAction`) para los casos en
+que el automático no puede decidir: una partida sin resumen, un `buildOrder` ilegible,
+un resumen que llega tarde o un premio histórico con la desventaja retirada. Marca la
+partida a mano con el mismo efecto (la partida cuenta y las anteriores no), y su aviso
+sale al canal como el del automático.
+
 ## Operación
 
-### Lanzar y cumplir
+### Lanzar con `/lanzar-objeto`
+
+El comando, sus botones y sus textos se definen en
+[`src/lib/discord/object-command.ts`](../src/lib/discord/object-command.ts) (puro) y la
+base y las respuestas en
+[`src/lib/discord/object-command-service.ts`](../src/lib/discord/object-command-service.ts).
+El endpoint es el de siempre, `POST /api/discord/interactions`.
+
+1. **`/lanzar-objeto`** con dos opciones obligatorias y autocompletadas: `objeto` (los
+   premios **pendientes y no perdidos** del portador, con su desventaja) y `objetivo`
+   (los aprobados que pasarían las reglas de la sección anterior, sin el propio
+   portador; muestra nombre y puesto).
+2. El bot contesta **en efímero** con el objeto, la desventaja, el objetivo y el aviso
+   de que el lanzamiento es definitivo y puede devolverse, y dos botones:
+   «Confirmar lanzamiento» (`po:c:<token>`) y «Cancelar» (`po:x:<token>`).
+3. El botón de **confirmar** reclama el borrador con una escritura condicional —dos
+   pulsaciones no lanzan dos veces— y ejecuta, en este orden: `throwObject()`,
+   `applyObjectBlocks()` (la ventana **nueva** del portador), `recomputeScores()`,
+   invalidación de la caché pública, aviso al canal, privados y edición del mensaje.
+   Discord recibe `type 6` (diferida) y el resultado llega por el webhook de la
+   interacción, porque todo eso no cabe en los tres segundos del límite.
+4. El botón de **cancelar** resuelve el borrador y deja el mensaje con «Lanzamiento
+   cancelado».
+
+- **El borrador** (`ObjectDraft`) vive **15 minutos** y guarda el premio, el portador,
+  el objetivo y la cuenta que lo pidió. Caduca o se resuelve, y solo esa cuenta puede
+  pulsar sus botones. El `token` no se expone nunca.
+- **Si el lanzamiento falla** (una regla, el objeto perdido, el modo apagado) el
+  mensaje dice el motivo y el borrador **vuelve a quedar vivo** para reintentar: no se
+  lanza nada y el objeto sigue como estaba.
+- **La partida en juego no se toca**: la ventana es `startedAt > heldSince`, así que
+  la que ya estaba en curso cuando se lanzó no se excluye y la siguiente que empiece
+  sí. El panel y el overlay lo enseñan en el sondeo siguiente (ver
+  [Frescura](#frescura)).
+
+### Lanzar y cumplir desde el panel
 
 Las acciones viven en
 [`src/app/admin/objetos/actions.ts`](../src/app/admin/objetos/actions.ts) y las sirve
-la página `/admin/objetos`. Las dos exigen `requireAdmin()`.
+la página `/admin/objetos`. Las tres exigen `requireAdmin()`.
 
 | Acción | Campos (`FormData`) | Qué hace |
 |---|---|---|
-| `throwObjectAction` | `awardId`, `toId` | Llama a `throwObject()` y devuelve el resultado (devuelto o aceptado) con la probabilidad aplicada |
-| `fulfillObjectAction` | `awardId`, `matchId` | Llama a `fulfillObject()` y da la desventaja por cumplida sobre esa partida |
+| `throwObjectAction` | `awardId`, `toId` | **Respaldo** del comando: llama a `throwObject()`, marca las ventanas, manda los mismos privados que el comando y devuelve el resultado con la probabilidad aplicada |
+| `fulfillObjectAction` | `awardId`, `matchId` | Llama a `fulfillObject()` y da la desventaja por cumplida sobre esa partida (**respaldo** del automático) |
+| `resendObjectNoticeAction` | `awardId` | Reenvía el último privado del portador actual (premio, lanzamiento o resultado) |
 
-- **Estado**: `{ ok, message }`, con `INITIAL_THROW_OBJECT_STATE` e
-  `INITIAL_FULFILL_OBJECT_STATE` en
+- **Estado**: `{ ok, message }`, con `INITIAL_THROW_OBJECT_STATE`,
+  `INITIAL_FULFILL_OBJECT_STATE` e `INITIAL_RESEND_OBJECT_STATE` en
   [`src/app/admin/objetos/state.ts`](../src/app/admin/objetos/state.ts): un fichero
   `"use server"` solo puede exportar funciones asíncronas. Los errores del servicio ya
   están redactados en español y se devuelven tal cual. No hay `redirect`.
-- **Después del cambio**: `recomputeScores()` en un `try`/`catch`. Si el recálculo
-  falla, el lanzamiento o el cumplimiento **no** se deshace: el mensaje avisa de que
-  la clasificación se pondrá al día en la siguiente pasada del worker.
+- **Después del cambio**: `applyObjectBlocks()` y `recomputeScores()` en su propio
+  `try`/`catch`. Si el recálculo falla, el lanzamiento o el cumplimiento **no** se
+  deshace: el mensaje avisa de que la clasificación se pondrá al día en la siguiente
+  pasada del worker. El lanzamiento del panel lee el portador **anterior** antes de
+  tocarlo, manda el privado del resultado a quien lanzó y, si el objeto viaja, el del
+  lanzamiento recibido al objetivo: el estado de `ObjectNotice` queda igual que por el
+  comando y el reenvío funciona por las dos vías.
 - **Revalidación**: `/admin/objetos`, `/` y el layout `/(public)`, porque la
   desventaja mueve puntos de la clasificación pública.
+
+### Frescura
+
+Lo que se acaba de lanzar tiene que verse **en el sondeo siguiente**, no en la pasada
+del worker (1-3 minutos):
+
+| Superficie | Cómo se entera |
+|---|---|
+| Clasificación y `/objetos` (web) | `recomputeScores()` en la misma confirmación o acción, `invalidatePublicCache()` (la TTL de 30 s del isolate) y `revalidatePath("/")`, `("/(public)", "layout")` y `/admin/objetos`, por el comando y por el panel |
+| API del overlay | Lee la base directamente en cada petición; su tarjeta sondea cada 30 s, así que refleja el cambio sin caché por medio |
+| Panel | La acción y el servicio revalidan `/admin/objetos`; el botón de reenviar no recalcula nada |
+
+La invalidación de la caché **no cruza isolates**: vacía la del que atiende la
+petición y los demás se enteran al vencer su ventana de 30 s o al arrancar en frío. Es
+aceptable porque las páginas son dinámicas y el overlay no pasa por esa caché.
 
 ### Página del panel
 
@@ -248,15 +454,25 @@ deja de estar pendiente y desaparece del listado. El error se queda bajo el bot�
   (`sameTargetBlocked()`). Las reglas se leen de `src/lib/objects.ts`, no se reescriben
   en la página.
 - **El cumplimiento** trae solo las partidas del portador posteriores a `heldSince`,
-  con fecha, rival, mapa, resultado y si la partida cuenta o está excluida por este
-  objeto o por otro. El aviso recuerda que la partida elegida y las posteriores
-  vuelven a puntuar y las anteriores no.
+  con fecha, rival, mapa, resultado y si la partida lleva la marca de este objeto o
+  por otro. Cada una llega además con su **veredicto** frente a la desventaja
+  (`verdict`: `cumple`, `no-cumple` o `sin-datos`; `verdictReason`: el texto corto),
+  calculado con la misma lectura de hechos que hace el worker. No filtra: el cierre
+  manual acepta cualquier partida posterior a `heldSince`, la cumpla o no, que es el
+  **respaldo** del automático para una partida sin resumen o para corregir. El aviso
+  recuerda que la partida elegida y las posteriores vuelven a puntuar y las anteriores
+  no.
 - **La probabilidad no se guarda.** `ObjectThrow` conserva la tirada (`roll`) y si se
   devolvió, pero no el umbral que se aplicó; la tarjeta enseña la tirada y el
   resultado, y lo dice.
 - **Con el modo apagado** la cabecera avisa de que en esta edición no se crean objetos
   ni se excluyen partidas y no se ofrecen los dos formularios; el historial se pinta
   igual. Si un fallo dejara algún pendiente, su tarjeta se enseña sin acciones.
+- **El estado del privado ya viaja en la lectura** (`holderNotice`, con su estado, la
+  cuenta y el motivo, y la cuenta del portador en `holder.discordUserId` y
+  `holder.discordUsername`) y la acción de reenviar existe
+  (`resendObjectNoticeAction`). La tarjeta que lo pinta y el botón son de la fase de
+  interfaz.
 
 ### Avisos del bot
 
@@ -267,8 +483,8 @@ Van al canal **`#objetos`** (`DISCORD_BOT_TOKEN` + `DISCORD_OBJECTS_CHANNEL_ID`,
 | Aviso | Lo lanza | Qué cuenta |
 |---|---|---|
 | Premio nuevo | El worker, justo después de `syncDailyObjectAwards()`, uno por premio creado | Objeto, ganador, motivo y desventaja sorteada |
-| Lanzamiento | `throwObjectAction()`, tras el cambio | Objeto, lanzador, objetivo, probabilidad, si se ha devuelto o ha sido aceptado (devuelto = la desventaja se queda y el objeto se pierde) y la desventaja |
-| Desventaja cumplida | `fulfillObjectAction()`, tras el cambio | Objeto, portador y desventaja superada |
+| Lanzamiento | El comando `/lanzar-objeto` al confirmar, y `throwObjectAction()` desde el panel | Objeto, lanzador, objetivo, probabilidad, si se ha devuelto o ha sido aceptado (devuelto = la desventaja se queda y el objeto se pierde) y la desventaja |
+| Desventaja cumplida | `autoFulfillObjectAwards()` desde el worker, y `fulfillObjectAction()` cuando la marca el admin | Objeto, portador y desventaja superada |
 
 - **Tolerantes**: sin token o sin canal no se envía nada y no se falla; un fallo de la
   base o de Discord queda en `console.warn` y no tumba la acción ni la pasada del
@@ -279,6 +495,34 @@ Van al canal **`#objetos`** (`DISCORD_BOT_TOKEN` + `DISCORD_OBJECTS_CHANNEL_ID`,
   (`newObjectAwardAnnouncementText()`, `objectThrowAnnouncementText()`,
   `objectFulfillmentAnnouncementText()`) y se prueban sin base en
   `tests/unit/lib/object-announcements.test.ts`.
+
+### Avisos privados
+
+El bot también escribe **por privado**, desde
+[`src/lib/discord/object-notices.ts`](../src/lib/discord/object-notices.ts) y con los
+textos de `object-command.ts`:
+
+| Privado | Cuándo | Qué cuenta |
+|---|---|---|
+| **Premio** (`HOLDER`) | El worker, **después** del aviso a `#objetos` | Has ganado el objeto, la desventaja, que mientras lo portes tus partidas no puntúan (se cumple sola) y que se lanza con `/lanzar-objeto` |
+| **Lanzamiento recibido** (`TARGET`) | Al lanzar —por el comando o desde el panel— si **no** se devuelve | Quién se lo lanzó, la desventaja, que la partida **ya en juego** no se ve afectada y la siguiente que empiece sí, y que se puede volver a lanzar |
+| **Resultado** (`RESULT`) | Al lanzar —por el comando o desde el panel—, al lanzador, se devuelva o no | Si se devolvió: la desventaja se queda contigo y el objeto se pierde. Si no: el objeto ya está en manos del objetivo y tú vuelves a puntuar |
+
+- **Si el lanzamiento se devuelve, el objetivo no recibe nada**: el objeto no llegó a
+  nadie.
+- **Cada aviso, una sola vez y a quien toca.** `HOLDER` solo lo manda el worker al
+  crear el premio; `TARGET` solo un lanzamiento aceptado; `RESULT` solo a quien lanzó.
+  La fila única `(objeto, jugador, tipo)` hace que un reintento o un reenvío
+  **actualice** el mismo aviso en lugar de acumular mensajes.
+- **El estado se guarda** en `ObjectNotice`: `SENT` (con `messageId` y la cuenta),
+  `NO_ACCOUNT` (no hay cuenta de Discord que resolver) o `FAILED` (había cuenta y el
+  envío falló, con el motivo). Es lo que el panel enseña y lo que permite **reenviar**
+  con `resendObjectNoticeAction`; sin cuenta, reenviar no sirve hasta vincularla.
+- **Nunca tumban nada**: un fallo de Discord deja su fila y un `console.warn`, y no
+  cambia el resultado del premio ni del lanzamiento.
+- **Sin menciones**: `allowed_mentions` con `parse: []`, como los avisos del canal.
+- Un objeto **anterior a esta funcionalidad** no tiene fila de aviso: el panel enseña
+  el botón de reenviar y el reenvío manda el del premio.
 
 ## El overlay del directo
 
@@ -298,7 +542,7 @@ de recibirlo, lanzarlo o que se lo devuelvan. Los textos, los glifos y los tiemp
 ## El icono en la clasificación y en el overlay
 
 La tabla de la web y la tarjeta del overlay enseñan un **icono de objeto** junto al nombre de quien
-tiene uno activo (issue 243). Es estado, no historial: dice qué objeto porta **ahora**, para quien
+tiene uno activo. Es estado, no historial: dice qué objeto porta **ahora**, para quien
 lo mira sepa que puede recibir un lanzamiento o que su rival está con la desventaja puesta. El
 historial de esos mismos objetos sigue en `/objetos` y en el feed de `GET /api/v0/objetos`.
 
@@ -314,7 +558,7 @@ español como el resto de sus campos— y la forma de la desventaja:
 | Papel | Cuándo | Qué enseña |
 |---|---|---|
 | `throwable` / `lanzable` | El portador es el **ganador original** y no lo ha lanzado nunca | Puede lanzarlo: el icono es un objeto en su mano |
-| `disadvantage` / `desventaja` | Se lo lanzaron, o lo lanzó y **se le devolvió** | Le toca cumplir la desventaja: sus partidas no puntúan hasta que la cumpla |
+| `disadvantage` / `desventaja` | Se lo lanzaron, o lo lanzó y **se le devolvió** | Le toca cumplir la desventaja: sus victorias no pagan los puntos de victoria hasta que la cumpla |
 
 - **Activo** es `exitedAt` a `null`. Un premio cerrado (cumplido o retirado) no se pinta.
 - Solo se publica el del **portador** (`holderId`): a quien ya lo lanzó no le queda nada.
@@ -324,7 +568,7 @@ español como el resto de sus campos— y la forma de la desventaja:
 - Un jugador puede tener varios, **uno por tipo** (`sameKindBlocked()`), en el orden del catálogo.
 - **Cómo se pinta**: en la tabla, el icono de 14 px (13 px en móvil) va entre la bandera y el punto de partida o los canales; en la tarjeta del overlay, de 13 px, entre el alias y los puntos. Sin objetos no se pinta nada, ni hueco ni marcador, y la fila no crece de alto: si aprieta el ancho, trunca el nombre antes que desbordar.
 - **Color y palabra**: la desventaja va en el rojo deportivo (`--loss`) y el lanzable en el tono secundario (`--muted`). El glifo es decorativo (`aria-hidden`); el sentido viaja en un `sr-only` y en el `title` —«Moneda del Rey falsificada: desventaja activa. No se puede hacer 2TC.» o «Reliquia pagana: puede lanzarse»—, así que no depende solo del color.
-- La web publica el **id** de la desventaja (`penaltyId`) y quien pinta la resuelve con `OBJECT_CATALOG`. La API publica ya el **texto**, con `""` si el id guardado ya no está en el catálogo o si el premio aún no tiene desventaja asignada.
+- La web publica el **id** de la desventaja (`penaltyId`) y quien pinta la resuelve con `OBJECT_CATALOG`. La API publica ya el **texto**, con `""` si el id guardado no está en el catálogo ni entre las retiradas, o si el premio aún no tiene desventaja asignada.
 
 La parte pura vive en [`src/lib/object-badges.ts`](../src/lib/object-badges.ts)
 (`objectBadges()`, probada en `tests/unit/lib/object-badges.test.ts`) y la lectura en el
@@ -381,47 +625,62 @@ espacio con el texto. La lectura vive en
 
 ## Exclusión de partidas
 
-Mientras un objeto está pendiente, las partidas del portador **no puntúan** ni dan
-objetivos (`isMatchBlocked()`). La comparación es con `startedAt` y **estricta** en
-los dos bordes:
+Mientras un objeto está pendiente, las partidas del portador **siguen contando** para
+la clasificación: solo sus **victorias** dejan de pagar los 2 puntos del objetivo
+`victorias` y el bono de eventos. Cuentan para el resto de objetivos, para `wins`,
+`matches`, `streak` y los desempates. La comparación es con `startedAt` y **estricta**
+en los dos bordes:
 
-| Partida del portador | ¿Excluida? |
+| Partida del portador | ¿Marcada? |
 |---|---|
 | `startedAt <= heldSince` | No: ya estaba jugando cuando llegó el objeto, o es la partida que se lo dio |
 | `startedAt > heldSince` y `exitedAt` a `null` | Sí: el objeto sigue pendiente |
 | `startedAt > heldSince` y `startedAt < exitedAt` | Sí: cayó dentro de la ventana |
 | `startedAt >= exitedAt` | No: la ventana ya se cerró |
 
-La exclusión se **materializa** en `Match.excludedByAwardId`: `applyObjectBlocks()`
-marca las partidas del portador que caen dentro de la ventana y el motor añade
-`excludedByAwardId IS NULL` a su regla única
-([`ranked-match.ts`](../src/lib/ranked-match.ts)), en las tres traducciones: el
-`where` de Prisma, el predicado SQL y `countsAsRanked()`. Una partida marcada no
-suma puntos ni victorias ni objetivos, aunque siga guardada y visible en el panel.
+La marca se **materializa** en `Match.excludedByAwardId`: `applyObjectBlocks()` marca
+las partidas del portador que caen dentro de la ventana y el motor la consulta con
+`paysVictoryPoints()` / `victoryPointsSql()`
+([`ranked-match.ts`](../src/lib/ranked-match.ts)), solo para el objetivo `victorias` y
+el bono de eventos. **No** forma parte de la regla de partida clasificatoria
+(`countsAsRanked()`, `rankedMatchWhere()`, `rankedMatchSql()`): una partida marcada se
+sigue publicando y sigue sumando en todo lo demás.
 
-La desventaja se da por **cumplida** cuando el admin la marca sobre una partida
-concreta: `fulfillObject()` cierra `exitedAt` en su `startedAt`, desbloquea las
-partidas del portador con ese `excludedByAwardId` y `startedAt >= exitedAt` —la que
-cumple **cuenta**— y la siguiente vuelve a puntuar. Si el jugador estaba en partida
-cuando el objeto le llegó, no le afecta hasta la siguiente. La regla de qué cuenta
-como partida clasificatoria sigue siendo la de
+La desventaja se da por **cumplida** con la primera **victoria** que la respeta
+(`autoFulfillObjectAwards()` elige esa partida con el resumen; el admin puede marcarla
+a mano como respaldo): `fulfillObject()` cierra `exitedAt` en su `startedAt`,
+desbloquea las partidas del portador con ese `excludedByAwardId` y `startedAt >=
+`exitedAt` —la que cumple **vuelve a cobrar**— y la siguiente también. Las anteriores
+siguen marcadas: cuentan para los objetivos, pero no pagan los puntos de victoria. Si
+el jugador estaba en partida cuando el objeto le llegó, no le afecta hasta la
+siguiente. La regla de qué cuenta como partida clasificatoria sigue siendo la de
 [`PUNTUACION.md`](./PUNTUACION.md#qué-cuenta-como-partida-clasificatoria); esto solo
-añade una exclusión encima.
+decide qué victorias cobran.
 
 **Limitación conocida.** `applyObjectBlocks()` solo recorre ventanas **abiertas**.
 Una partida que llega a la base **después** de cerrar la ventana (por un relleno
 tardío, un recheck o una publicación retrasada de AoE4World) ya no se quema: se
-queda con `excludedByAwardId` a `null` y cuenta. Es aceptable en el POC; cerrarlo
-exigiría guardar el histórico de ventanas que este diseño evita a propósito.
+queda con `excludedByAwardId` a `null` y cuenta. Cerrarlo exigiría guardar el
+histórico de ventanas que este diseño evita a propósito.
 
 ## Verificación manual
 
 - **Reglas puras:** `npx vitest run tests/unit/lib/objects.test.ts`. Cubre el día UTC,
   el mapeo de motivos, la primera partida del día, la probabilidad (también la
-  degradada), el sorteo, la exclusión, la regla Y y el lanzamiento único por día,
-  todo sin base de datos. La decisión de recalcular y la exclusión en
-  `countsAsRanked()` se prueban en
+  degradada), el sorteo, la exclusión, la regla Y, el lanzamiento único por día y el
+  texto de la desventaja retirada, todo sin base de datos. La decisión de recalcular y
+  la exclusión en `countsAsRanked()` se prueban en
   `tests/unit/lib/aoe4world/sync.test.ts` y `tests/unit/lib/ranked-match.test.ts`.
+- **Hechos del resumen:** `npx vitest run tests/unit/lib/aoe4world/summary-objects.test.ts`.
+  Cubre la lectura del payload real (tipos capitalizados, `constructed`/`finished`,
+  unidades iniciales a 0, `pickupRelic` frente a `*DepositRelic*`, las murallas y los
+  landmarks que no cuentan), el `null` de lo que no se pudo leer, la validación de lo
+  guardado (también la tolerancia con la v1) y que los conjuntos de `pbgid` no se
+  pisan.
+- **Evaluación de las desventajas:** `npx vitest run tests/unit/lib/object-penalties.test.ts`.
+  Matriz de las nueve reglas activas con un caso que cumple y otro que incumple, los dos bordes
+  (300 s y 1500 s), el 2TC reconstruido frente al solapado, el `null` cuando faltan
+  datos y que una derrota no cumple ninguna.
 - **Avisos y orden del desplegable:** `npx vitest run tests/unit/lib/object-announcements.test.ts
   tests/unit/lib/object-awards.test.ts`. Cubren los textos de los tres avisos, el
   formato de la probabilidad y el orden por puesto de los destinos de lanzamiento,
@@ -432,35 +691,61 @@ exigiría guardar el histórico de ventanas que este diseño evita a propósito.
   la paginación acotada, sin base ni red.
 - **Catálogo:** comparar la tabla de [Desventajas](#desventajas) con
   `OBJECT_CATALOG` (`src/lib/objects.ts`). Los ids son la clave que se guarda.
-- **Esquema:** `npx prisma validate` y `npx prisma generate`. Las tablas **no** están
-  aplicadas todavía en ninguna base, y `Match.excludedByAwardId` tampoco: al
-  aplicarlas hay que añadir las dos tablas a la lista de
-  [`scripts/db-security.ts`](../scripts/db-security.ts) (ver
-  [`MODELO-DATOS.md`](./MODELO-DATOS.md#objectaward)).
-- **Worker:** `objects` (premios creados) y `objectsBlocked` (partidas marcadas) en
-  el resumen de `npm run sync`; `objectsError` en ese resumen y en
-  `Setting["sync.lastRun"]`.
+- **Comando y privados:** `npx vitest run tests/unit/lib/discord/object-command.test.ts
+  tests/unit/lib/discord/interactions.test.ts`. Cubren la definición del comando, los
+  `custom_id` de los botones, la tabla de decisión de una pulsación, las opciones de
+  autocompletado (texto, bloqueos, orden y tope de 25) y los textos de la confirmación
+  y de los tres privados, sin base ni red. El flujo real con Discord es el checklist
+  manual de [`OPERACION.md`](./OPERACION.md#comando-lanzar-objeto).
+- **Esquema:** `npx prisma validate` y `npx prisma generate`. `ObjectDraft` y
+  `ObjectNotice` son tablas nuevas: al aplicarlas hay que añadirlas a la lista de
+  [`scripts/db-security.ts`](../scripts/db-security.ts), que ya las lleva (ver
+  [`MODELO-DATOS.md`](./MODELO-DATOS.md#rls-y-privilegios)).
+- **Worker:** `objects` (premios creados), `objectsBlocked` (partidas marcadas) y
+  `objectsFulfilled` (desventajas cerradas solas) en el resumen de `npm run sync`;
+  `objectsError` en ese resumen y en `Setting["sync.lastRun"]`.
 - **Una fila concreta:** `ObjectAward` dice quién lo ganó (`winnerId`,
   `winnerMatchId`), quién lo tiene (`holderId`, `heldSince`), si sigue pendiente
   (`exitedAt`) y con qué partida se cumplió (`satisfiedByMatchId`); `ObjectThrow`
-  dice cada lanzamiento y `Match.excludedByAwardId` qué partidas dejó fuera. La
-  desventaja es `penaltyId`, que se resuelve contra el catálogo.
+  dice cada lanzamiento y `Match.excludedByAwardId` qué partidas dejó sin pagar los
+  puntos de victoria. La desventaja es `penaltyId`, que se resuelve contra el
+  catálogo.
 
-## Alcance del POC
+## Puesta en marcha manual
 
-| Hay | No hay |
+Lo que tiene que hacer la organización en producción. La lista está numerada y
+ordenada en [`OPERACION.md`](./OPERACION.md#puesta-en-marcha-manual), que es el
+documento operativo; aquí queda el criterio de cada comprobación.
+
+| Paso | Cómo se comprueba |
 |---|---|
-| Esquema (`ObjectAward`, `ObjectThrow`, enum `ObjectKind`, `Match.excludedByAwardId`), aplicado con `db:push` y `db:security` | — |
-| Catálogo y reglas puras en `src/lib/objects.ts`, con sus tests | Sorteo manual del objeto desde el panel: la desventaja se sortea al crearlo |
-| Persistencia y operaciones en `src/lib/object-awards.ts` | Probabilidad aplicada en cada lanzamiento: se guardan la tirada y si se devolvió |
-| Exclusión en el motor (`Match.excludedByAwardId`) y paso del worker, con su efecto en el recálculo | Notificaciones por privado o menciones al rol de participante |
-| Server Actions de lanzar y cumplir (`src/app/admin/objetos/actions.ts`) | Literales confirmados de victoria sagrada y maravilla |
-| Página `/admin/objetos` con las tres lecturas, los dos formularios y el aviso de modo apagado | |
-| Avisos del bot al canal de Discord (`src/lib/object-announcements.ts`) | |
-| Mapeo tolerante de `winReason` | |
+| **Aplicar la migración** | **Antes de desplegar** este código: `npm run db:push` (`npm run generate` ya va en el `postinstall`). Añade `Match.summaryObjectFacts`, `ObjectDraft` y `ObjectNotice`; es aditiva y no toca datos. `npm run db:check` tiene que salir limpio y `npm run db:security` deja las dos tablas nuevas cerradas |
+| **Registrar el comando** | `npm run discord:commands`, con `DISCORD_CLIENT_ID` y `DISCORD_BOT_TOKEN`. Responde con los nombres registrados; el comando global puede tardar **hasta una hora** en aparecer |
+| **El scope del bot** | El bot tiene que estar invitado con `applications.commands`, o el comando no se muestra nunca. Se comprueba en el portal y se arregla re-invitando |
+| **El worker lee el resumen** | Con `AOE4WORLD_MOCK` apagado, una pasada de `npm run sync` que pida al menos un resumen: `summariesError` a `null` y `summaries.fetched > 0` |
+| **La cola prioriza portadores** | Con un premio pendiente, su partida sale la primera de la cola aunque no sea la más nueva |
+| **Una partida real** | Tras su pasada, la fila de `Match` tiene `summaryObjectFacts` y el portador no: `exitedAt` se cierra en el `startedAt` de la partida que cumple, `satisfiedByMatchId` apunta a ella, sus `excludedByAwardId` a `null` y la pasada enseña `objectsFulfilled = 1` con la clasificación recalculada |
+| **Privados** | Con un premio nuevo, el portador recibe el privado y `ObjectNotice` queda en `SENT`. Si no lo recibe, la fila dice `NO_ACCOUNT` o `FAILED` con el motivo, y el panel permite reenviar |
+| **El caso contrario** | Una partida que incumple deja el premio pendiente y no avanza; una sin resumen lo deja para el admin. No es un fallo |
+| **Premios anteriores al despliegue** | Las partidas resumidas **antes** de esta versión no tienen `summaryObjectFacts` y no se vuelven a pedir (`apm` ya está). Un objeto pendiente de entonces no se cerrará solo: se cierra a mano una vez |
+| **Respaldo** | `/admin/objetos` sigue ofreciendo el lanzamiento y el cumplimiento manual |
 
-La desventaja **se sortea al crear el objeto** (`penaltyId` es obligatorio). La página
-del panel es la vía normal para lanzar y cerrar una desventaja; las Server Actions son
-la capa que llama a `throwObject()` y `fulfillObject()`, que también se pueden invocar
-desde una consola de servidor o un script. El worker ya crea los premios, aplica la
-exclusión en cada pasada y avisa de los premios nuevos al canal.
+## Límites conocidos
+
+- **El motivo de la victoria se mapea por tokens**: los literales de victoria sagrada y maravilla no
+  están confirmados, así que una redacción nueva de AoE4World puede no mapear hasta que se ajuste el
+  catálogo de tokens.
+- **Una partida que llega a la base después de cerrar la ventana no se excluye**:
+  `applyObjectBlocks()` solo recorre ventanas abiertas. Es el precio de guardar una sola ventana por
+  objeto; cerrarlo exigiría un histórico de tramos.
+- **El cumplimiento depende del resumen**: una partida sin `summaryObjectFacts` no cierra el objeto.
+  Los premios anteriores a que se guardaran esos hechos no se reclasifican y se cierran a mano una vez.
+- **`sin-fuerte-toda-la-partida` está retirada** y no se evalúa; un premio histórico que la lleve solo
+  se puede cerrar a mano.
+- **La desventaja se sortea al crear el objeto**: no hay sorteo manual desde el panel.
+- **El lanzamiento normal es `/lanzar-objeto`**; el panel es el respaldo. No hay selector de objetos en
+  la web pública ni menciones al rol de participante: los privados van a la cuenta vinculada.
+
+El worker crea los premios, aplica la exclusión, cierra las desventajas cumplidas con el resumen y
+avisa por el canal y por privado. Las Server Actions y el servicio llaman a `throwObject()` y
+`fulfillObject()`, que también se pueden invocar desde una consola de servidor o un script.

@@ -48,16 +48,6 @@
   border-top: 1px solid var(--line);
   padding-top: 16px;
 }
-.league-objectives .catalog-guide h2 {
-  font-size: 13px;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-.league-objectives .catalog-guide p {
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.7;
-}
 .league-objectives .catalog-guide a {
   display: flex;
   align-items: center;
@@ -65,7 +55,6 @@
   min-height: 40px;
   font-size: 12px;
   color: #d9c28e;
-  margin-top: 6px;
 }
 .league-objectives .catalog-main {
   min-width: 0;

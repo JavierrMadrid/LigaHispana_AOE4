@@ -5,9 +5,11 @@ import {
   OBJECT_CATALOG,
   OBJECT_KINDS,
   isMatchBlocked,
+  isSacredWinReason,
   objectDay,
   objectKindForWinReason,
   objectLost,
+  objectPenaltyText,
   objectsModeActivationBlocked,
   pickDailyAwards,
   pickPenalty,
@@ -19,7 +21,7 @@ import {
 } from "@/lib/objects";
 
 /**
- * Los objetos utilizables del POC de la issue 134.
+ * Los objetos utilizables.
  *
  * Todo lo que se prueba aquí es puro: las fechas y el azar entran por parámetro y
  * no hay base de datos, red ni reloj. Los casos están escritos con fechas UTC
@@ -174,61 +176,40 @@ describe("objectKindForWinReason", () => {
     expect(objectKindForWinReason(null)).toBeNull();
   });
 
-  it("una retirada del rival con 3 minutos o menos cuenta como victoria sagrada", () => {
-    expect(objectKindForWinReason("Surrender", 180)).toBe(ObjectKind.RELIQUIA);
-    expect(objectKindForWinReason("Surrender", 42)).toBe(ObjectKind.RELIQUIA);
-    expect(objectKindForWinReason("retirada", 120)).toBe(ObjectKind.RELIQUIA);
+  it("una rendición no da objeto, dure lo que dure", () => {
+    // La regla de la retirada temprana se retiró: el resumen no permite saber cuánto
+    // faltaba para la victoria sagrada o la maravilla. La duración ya no decide.
+    expect(objectKindForWinReason("Surrender", 120)).toBeNull();
+    expect(objectKindForWinReason("Surrender", 300)).toBeNull();
+    expect(objectKindForWinReason("Resign", 240)).toBeNull();
+    expect(objectKindForWinReason("retirada", 120)).toBeNull();
   });
 
-  it("una retirada entre 3 y 5 minutos da el monumento", () => {
-    expect(objectKindForWinReason("Surrender", 181)).toBe(ObjectKind.MONUMENTO);
-    expect(objectKindForWinReason("Surrender", 300)).toBe(ObjectKind.MONUMENTO);
-    expect(objectKindForWinReason("Resign", 240)).toBe(ObjectKind.MONUMENTO);
-  });
-
-  it("las dos bandas no se solapan: hasta 3 minutos manda la reliquia", () => {
-    expect(objectKindForWinReason("Surrender", 180)).toBe(ObjectKind.RELIQUIA);
-    expect(objectKindForWinReason("Surrender", 181)).toBe(ObjectKind.MONUMENTO);
-  });
-
-  it("una retirada por encima de 5 minutos o sin duración no da objeto", () => {
-    expect(objectKindForWinReason("Surrender", 301)).toBeNull();
-    expect(objectKindForWinReason("Surrender", null)).toBeNull();
-    expect(objectKindForWinReason("Surrender")).toBeNull();
-  });
-
-  it("la duración no cambia lo que ya mapea por el motivo", () => {
-    expect(objectKindForWinReason("Conquest", 60)).toBe(ObjectKind.MONEDA);
-    expect(objectKindForWinReason("Wonder", 60)).toBe(ObjectKind.MONUMENTO);
-  });
-
-  it("una retirada temprana reparte el objeto de la victoria sagrada en el día", () => {
+  it("una rendición no crea premio en el día", () => {
     const awards = pickDailyAwards([
       match({ id: "m-retirada", playerId: "rapido", winReason: "Surrender", durationSeconds: 90 }),
     ]);
 
-    expect(awards).toEqual([
-      {
-        kind: ObjectKind.RELIQUIA,
-        day: at("2026-11-04T00:00:00.000Z"),
-        winnerId: "rapido",
-        winnerMatchId: "m-retirada",
-        heldSince: at("2026-11-04T10:00:00.000Z"),
-      },
-    ]);
-  });
-
-  it("una retirada de cuatro minutos reparte el monumento", () => {
-    const awards = pickDailyAwards([
-      match({ id: "m-cuatro", playerId: "lento", winReason: "Surrender", durationSeconds: 240 }),
-    ]);
-
-    expect(awards.map((award) => award.kind)).toEqual([ObjectKind.MONUMENTO]);
+    expect(awards).toEqual([]);
   });
 });
 
-describe("pickDailyAwards", () => {
-  it("de cada tipo y día gana la partida más temprana", () => {
+describe("isSacredWinReason", () => {
+  it("reconoce la victoria sagrada en sus variantes", () => {
+    for (const reason of ["Sacred Victory", "Religious Victory", "VICTORIA SAGRADA", " sagrada "]) {
+      expect(isSacredWinReason(reason)).toBe(true);
+    }
+  });
+
+  it("no la confunde con otros motivos, y `null` no es sagrado", () => {
+    expect(isSacredWinReason("Conquest")).toBe(false);
+    expect(isSacredWinReason("Wonder")).toBe(false);
+    expect(isSacredWinReason("Surrender")).toBe(false);
+    expect(isSacredWinReason(null)).toBe(false);
+  });
+});
+
+describe("pickDailyAwards", () => {  it("de cada tipo y día gana la partida más temprana", () => {
     const awards = pickDailyAwards([
       match({ id: "m-tarde", playerId: "tarde", startedAt: at("2026-11-04T18:00:00.000Z") }),
       match({ id: "m-primera", playerId: "primera", startedAt: at("2026-11-04T09:00:00.000Z") }),
@@ -363,16 +344,28 @@ describe("pickPenalty", () => {
       const { penalties } = OBJECT_CATALOG[kind];
 
       expect(pickPenalty(kind, () => 0)).toBe(penalties[0]);
-      expect(pickPenalty(kind, () => 0.999)).toBe(penalties[2]);
+      expect(pickPenalty(kind, () => 0.999)).toBe(penalties[penalties.length - 1]);
       // Un draw de 1 se acota en vez de devolver `undefined`.
-      expect(pickPenalty(kind, () => 1)).toBe(penalties[2]);
+      expect(pickPenalty(kind, () => 1)).toBe(penalties[penalties.length - 1]);
     }
   });
 
-  it("reparte el rango en tercios", () => {
+  it("reparte el rango en partes iguales", () => {
     const ids = [0, 0.34, 0.67].map((draw) => pickPenalty(ObjectKind.MONEDA, () => draw).id);
 
     expect(ids).toEqual(["sin-2tc", "sin-militares-5min", "sin-barcos-pesqueros"]);
+  });
+
+  it("el monumento sortea entre tres: el fuerte de toda la partida se retiró", () => {
+    // `sin-fuerte-toda-la-partida` duplicaba `sin-fuertes`.
+    const ids = new Set<string>();
+
+    for (let draw = 0; draw < 1; draw += 0.01) {
+      ids.add(pickPenalty(ObjectKind.MONUMENTO, () => draw).id);
+    }
+
+    expect([...ids].sort()).toEqual(["sin-fuertes", "sin-murallas", "victoria-minuto-25"]);
+    expect(ids.has("sin-fuerte-toda-la-partida")).toBe(false);
   });
 
   it("consume el azar una sola vez", () => {
@@ -387,7 +380,7 @@ describe("pickPenalty", () => {
     expect(calls).toBe(1);
   });
 
-  it("el catálogo es el del POC: tres objetos, tres desventajas y nueve ids únicos", () => {
+  it("el catálogo: tres objetos, nueve desventajas y nueve ids únicos", () => {
     const ids = new Set<string>();
 
     expect(OBJECT_KINDS).toHaveLength(3);
@@ -397,7 +390,8 @@ describe("pickPenalty", () => {
 
       expect(definition.kind).toBe(kind);
       expect(definition.name.length).toBeGreaterThan(0);
-      expect(definition.penalties).toHaveLength(3);
+      expect(definition.obtainedBy.length).toBeGreaterThan(0);
+      expect(definition.penalties.length).toBeGreaterThanOrEqual(2);
 
       for (const penalty of definition.penalties) {
         expect(ids.has(penalty.id)).toBe(false);
@@ -407,6 +401,51 @@ describe("pickPenalty", () => {
     }
 
     expect(ids.size).toBe(9);
+    expect(ids.has("sin-fuerte-toda-la-partida")).toBe(false);
+    // El id viejo de las reliquias tampoco se sortea: se renombró a recoger.
+    expect(ids.has("sin-guarecer-reliquias")).toBe(false);
+    expect(ids.has("sin-recoger-reliquias")).toBe(true);
+  });
+
+  it("el catálogo anuncia los motivos que aplica el mapeo, sin la retirada", () => {
+    // El texto se pinta en el panel y en el modal de /objetos: tiene que decir lo
+    // mismo que `objectKindForWinReason()`. La rendición ya no reparte objeto.
+    expect(OBJECT_CATALOG[ObjectKind.RELIQUIA].obtainedBy).toBe("victoria sagrada o religiosa");
+    expect(OBJECT_CATALOG[ObjectKind.MONEDA].obtainedBy).toBe("conquista o eliminación");
+    expect(OBJECT_CATALOG[ObjectKind.MONUMENTO].obtainedBy).toBe("victoria por maravilla");
+
+    for (const kind of OBJECT_KINDS) {
+      expect(OBJECT_CATALOG[kind].obtainedBy.toLowerCase()).not.toContain("retirada");
+      expect(OBJECT_CATALOG[kind].obtainedBy.toLowerCase()).not.toContain("rendici");
+      expect(OBJECT_CATALOG[kind].obtainedBy.toLowerCase()).not.toContain("minutos");
+    }
+  });
+});
+
+describe("objectPenaltyText", () => {
+  it("resuelve el texto de una desventaja vigente", () => {
+    expect(objectPenaltyText(ObjectKind.MONUMENTO, "sin-fuertes")).toBe(
+      "No se pueden construir fuertes.",
+    );
+  });
+
+  it("una desventaja retirada sigue teniendo texto, para el histórico", () => {
+    // Los premios anteriores a la issue 284 llevan este id: el panel, el historial y
+    // la API del overlay tienen que poder seguir pintando su redacción.
+    expect(objectPenaltyText(ObjectKind.MONUMENTO, "sin-fuerte-toda-la-partida")).toBe(
+      "No se puede construir un fuerte en toda la partida.",
+    );
+  });
+
+  it("el id viejo de las reliquias resuelve su texto aunque ya no se sortee", () => {
+    expect(objectPenaltyText(ObjectKind.RELIQUIA, "sin-guarecer-reliquias")).toBe(
+      "No se pueden guarecer reliquias.",
+    );
+  });
+
+  it("un id que no está en ningún sitio devuelve null, no se inventa el texto", () => {
+    expect(objectPenaltyText(ObjectKind.MONUMENTO, "ya-no-existe")).toBeNull();
+    expect(objectPenaltyText(ObjectKind.MONEDA, "sin-fuertes")).toBeNull();
   });
 });
 

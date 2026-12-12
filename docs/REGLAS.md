@@ -61,23 +61,75 @@ cierre, sino una ventana que se juega y se cobra. Cómo se suma a la puntuación
 
 ### Objetos
 
-Una **carga** que se gana con ciertas victorias del día y que llega con una **desventaja**. Es un
-ajuste de edición: solo existe si el modo de objetos está encendido, y solo se puede encender antes
-de que empiece el torneo (ver [`OBJETOS.md`](./OBJETOS.md#modo-configurable)).
+Un **objeto** es una carga que se gana con ciertas victorias del día y que reparte una **desventaja** a
+quien lo porta hasta que la cumple. Es un ajuste de edición: solo existe si el modo de objetos está
+encendido, y solo se puede encender antes de que empiece el torneo (ver
+[`OBJETOS.md`](./OBJETOS.md#modo-configurable)).
 
-| Regla | Cómo se controla |
+| Objeto | Se gana con la primera victoria del día UTC que sea... |
 |---|---|
-| Se gana con la **primera victoria del día UTC** de su tipo: sagrada o religiosa (reliquia), conquista (moneda) o maravilla (monumento). | Motor |
-| Una **retirada temprana** del rival también la otorga: con 3 minutos o menos, como victoria sagrada; entre 3 y 5, como victoria por maravilla. | Motor |
-| Hay **un objeto de cada tipo por día UTC**. | Motor (índice único `(kind, day)`) |
-| Mientras la desventaja está pendiente, las partidas del portador **no puntúan** ni dan objetivos. | Motor |
-| El portador puede **lanzar** el objeto a otro participante; la desventaja viaja con él. Una **devolución** deja la desventaja en el lanzador y pierde el objeto. | Panel |
-| La desventaja se da por **cumplida** sobre una partida concreta y desde esa partida el portador vuelve a puntuar. | Panel |
-| Apagar el modo **levanta las exclusiones** pendientes y no borra el histórico. | Panel (configuración de la edición) |
+| **Reliquia pagana** | sagrada o religiosa |
+| **Moneda del Rey falsificada** | conquista (incluida la eliminación) |
+| **Monumento** | maravilla |
 
-El catálogo de desventajas, la probabilidad de devolución, las ventanas de exclusión y la operación
-están en [`OBJETOS.md`](./OBJETOS.md). La página `/reglas` recoge esta sección y `/objetos` publica el
-historial de premios, lanzamientos, devoluciones y cumplimientos.
+Una **rendición** del rival (`Surrender`) **no otorga ningún objeto**. La regla que la repartía por
+retirada temprana se retiró porque el resumen de la partida no permite saber cuánto faltaba para la
+victoria sagrada o la maravilla; si aparece una forma calculable, se recuperará. Hay **un objeto de cada
+tipo por día UTC**.
+
+Cada objeto sortea **una** de las desventajas de su catálogo. Se comprueba con el **resumen de la
+partida** y **solo se cumple ganando**: una derrota no cierra ninguna desventaja, respete o no la
+condición.
+
+| Objeto | Desventaja | Qué prohíbe | Cumple cuando |
+|---|---|---|---|
+| Reliquia pagana | `sin-recoger-reliquias` | Recoger reliquias | No se recoge ninguna reliquia; depositarla después no cambia nada |
+| Reliquia pagana | `sin-unidades-monasterio` | Crear unidades del monasterio | No se termina ninguna unidad del monasterio |
+| Reliquia pagana | `sin-victoria-sagrada` | Ganar por victoria sagrada o religiosa | Se gana con otro motivo |
+| Moneda del Rey falsificada | `sin-2tc` | Tener dos centros urbanos activos a la vez | Nunca hay dos activos a la vez; reconstruir tras derribar se admite |
+| Moneda del Rey falsificada | `sin-militares-5min` | Crear unidades de combate en los cinco primeros minutos | No se termina ninguna unidad de combate entre el segundo 1 y el 300 |
+| Moneda del Rey falsificada | `sin-barcos-pesqueros` | Crear barcos pesqueros | No se termina ningún barco pesquero |
+| Monumento | `sin-fuertes` | Construir un fuerte, el Keep genérico | No se construye ninguno en toda la partida |
+| Monumento | `victoria-minuto-25` | Ganar antes del minuto 25 | Se gana con 25 minutos o más de partida |
+| Monumento | `sin-murallas` | Construir murallas o palizadas | No se construye ninguna, aunque luego se derribe |
+
+Mientras la desventaja está pendiente, las victorias del portador **no suman los 2 puntos del objetivo
+Victorias ni el bono de un evento**, pero la partida **sí cuenta** para el resto de objetivos, para su
+balance de victorias y derrotas, para su racha y para los desempates. La partida que ya estaba en juego
+cuando le llegó el objeto no se ve afectada; la siguiente que empiece, sí.
+
+El portador **lanza** el objeto a otro participante con el comando `/lanzar-objeto` de Discord (el panel
+permite el mismo lanzamiento como respaldo). El lanzamiento es definitivo y puede devolverse. La
+probabilidad de que se devuelva es:
+
+```text
+min(0,99, max(0,01, (puestoObjetivo - puestoLanzador) / totalJugadores))
+```
+
+El **puesto** es el de la clasificación (`1` = primero) y `totalJugadores` son los clasificados. Lanzar
+a alguien **peor clasificado** (un puesto mayor) sube la probabilidad; lanzar a alguien mejor la reduce.
+La probabilidad nunca es `0` ni `1`: si falta el puesto de alguno de los dos o no hay clasificados, es
+`0,01`.
+
+Si **se devuelve**, la desventaja se queda en el lanzador y el objeto **se pierde**: no vuelve a su mano
+y no se puede relanzar. El objetivo no llega a recibirlo. Si **no se devuelve**, el objetivo pasa a ser
+el portador y la desventaja viaja con el objeto.
+
+Al ganarlo, el portador recibe un privado con la desventaja y el comando para lanzarlo. Si el
+lanzamiento no se devuelve, el objetivo recibe otro con la desventaja y el aviso de que la partida ya
+en juego no se ve afectada y la siguiente sí.
+
+La desventaja se da por **cumplida** con la primera **victoria** posterior que la respete, según el
+resumen de la partida; desde esa partida el portador vuelve a cobrar los puntos de victoria. Una derrota
+no cumple ninguna desventaja, se respete o no la condición, así que no cierra el objeto. Una partida sin
+resumen suficiente no cumple ni incumple: el objeto sigue pendiente, y la organización puede darlo por
+cumplido **a mano** (partida sin resumen, resumen ilegible o corrección).
+
+Apagar el modo **levanta las exclusiones** pendientes y no borra el histórico.
+
+El detalle técnico —criterios exactos, sorteo, ventanas de exclusión, cumplimiento automático y
+operación— está en [`OBJETOS.md`](./OBJETOS.md). `/objetos` publica el historial de premios,
+lanzamientos, devoluciones y cumplimientos.
 
 ### Normas
 

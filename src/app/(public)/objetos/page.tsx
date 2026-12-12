@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import { ObjectHistoryList } from "@/components/object-history-row";
@@ -106,18 +105,24 @@ export default async function ObjectsPage({
               <div>
                 <dt>Lanzamiento</dt>
                 <dd>
-                  Su portador lo manda a otro participante, que carga con la
-                  desventaja.
+                  Su portador lo lanza desde Discord con un comando. El lanzamiento es
+                  definitivo: quien lo recibe carga con la desventaja.
                 </dd>
               </div>
               <div>
                 <dt>Devolución</dt>
-                <dd>Se lanzó y se le devolvió: el objeto se pierde.</dd>
+                <dd>
+                  Se lanzó y se le devolvió: la desventaja se queda en el lanzador y
+                  el objeto se pierde.
+                </dd>
               </div>
               <div>
                 <dt>Cumplimiento</dt>
                 <dd>
-                  El portador supera la desventaja y sus partidas vuelven a puntuar.
+                  Se comprueba con el resumen de la partida y solo la cumple una
+                  victoria. Mientras tanto, sus partidas siguen contando para los
+                  objetivos, pero no pagan los puntos de victoria ni el bono de
+                  eventos.
                 </dd>
               </div>
             </dl>
@@ -126,7 +131,6 @@ export default async function ObjectsPage({
           <div className="objects-guide">
             <Link href="/puntuacion">
               Cómo se puntúa
-              <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </div>
         </aside>
@@ -166,7 +170,7 @@ export default async function ObjectsPage({
                   body={
                     hasFilters
                       ? "Prueba con otro participante o amplía el rango de fechas. El filtro incluye el día final completo y también encuentra los lanzamientos recibidos."
-                      : "Aquí aparecerán los premios, los lanzamientos, las devoluciones y las desventajas cumplidas de la edición activa, de lo más reciente a lo más antiguo. Si la edición no ha tenido el modo de objetos activo, no habrá ninguno."
+                      : "Aquí aparecerán los premios, lanzamientos, devoluciones y desventajas cumplidas de la edición, de lo más reciente a lo más antiguo."
                   }
                 />
               ) : (

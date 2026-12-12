@@ -70,11 +70,23 @@ export const DISCORD_INTERACTION_PING = 1;
 /** `type` de una pulsación de botón (MESSAGE_COMPONENT). */
 export const DISCORD_INTERACTION_MESSAGE_COMPONENT = 3;
 
+/** `type` de un comando de aplicación (`/comando`). */
+export const DISCORD_INTERACTION_APPLICATION_COMMAND = 2;
+
+/** `type` de un autocompletado de una opción de comando. */
+export const DISCORD_INTERACTION_AUTOCOMPLETE = 4;
+
 /** `type` de la respuesta a un PING. */
 export const DISCORD_RESPONSE_PONG = 1;
 
 /** `type` de una respuesta que **edita** el mensaje del componente. */
 export const DISCORD_RESPONSE_UPDATE_MESSAGE = 7;
+
+/** `type` de una respuesta que **aplaza** la edición del mensaje del componente. */
+export const DISCORD_RESPONSE_DEFERRED_UPDATE_MESSAGE = 6;
+
+/** `type` de una respuesta de autocompletado (hasta 25 opciones). */
+export const DISCORD_RESPONSE_AUTOCOMPLETE_RESULT = 8;
 
 /** `type` de una respuesta efímera (solo la ve quien pulsó). */
 export const DISCORD_RESPONSE_CHANNEL_MESSAGE = 4;
@@ -220,6 +232,31 @@ export type DiscordInteraction =
       customId: string;
       /** `interaction.user.id`: en un DM el usuario va en `user`, no en `member`. */
       userId: string | null;
+      /** Token de la interacción: es la credencial del webhook que edita el mensaje. */
+      token: string | null;
+    }
+  | {
+      kind: "command";
+      applicationId: string | null;
+      /** `data.name`: el nombre del comando, sin la barra. */
+      name: string;
+      /** Las opciones de texto, por nombre (`objeto`, `objetivo`). */
+      options: Record<string, string>;
+      token: string | null;
+      userId: string | null;
+    }
+  | {
+      kind: "autocomplete";
+      applicationId: string | null;
+      name: string;
+      /** Las opciones ya rellenadas, con el texto escrito incluido. */
+      options: Record<string, string>;
+      /** `data.focused` dentro de la opción que se está escribiendo, o `null`. */
+      focused: string | null;
+      /** `data.value` de la opción enfocada: lo que la persona lleva escrito. */
+      value: string | null;
+      token: string | null;
+      userId: string | null;
     }
   | { kind: "unsupported"; applicationId: string | null; type: number };
 
@@ -232,14 +269,95 @@ function readString(value: unknown): string | null {
 }
 
 /**
+ * El id de quien hizo la interacción.
+ *
+ * En un DM el usuario está en `user`; en un servidor, en `member.user`. Se leen los
+ * dos porque un botón puede acabar en un canal de servidor si alguien reenvía el
+ * privado, y entonces el id tiene que salir igualmente.
+ */
+function readUserId(payload: Record<string, unknown>): string | null {
+  const user = isRecord(payload["user"]) ? payload["user"] : null;
+
+  if (user !== null) {
+    return readString(user["id"]);
+  }
+
+  const member = isRecord(payload["member"]) ? payload["member"] : null;
+  const memberUser = member !== null && isRecord(member["user"]) ? member["user"] : null;
+
+  return memberUser === null ? null : readString(memberUser["id"]);
+}
+
+/**
+ * Las opciones de un comando, por nombre.
+ *
+ * Solo se leen las de texto (`value` cadena): son las dos del comando de objetos. Una
+ * opción de otro tipo (un entero, un booleano) se descarta aquí y el comando la ve
+ * como ausente, que es lo que hará que conteste "faltan datos" en vez de inventarse
+ * un valor.
+ */
+function readCommandOptions(value: unknown): Record<string, string> {
+  const options: Record<string, string> = {};
+
+  if (!Array.isArray(value)) {
+    return options;
+  }
+
+  for (const option of value) {
+    if (!isRecord(option)) {
+      continue;
+    }
+
+    const name = readString(option["name"]);
+    const text = readString(option["value"]);
+
+    if (name !== null && text !== null) {
+      options[name] = text;
+    }
+  }
+
+  return options;
+}
+
+/**
+ * La opción que se está escribiendo en un autocompletado, y su texto.
+ *
+ * Discord manda la opción enfocada dentro de `data.options` con `focused: true`. Si
+ * no viene ninguna —un cliente raro—, se devuelven `null` y el servicio contestará
+ * con la lista completa.
+ */
+function readFocusedOption(value: unknown): { focused: string | null; value: string | null } {
+  if (!Array.isArray(value)) {
+    return { focused: null, value: null };
+  }
+
+  for (const option of value) {
+    if (!isRecord(option) || option["focused"] !== true) {
+      continue;
+    }
+
+    return {
+      focused: readString(option["name"]),
+      value: typeof option["value"] === "string" ? option["value"] : null,
+    };
+  }
+
+  return { focused: null, value: null };
+}
+
+/**
  * Lee el cuerpo de una interacción.
  *
  * El JSON se lee **una sola vez** y sin `as`: cada campo se comprueba por su tipo y
  * lo que no encaja se devuelve como ausente. Un cuerpo que no es JSON, que no es un
  * objeto o que no trae un `type` numérico es `400` en el endpoint; un `type` que sí
- * es número pero que no manejamos (un modal, un comando) es `unsupported` y se
- * contesta con un mensaje genérico, que es lo que Discord espera para no reintentar
- * en bucle.
+ * es número pero que no manejamos (un modal) es `unsupported` y se contesta con un
+ * mensaje genérico, que es lo que Discord espera para no reintentar en bucle.
+ *
+ * Desde la issue 284 se leen además los **comandos** (`APPLICATION_COMMAND`) y sus
+ * **autocompletados**, con sus opciones por nombre, la opción enfocada y el `token`
+ * de la interacción: el token es la única credencial del webhook con el que se
+ * edita el mensaje diferido.
  */
 export function parseDiscordInteraction(body: string): DiscordInteractionParseResult {
   let payload: unknown;
@@ -268,9 +386,6 @@ export function parseDiscordInteraction(body: string): DiscordInteractionParseRe
 
   if (type === DISCORD_INTERACTION_MESSAGE_COMPONENT) {
     const data = isRecord(payload["data"]) ? payload["data"] : null;
-    const user = isRecord(payload["user"]) ? payload["user"] : null;
-    const member = isRecord(payload["member"]) ? payload["member"] : null;
-    const memberUser = member !== null && isRecord(member["user"]) ? member["user"] : null;
 
     return {
       ok: true,
@@ -278,11 +393,43 @@ export function parseDiscordInteraction(body: string): DiscordInteractionParseRe
         kind: "component",
         applicationId,
         customId: data === null ? "" : (readString(data["custom_id"]) ?? ""),
-        // En un DM el usuario está en `user`; en un servidor, en `member.user`.
-        // Se leen los dos porque el botón puede acabar en un canal de servidor si
-        // alguien reenvía el privado, y entonces el id tiene que salir igualmente.
-        userId:
-          user !== null ? readString(user["id"]) : memberUser === null ? null : readString(memberUser["id"]),
+        userId: readUserId(payload),
+        token: readString(payload["token"]),
+      },
+    };
+  }
+
+  if (type === DISCORD_INTERACTION_APPLICATION_COMMAND) {
+    const data = isRecord(payload["data"]) ? payload["data"] : null;
+
+    return {
+      ok: true,
+      interaction: {
+        kind: "command",
+        applicationId,
+        name: data === null ? "" : (readString(data["name"]) ?? ""),
+        options: data === null ? {} : readCommandOptions(data["options"]),
+        token: readString(payload["token"]),
+        userId: readUserId(payload),
+      },
+    };
+  }
+
+  if (type === DISCORD_INTERACTION_AUTOCOMPLETE) {
+    const data = isRecord(payload["data"]) ? payload["data"] : null;
+    const { focused, value } = readFocusedOption(data === null ? null : data["options"]);
+
+    return {
+      ok: true,
+      interaction: {
+        kind: "autocomplete",
+        applicationId,
+        name: data === null ? "" : (readString(data["name"]) ?? ""),
+        options: data === null ? {} : readCommandOptions(data["options"]),
+        focused,
+        value,
+        token: readString(payload["token"]),
+        userId: readUserId(payload),
       },
     };
   }
@@ -336,4 +483,50 @@ export function ephemeralResponse(content: string): {
     type: DISCORD_RESPONSE_CHANNEL_MESSAGE,
     data: { content, flags: DISCORD_MESSAGE_FLAG_EPHEMERAL },
   };
+}
+
+/**
+ * Una respuesta efímera **con botones**.
+ *
+ * Es la confirmación del lanzamiento: solo la ve quien ejecutó el comando, y lleva
+ * los dos botones porque es donde se decide. Los componentes los compone quien
+ * llama (`draftConfirmationComponents()`), que es el módulo que conoce los
+ * `custom_id`.
+ */
+export function ephemeralComponentsResponse(
+  content: string,
+  components: readonly unknown[],
+): { type: 4; data: { content: string; flags: number; components: readonly unknown[] } } {
+  return {
+    type: DISCORD_RESPONSE_CHANNEL_MESSAGE,
+    data: { content, flags: DISCORD_MESSAGE_FLAG_EPHEMERAL, components },
+  };
+}
+
+/**
+ * Las opciones del autocompletado, como las espera Discord.
+ *
+ * El tope de 25 lo aplica quien construye la lista; aquí solo se recorta por si
+ * llegara una más larga: Discord contesta 400 y el desplegable se queda sin
+ * actualizar.
+ */
+export function autocompleteResponse(
+  choices: readonly { name: string; value: string }[],
+): { type: 8; data: { choices: { name: string; value: string }[] } } {
+  return {
+    type: DISCORD_RESPONSE_AUTOCOMPLETE_RESULT,
+    data: { choices: choices.slice(0, 25).map((choice) => ({ name: choice.name, value: choice.value })) },
+  };
+}
+
+/**
+ * Acepta la pulsación y deja el mensaje **sin editar** de momento (tipo 6).
+ *
+ * Es lo que se contesta cuando la pulsación va a lanzar el objeto: entre el
+ * `throwObject()` y el recálculo de la clasificación pasan más de los tres segundos
+ * que Discord da para responder, así que se aplaza la edición y el resultado se
+ * escribe después con el webhook de la interacción.
+ */
+export function deferredUpdateResponse(): { type: 6 } {
+  return { type: DISCORD_RESPONSE_DEFERRED_UPDATE_MESSAGE };
 }

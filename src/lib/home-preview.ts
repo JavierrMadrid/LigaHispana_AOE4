@@ -50,7 +50,7 @@ const FIRST_ROWS_OBJECTS: readonly (readonly ObjectBadge[])[] = [
     {
       kind: ObjectKind.RELIQUIA,
       role: "throwable",
-      penaltyId: "sin-guarecer-reliquias",
+      penaltyId: "sin-recoger-reliquias",
     },
     {
       kind: ObjectKind.MONEDA,

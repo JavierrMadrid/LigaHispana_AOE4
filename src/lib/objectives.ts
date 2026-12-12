@@ -5,7 +5,7 @@ import type { LadderCutoffsTable } from "@/lib/alerts/division-cutoffs";
 import { CIVILIZATIONS, CIVILIZATION_IDS } from "@/lib/civs";
 import { aoe4WorldProfileUrl } from "@/lib/format";
 import { isRecord } from "@/lib/json";
-import { rankedMatchSql, type ScoringWindow } from "@/lib/ranked-match";
+import { rankedMatchSql, victoryPointsSql, type ScoringWindow } from "@/lib/ranked-match";
 import type { ScoringRuleset } from "@/lib/scoring";
 
 /**
@@ -1009,6 +1009,14 @@ export type ObjectiveMatchRow = {
   leaderboard: string;
   kind: string | null;
   /**
+   * ¿La victoria paga los `pointsPerWin` del objetivo `Victorias` y el bono de un
+   * evento? Es `paysVictoryPoints()` de `ranked-match.ts`: `false` en una partida
+   * que el portador de un objeto pendiente jugó con la desventaja sin cumplir. La
+   * partida **cuenta igual** para el resto de objetivos, `matches`, `streak` y los
+   * desempates; solo no cobra la victoria.
+   */
+  paysVictoryPoints: boolean;
+  /**
    * `Match.startedAt` en milisegundos.
    *
    * Lo usan los eventos puntuales, que cuentan por **cuándo empezó** la partida (el
@@ -1032,6 +1040,12 @@ export type ObjectiveMatchRow = {
  * condición de compañeros de las partidas de equipo. Los cortes rating →
  * subdivisión que esa última necesita los recibe **como argumento**: este módulo no
  * lee `Setting` (los lee `scoring.ts`, una vez por pasada, igual que el ruleset).
+ *
+ * Cada fila dice además si **paga la victoria** (`paysVictoryPoints`), que es
+ * `victoryPointsSql()` de `ranked-match.ts`: una partida del portador de una
+ * desventaja pendiente viene con `false`. No se filtra aquí: el resto de objetivos
+ * la cuenta y solo el objetivo `victorias` (y el bono de eventos, en
+ * `scoring.ts`) la deja fuera.
  *
  * `map` y `durationSeconds` entran porque los necesitan `por-tierra-y-agua`,
  * `agresor` y `estratega`; antes no se leían. Las columnas del **summary** (`apm`
@@ -1066,6 +1080,7 @@ function objectiveRowsQuery(ruleset: ScoringRuleset, cutoffs: LadderCutoffsTable
            m."gameId" as "gameId",
            m."leaderboard" as "leaderboard",
            m."rawJson" ->> 'kind' as "kind",
+           (${victoryPointsSql(Prisma.sql`m`)}) as "paysVictoryPoints",
            (extract(epoch from m."startedAt" at time zone 'UTC') * 1000)::double precision as "startedAtMs",
            (extract(epoch from m."finishedAt" at time zone 'UTC') * 1000)::double precision as "finishedAtMs"
     from "Match" m
@@ -1107,6 +1122,16 @@ export type PlayerAggregate = {
   wins: number;
   lastMatchAt: number;
   lastWinAt: number;
+  /**
+   * Victorias que **pagan los puntos de victoria**: las mismas que `wins` menos las
+   * que el portador jugó con una desventaja de objeto pendiente
+   * (`paysVictoryPoints`). Solo lo lee el objetivo `victorias`: el resto de
+   * objetivos —`rey-*`, `masterizando-*`, `agresor`, `estratega`, `lider-*`,
+   * `maestro-*` y compañía— usan `wins` y cuentan también las excluidas.
+   */
+  rewardedWins: number;
+  /** Cuándo se logró la última victoria que **paga**; desempate del objetivo `victorias`. */
+  rewardedLastWinAt: number;
   /** Victorias seguidas más larga y cuándo terminó. */
   streak: number;
   streakEndsAt: number;
@@ -1208,6 +1233,8 @@ export function emptyObjectiveAggregate(meta: PlayerMeta): PlayerAggregate {
     wins: 0,
     lastMatchAt: 0,
     lastWinAt: 0,
+    rewardedWins: 0,
+    rewardedLastWinAt: 0,
     streak: 0,
     streakEndsAt: 0,
     currentStreak: null,
@@ -1371,6 +1398,13 @@ export function applyObjectiveMatch(
   if (won) {
     aggregate.wins += 1;
     aggregate.lastWinAt = row.finishedAtMs;
+
+    // La victoria cuenta para todo; solo el objetivo `victorias` mira si además
+    // paga. Es la única diferencia entre `wins` y `rewardedWins`.
+    if (row.paysVictoryPoints) {
+      aggregate.rewardedWins += 1;
+      aggregate.rewardedLastWinAt = row.finishedAtMs;
+    }
 
     if (row.durationSeconds !== null) {
       if (row.durationSeconds < SHORT_MATCH_SECONDS) {
@@ -1775,12 +1809,21 @@ function candidatesFor(
   }
 
   if (definition.id === VICTORIAS_ID) {
-    // El ranking son todos los que han ganado algo, que es exactamente quien cobra:
-    // el objetivo no tiene umbral, se repite con cada victoria.
+    // El ranking son todos los que han ganado algo **que cobre**, que es exactamente
+    // quien cobra: el objetivo no tiene umbral, se repite con cada victoria que paga.
+    // Una victoria con la desventaja pendiente no entra aquí —aunque sí en `wins`,
+    // en `matches` y en el resto de objetivos—.
     return players
-      .filter((player) => player.wins >= 1)
+      .filter((player) => player.rewardedWins >= 1)
       .map((player) =>
-        candidate(player, "victorias", player.wins, player.matches, true, player.lastWinAt),
+        candidate(
+          player,
+          "victorias",
+          player.rewardedWins,
+          player.matches,
+          true,
+          player.rewardedLastWinAt,
+        ),
       );
   }
 

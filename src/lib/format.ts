@@ -166,6 +166,27 @@ const madridDayKey = new Intl.DateTimeFormat("en-CA", {
   timeZone: MADRID_TIME_ZONE,
 });
 
+/** La fecha corta de Madrid, para el marcador del torneo ("14 dic"). */
+const madridShortDay = new Intl.DateTimeFormat("es-ES", {
+  day: "numeric",
+  month: "short",
+  timeZone: MADRID_TIME_ZONE,
+});
+
+/** La misma fecha corta, con el año, para cuando no es el año en curso. */
+const madridShortDayYear = new Intl.DateTimeFormat("es-ES", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: MADRID_TIME_ZONE,
+});
+
+/** Solo el año de Madrid, para decidir si una fecha necesita decirlo. */
+const madridYear = new Intl.DateTimeFormat("en-CA", {
+  year: "numeric",
+  timeZone: MADRID_TIME_ZONE,
+});
+
 /**
  * Fecha y hora de Madrid, para la web y para el bot.
  *
@@ -187,6 +208,34 @@ export function formatMadridDateTime(instant: Date | string): string | null {
   }
 
   return `${madridDayLong.format(date)} a las ${madridTime.format(date)}`;
+}
+
+/**
+ * La fecha corta de Madrid para el marcador del torneo: "14 dic".
+ *
+ * El marcador del torneo cabe en 192 px, así que la fecha va en el formato más
+ * corto que sigue siendo inequívoco: día y mes abreviado. El año solo aparece
+ * cuando **no** es el año en curso —una ventana que cruza el cambio de año o una
+ * edición antigua—, y entonces se escribe entero ("14 dic 2027") en vez de
+ * dejarlo a la suposición de quien lee. El año se compara en Madrid, que es el
+ * huso con el que la organización lee el calendario, igual que el día.
+ *
+ * Devuelve `null` si el valor no es una fecha legible.
+ */
+export function formatShortMadridDate(
+  instant: Date | string,
+  now: Date = new Date(),
+): string | null {
+  const date = instant instanceof Date ? instant : new Date(instant);
+
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+
+  const sameYear =
+    madridYear.format(date) === madridYear.format(now);
+
+  return (sameYear ? madridShortDay : madridShortDayYear).format(date);
 }
 
 /**

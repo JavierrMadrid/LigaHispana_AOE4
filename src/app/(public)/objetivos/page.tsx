@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import {
@@ -64,7 +63,6 @@ export default async function ObjectivesPage({
             <div className="catalog-guide">
               <Link href="/puntuacion" target="_blank" rel="noopener noreferrer">
                 Cómo se puntúa
-                <ArrowUpRight size={14} aria-hidden="true" />
               </Link>
             </div>
           </aside>
@@ -82,11 +80,32 @@ export default async function ObjectivesPage({
       </>
     );
   return (
-    <ObjectivesBrowser
-      options={objectives.options}
-      groupLabels={OBJECTIVE_GROUP_LABELS}
-      standings={standings}
-      mapPool={objectives.mapPool}
-    />
+    <>
+      <ObjectivesBrowser
+        options={objectives.options}
+        groupLabels={OBJECTIVE_GROUP_LABELS}
+        standings={standings}
+        mapPool={objectives.mapPool}
+      />
+      <section
+        aria-labelledby="objetivos-objetos-heading"
+        className="mt-8 border-t border-line pt-4 lg:pl-[216px]"
+      >
+        <h2
+          id="objetivos-objetos-heading"
+          className="text-sm font-semibold text-foreground"
+        >
+          Los objetos no son objetivos
+        </h2>
+        <p className="mt-1 max-w-[72ch] text-sm text-muted">
+          Un objeto es la carga que se gana con ciertas victorias y reparte una
+          desventaja: no se cobra ni reparte puntos, así que no aparece en este
+          catálogo. Mientras un participante la tiene pendiente, sus victorias no
+          pagan el objetivo Victorias ni el bono de eventos, pero sus partidas sí
+          cuentan para estos objetivos. La desventaja se cumple solo ganando.{" "}
+          <Link href="/reglas#objetos">Reglas de los objetos</Link>.
+        </p>
+      </section>
+    </>
   );
 }

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { CalendarBlank } from "@phosphor-icons/react/dist/ssr/CalendarBlank";
 import { Check } from "@phosphor-icons/react/dist/ssr/Check";
 import { ListChecks } from "@phosphor-icons/react/dist/ssr/ListChecks";
@@ -42,10 +41,10 @@ export const dynamic = "force-dynamic";
 
 /**
  * Miles con el separador de español, el punto. Con CLDR, `es-ES` no agrupa las
- * cifras de cuatro dígitos —3292, no 3.292—, así que el total del torneo se lee
- * entero y solo los millones llevan punto.
+ * cifras de cuatro dígitos —3292, no 3.292—, así que `useGrouping: "always"` lo
+ * fuerza y el total del torneo se lee 3.292.
  */
-const countFormat = new Intl.NumberFormat("es-ES");
+const countFormat = new Intl.NumberFormat("es-ES", { useGrouping: "always" });
 
 export default async function ScoringPage() {
   const [windowRead, objectivesRead, editionRead] = await Promise.all([
@@ -176,7 +175,8 @@ export default async function ScoringPage() {
                   0
                 </span>
                 <span>
-                  Una partida sin terminar, abandonada o revertida no cuenta.
+                  Una partida sin resultado no cuenta. Una derrota por abandono sí
+                  cuenta y suma 0.
                 </span>
               </li>
             </ul>
@@ -190,14 +190,22 @@ export default async function ScoringPage() {
               <p>
                 Una victoria vale lo mismo en 1vs1 que en partidas por equipos.
               </p>
-              <p>
-                El total de un jugador suma los{" "}
-                <strong>permanentes</strong>{" "}
-                (los logros que ya ha conseguido, con Victorias dentro), los{" "}
-                <strong>temporales</strong>{" "}
-                (las competiciones, que se deciden al cierre) y el bono de los
-                eventos puntuales, que va con los permanentes.
-              </p>
+              <div className="scoring-split">
+                <h3>El total de un jugador</h3>
+                <dl>
+                  <div>
+                    <dt>Permanentes</dt>
+                    <dd>Victorias y logros, que no se pierden.</dd>
+                  </div>
+                  <div>
+                    <dt>Temporales</dt>
+                    <dd>Competiciones, que se deciden al cierre.</dd>
+                  </div>
+                </dl>
+                <p className="scoring-split-note">
+                  El bono de los eventos puntuales va con los permanentes.
+                </p>
+              </div>
               <p>
                 El <Link href="/historial">historial de puntos</Link>{" "}
                 enseña qué ha sumado cada victoria clasificatoria y cada objetivo
@@ -271,6 +279,17 @@ export default async function ScoringPage() {
               bronce ni con uno en diamante.
             </p>
 
+            <p className="scoring-note">
+              Mientras un jugador porta una desventaja sin cumplir, sus victorias no
+              suman{" "}
+              {pointsPerWin !== null
+                ? `los ${pointsPerWin} ${pointsPerWin === 1 ? "punto" : "puntos"} del objetivo Victorias`
+                : "los puntos del objetivo Victorias"}{" "}
+              ni el bono de eventos, pero la partida cuenta para el resto de objetivos
+              y para la clasificación. La desventaja se cumple solo ganando.{" "}
+              <Link href="/reglas#objetos">Reglas de los objetos</Link>.
+            </p>
+
             <div className="scoring-modes">
               <RankedModesTable />
             </div>
@@ -316,7 +335,6 @@ export default async function ScoringPage() {
                   {objectiveCount !== null
                     ? `Ver los ${objectiveCount} objetivos y quién los cobra`
                     : "Ver los objetivos y quién los cobra"}
-                  <ArrowRight size={16} aria-hidden="true" />
                 </Link>
               </p>
             </div>
@@ -328,9 +346,13 @@ export default async function ScoringPage() {
               icon={<Scales size={19} />}
             />
             <p>
-              Si dos jugadores empatan a puntos, se aplican estos criterios en orden.
+              La clasificación se ordena por estos criterios, en orden. El primero es
+              el total: cuando dos jugadores lo tienen igual, deciden los siguientes.
             </p>
             <ol className="scoring-tiebreaks">
+              <li>
+                <strong>Total de puntos.</strong>
+              </li>
               <li>
                 <strong>Tasa de victorias</strong> (victorias entre partidas jugadas).
               </li>

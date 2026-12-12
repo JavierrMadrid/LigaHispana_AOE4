@@ -4,7 +4,6 @@ import type { CSSProperties, ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { BookOpen } from "@phosphor-icons/react/dist/csr/BookOpen";
 import { Jar } from "@phosphor-icons/react/dist/csr/Jar";
 import { Medal } from "@phosphor-icons/react/dist/csr/Medal";
@@ -189,7 +188,6 @@ export function HomeShell({
               href="/participar"
             >
               Inscríbete
-              <ArrowUpRight size={16} aria-hidden="true" />
             </Link>
           </div>
         </div>
@@ -242,7 +240,6 @@ export function HomeShell({
             </Link>
             <Link target="_blank" rel="noopener noreferrer" href="/login">
               Acceso de la organización
-              <ArrowUpRight size={14} aria-hidden="true" />
             </Link>
           </nav>
           <div className="home-footer-legal">

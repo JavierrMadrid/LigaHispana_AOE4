@@ -5,7 +5,6 @@ import {
   formatReturnProbability,
   newObjectAwardAnnouncementText,
   objectFulfillmentAnnouncementText,
-  objectPenaltyText,
   objectThrowAnnouncementText,
 } from "@/lib/object-announcements";
 
@@ -24,10 +23,10 @@ describe("newObjectAwardAnnouncementText", () => {
       newObjectAwardAnnouncementText({
         kind: ObjectKind.RELIQUIA,
         winnerName: "BeastWizard",
-        penaltyId: "sin-guarecer-reliquias",
+        penaltyId: "sin-recoger-reliquias",
       }),
     ).toBe(
-      "Objeto nuevo: «Reliquia pagana» para BeastWizard, por victoria sagrada o religiosa, o retirada del rival con 3 minutos o menos. Desventaja: No se pueden guarecer reliquias.",
+      "Objeto nuevo: «Reliquia pagana» para BeastWizard, por victoria sagrada o religiosa. Desventaja: No se pueden recoger reliquias.",
     );
   });
 
@@ -39,7 +38,7 @@ describe("newObjectAwardAnnouncementText", () => {
         penaltyId: "sin-2tc",
       }),
     ).toBe(
-      "Objeto nuevo: «Moneda del Rey falsificada» para un participante, por conquista. Desventaja: No se puede hacer 2TC.",
+      "Objeto nuevo: «Moneda del Rey falsificada» para un participante, por conquista o eliminación. Desventaja: No se puede hacer 2TC.",
     );
   });
 
@@ -63,10 +62,10 @@ describe("objectThrowAnnouncementText", () => {
         toName: "Rival",
         returned: true,
         probability: 0.12,
-        penaltyId: "sin-guarecer-reliquias",
+        penaltyId: "sin-recoger-reliquias",
       }),
     ).toBe(
-      "Objeto lanzado: «Reliquia pagana» de BeastWizard a Rival, con un 12 % de probabilidad de devolución. Se ha devuelto: la desventaja se queda con BeastWizard y el objeto se pierde. Desventaja: No se pueden guarecer reliquias.",
+      "Objeto lanzado: «Reliquia pagana» de BeastWizard a Rival, con un 12 % de probabilidad de devolución. Se ha devuelto: la desventaja se queda con BeastWizard y el objeto se pierde. Desventaja: No se pueden recoger reliquias.",
     );
   });
 
@@ -122,14 +121,16 @@ describe("formatReturnProbability", () => {
   });
 });
 
-describe("objectPenaltyText", () => {
-  it("resuelve el id contra el catálogo del objeto", () => {
-    expect(objectPenaltyText(ObjectKind.MONUMENTO, "sin-fuertes")).toBe(
-      "No se pueden construir fuertes.",
-    );
-  });
-
-  it("devuelve null si el id no está en el catálogo de ese objeto", () => {
-    expect(objectPenaltyText(ObjectKind.MONUMENTO, "sin-2tc")).toBeNull();
+describe("una desventaja retirada", () => {
+  it("el aviso de un premio histórico la sigue nombrando", () => {
+    // Issue 284: `sin-fuerte-toda-la-partida` ya no se sortea, pero un premio
+    // anterior que lo lleve tiene que seguir siendo legible en el canal.
+    expect(
+      newObjectAwardAnnouncementText({
+        kind: ObjectKind.MONUMENTO,
+        winnerName: "BeastWizard",
+        penaltyId: "sin-fuerte-toda-la-partida",
+      }),
+    ).toContain("Desventaja: No se puede construir un fuerte en toda la partida.");
   });
 });

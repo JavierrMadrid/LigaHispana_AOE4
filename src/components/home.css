@@ -566,7 +566,6 @@
       .registration-surface,
       .objects-legend,
       .catalog-read-notice,
-      .home-scoring,
       .home-rules-notice,
       .catalog-empty,
       .matches-empty,
@@ -591,7 +590,6 @@
       .registration-surface,
       .objects-legend,
       .catalog-read-notice,
-      .home-scoring,
       .home-rules-notice,
       .catalog-empty,
       .matches-empty,
@@ -717,20 +715,21 @@
 .home-layout {
   display: grid;
   grid-template-columns: 192px minmax(0, 1fr) 208px;
-  grid-template-areas: "overview board activity" "timing board activity" "scoring board activity";
-  grid-template-rows: auto auto 1fr;
+  grid-template-areas: "overview board activity";
   align-items: start;
   gap: 28px 24px;
 }
+/* Marcador del torneo: la columna izquierda entera es un solo rail —identidad,
+   fase, contador, calendario, actualización y enlaces—, sin prosa ni tarjetas.
+   La elevación la dicen los filetes y el espacio; el ancho, los 192px del
+   carril, que es lo que obliga a que cada dato quepa en una línea. */
 .home-overview {
   grid-area: overview;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 .home-identity-art {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  padding: 12px 0 18px;
   text-align: center;
 }
 .home-hero-emblem {
@@ -748,72 +747,140 @@
   color: var(--muted);
   font-size: 13px;
 }
+/* La fase abre el estado y lo cierra por arriba: es el único texto en oro del
+   rail, y el filete separa la identidad de los datos sin dibujar una tarjeta. */
+.home-tournament-phase {
+  margin-top: 14px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
 .home-tournament-status {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
-  padding: 16px 0 0;
+  min-width: 0;
 }
-.home-tournament-timing {
-  grid-area: timing;
+.home-countdown {
+  margin-top: 12px;
+}
+/* Tres celdas fijas, como un marcador: la cifra no baila de una lectura a otra.
+   Los filetes de arriba, abajo y entre celdas hacen de caja; no hay fondo. */
+.home-countdown-cells {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.home-countdown-cell {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.6;
+  gap: 2px;
+  min-width: 0;
+  padding: 9px 0 8px;
 }
-.home-tournament-timing > span[aria-hidden] {
+.home-countdown-cell + .home-countdown-cell {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+.home-countdown-value {
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.home-countdown-label {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.home-countdown-note {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+/* Calendario y recuento: filas con aire, sin caja. El rótulo va en versalitas de
+   10px y la cifra en la cara tabular, para que las filas se lean como una tabla
+   y no como tres frases. */
+.home-status-facts {
+  display: grid;
+  gap: 7px;
+  margin-top: 16px;
+}
+.home-status-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.home-status-facts dt {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.home-status-facts dd {
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.home-status-updated {
+  display: block;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+/* Antes de montar, `LiveRefresh` no tiene texto: sin esto dejaría un hueco. */
+.home-status-updated:empty {
   display: none;
 }
-.home-tournament-timing .font-display {
-  font-family: inherit;
+.home-status-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
-.home-tournament-phase {
-  color: var(--foreground);
-  font-weight: 600;
-}
-.home-participants {
+.home-status-links a {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-.home-participants strong {
+  min-height: 32px;
   color: var(--foreground);
-  font-weight: 500;
+  font-size: 12px;
 }
-.home-scoring {
-  grid-area: scoring;
-  min-width: 0;
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
+.home-status-links a:is(:hover, :focus-visible) {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
 }
-.home-scoring h2,
 .home-activity h2 {
   font:
     600 14px/1.5 var(--font-home-inter),
     sans-serif;
   margin-bottom: 14px;
 }
-.home-scoring dl {
-  display: grid;
-  gap: 16px;
-}
-.home-scoring dt {
-  font-size: 12px;
-  font-weight: 600;
-}
-.home-scoring dd,
 .home-activity p {
   margin-top: 5px;
   font-size: 12px;
   line-height: 1.7;
   color: var(--muted);
 }
-.home-scoring a,
 .home-activity section > a {
   display: flex;
   align-items: center;
@@ -821,9 +888,6 @@
   font-size: 12px;
   min-height: 36px;
   color: var(--muted);
-}
-.home-scoring dl + a {
-  margin-top: 12px;
 }
 .home-activity {
   grid-area: activity;
@@ -1599,33 +1663,30 @@
   .home-content {
     max-width: 1224px;
   }
-  .home-tournament-timing {
-    align-self: center;
-    padding: 0 0 16px;
-    border-bottom: 1px solid var(--line);
-  }
+  /* Banda compacta: identidad a la izquierda, estado a la derecha y el filete
+     de cierre. El rail vertical solo existe cuando hay ancho para él. */
   .home-layout {
     grid-template-columns: minmax(0, 1fr) 208px;
-    grid-template-areas: "overview timing" "board activity" "scoring activity";
-    grid-template-rows: auto auto auto;
+    grid-template-areas: "overview activity" "board activity";
   }
   .home-overview {
-    display: flex;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "identity phase" "status status";
     align-items: center;
-    gap: 24px;
-    padding-bottom: 16px;
+    column-gap: 24px;
+    padding-bottom: 14px;
     border-bottom: 1px solid var(--line);
   }
   .home-identity-art {
+    grid-area: identity;
     display: flex;
     align-items: center;
     gap: 12px;
     text-align: left;
-    padding: 0;
-    flex-shrink: 0;
   }
   .home-hero-emblem {
-    width: 64px;
+    width: 96px;
     margin: 0;
   }
   .home-hero-copy h1 {
@@ -1635,27 +1696,65 @@
     font-size: 12px;
     margin-top: 4px;
   }
-  .home-tournament-status {
+  .home-tournament-phase {
+    grid-area: phase;
+    justify-self: end;
+    margin: 0;
     padding: 0;
+    border: 0;
+  }
+  .home-tournament-status {
+    grid-area: status;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: flex-end;
+    gap: 4px 18px;
+  }
+  .home-countdown {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+  }
+  .home-countdown-cell {
+    padding: 3px 0 2px;
+  }
+  .home-countdown-cell + .home-countdown-cell {
+    padding-left: 10px;
+  }
+  .home-countdown-value {
+    font-size: 18px;
+  }
+  .home-countdown-label {
+    font-size: 8px;
+    letter-spacing: 0.1em;
+  }
+  .home-countdown-note {
+    margin: 0;
+  }
+  .home-status-facts {
+    display: flex;
     flex-wrap: wrap;
-    gap: 6px 16px;
-    margin-left: auto;
+    gap: 4px 16px;
+    margin: 0;
+  }
+  .home-status-facts > div {
+    gap: 6px;
+  }
+  .home-status-facts dt {
+    font-size: 9px;
+  }
+  .home-status-facts dd {
     font-size: 11px;
   }
-
-  .home-scoring dl {
-    display: flex;
-    gap: 24px;
+  .home-status-updated {
+    margin: 0;
   }
-  .home-scoring dl > div {
-    flex: 1;
-  }
-  .home-scoring > a {
-    display: inline-flex;
-    margin-right: 20px;
+  .home-status-links {
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
   .home-skeleton {
     grid-template-columns: minmax(0, 1fr) 208px;
@@ -1702,13 +1801,111 @@
     max-width: 880px;
     margin: auto;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "overview" "board" "activity" "timing" "scoring";
+    grid-template-areas: "overview" "board" "activity";
     gap: 20px;
   }
-  .home-tournament-timing {
-    border-top: 1px solid var(--line);
-    border-bottom: 0;
-    padding: 16px 0 0;
+  /* Apilado: identidad y fase comparten la primera fila, el contador ocupa el
+     ancho entero, el calendario se reparte en dos columnas y la actualización y
+     los enlaces cierran en la misma línea. */
+  .home-overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity phase" "status status";
+    align-items: center;
+    column-gap: 16px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .home-identity-art {
+    grid-area: identity;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-align: left;
+  }
+  .home-hero-emblem {
+    width: 64px;
+    margin: 0;
+  }
+  .home-hero-copy h1 {
+    font-size: 16px;
+  }
+  .home-hero-copy p {
+    font-size: 10px;
+    margin-top: 3px;
+  }
+  .home-tournament-phase {
+    grid-area: phase;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .home-tournament-status {
+    grid-area: status;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "countdown countdown"
+      "facts facts"
+      "updated links";
+    align-items: center;
+    gap: 10px 16px;
+    margin-top: 10px;
+  }
+  .home-countdown {
+    grid-area: countdown;
+    display: block;
+    margin: 0;
+  }
+  /* En tableta hay ancho de sobra para tres celdas, pero no para estirarlas:
+     más de 160px por cifra deja los filetes con más aire que dato. */
+  .home-countdown-cells {
+    max-width: 480px;
+  }
+  .home-countdown-cell {
+    padding: 9px 0 8px;
+  }
+  .home-countdown-cell + .home-countdown-cell {
+    padding-left: 12px;
+  }
+  .home-countdown-value {
+    font-size: 28px;
+  }
+  .home-countdown-label {
+    font-size: 9px;
+    letter-spacing: 0.14em;
+  }
+  .home-countdown-note {
+    margin-top: 10px;
+  }
+  .home-status-facts {
+    grid-area: facts;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px 16px;
+    max-width: 480px;
+    margin: 0;
+  }
+  .home-status-facts > div {
+    display: grid;
+    gap: 3px;
+  }
+  .home-status-facts dt {
+    font-size: 10px;
+  }
+  .home-status-facts dd {
+    font-size: 12px;
+  }
+  .home-status-updated {
+    grid-area: updated;
+    margin: 0;
+  }
+  .home-status-links {
+    grid-area: links;
+    justify-self: end;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
   .home-activity {
     display: flex;
@@ -1722,9 +1919,6 @@
   .home-activity section + section {
     border-top: 0;
     padding-top: 0;
-  }
-  .home-tournament-phase {
-    display: none;
   }
   .home-nav {
     overflow-x: auto;
@@ -1791,14 +1985,14 @@
     gap: 14px;
   }
   .home-overview {
-    gap: 10px;
-    padding-bottom: 10px;
+    column-gap: 12px;
+    padding-bottom: 12px;
   }
   .home-identity-art {
-    gap: 7px;
+    gap: 8px;
   }
   .home-hero-emblem {
-    width: 44px;
+    width: 64px;
   }
   .home-hero-copy h1 {
     font-size: 15px;
@@ -1807,16 +2001,42 @@
     font-size: 10px;
     margin-top: 3px;
   }
+  .home-tournament-phase {
+    font-size: 9px;
+    letter-spacing: 0.14em;
+  }
   .home-tournament-status {
-    display: block;
-    font-size: 10px;
-    text-align: right;
+    gap: 8px 12px;
+    margin-top: 8px;
   }
-  .home-participants {
-    gap: 4px;
+  .home-countdown-cell {
+    padding: 6px 0 5px;
   }
-  .home-participants svg {
-    width: 12px;
+  .home-countdown-value {
+    font-size: 22px;
+  }
+  .home-countdown-label {
+    font-size: 8px;
+    letter-spacing: 0.1em;
+  }
+  .home-countdown-note {
+    margin-top: 6px;
+    font-size: 9px;
+  }
+  .home-status-facts {
+    gap: 8px 12px;
+  }
+  .home-status-facts dt {
+    font-size: 9px;
+  }
+  .home-status-facts dd {
+    font-size: 12px;
+  }
+  .home-status-updated {
+    font-size: 9px;
+  }
+  .home-status-links a {
+    font-size: 11px;
   }
   .home-toolbar {
     display: grid;
@@ -1978,10 +2198,6 @@
     border-top: 1px solid var(--line);
     padding-top: 16px;
   }
-  .home-scoring dl {
-    flex-direction: column;
-    gap: 16px;
-  }
   .home-filters-panel {
     inset: auto 0 0;
     width: 100%;
@@ -2129,18 +2345,6 @@
   border-radius: 50%;
   background: currentColor;
 }
-.home-live-open {
-  display: grid;
-  place-items: center;
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  width: 23px;
-  height: 23px;
-  border-radius: 3px;
-  background: #0c1526c9;
-  color: #e5ebf4;
-}
 .home-live-copy {
   display: grid;
   gap: 2px;
@@ -2251,10 +2455,6 @@
     min-height: 40px;
     padding: 8px 10px;
     font-size: 12px;
-    gap: 4px;
-  }
-  .home-header-actions .home-primary svg {
-    width: 13px;
   }
   .home-content {
     padding-bottom: calc(53px + env(safe-area-inset-bottom) + 32px);

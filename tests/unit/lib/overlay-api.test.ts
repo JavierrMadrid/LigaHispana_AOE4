@@ -655,7 +655,7 @@ describe("overlayObjetoEventos", () => {
       [
         premio("a1", "2026-11-18T08:00:00Z", {
           kind: ObjectKind.RELIQUIA,
-          penaltyId: "sin-guarecer-reliquias",
+          penaltyId: "sin-recoger-reliquias",
         }),
         premio("a2", "2026-11-19T08:00:00Z", {
           kind: ObjectKind.MONUMENTO,
@@ -671,7 +671,7 @@ describe("overlayObjetoEventos", () => {
       { id: "monumento", nombre: "Monumento" },
     ]);
     expect(eventos.map((evento) => evento.desventaja)).toEqual([
-      "No se pueden guarecer reliquias.",
+      "No se pueden recoger reliquias.",
       "No se pueden construir fuertes.",
     ]);
   });

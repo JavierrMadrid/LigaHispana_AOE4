@@ -24,7 +24,7 @@ import { isRecord } from "@/lib/json";
  * sin que uno tenga que importar al otro. Aquí no se importa nada del motor, y los
  * tres caminos (y `verify:sync`) consumen estas funciones.
  *
- * ## Las ocho condiciones
+ * ## Las siete condiciones
  *
  * 1. La familia de ladder viene en el ruleset (`rm_solo` / `rm_team` por defecto).
  * 2. La partida está **resuelta** (`result` y `finishedAt` informados): una
@@ -39,16 +39,20 @@ import { isRecord } from "@/lib/json";
  *    más** del jugador (`teammatesWithinTier()`): la partida cuenta solo si el
  *    equipo está equilibrado, y se compara cada compañero con el jugador, nunca
  *    los compañeros entre sí.
- * 7. La partida no está **excluida por una desventaja de objeto**
- *    (`Match.excludedByAwardId IS NULL`): mientras un `ObjectAward` está pendiente,
- *    las partidas del portador que empezaron después de `heldSince` no puntúan.
- *    La marca la escribe el worker y la quita el admin al dar la desventaja por
- *    cumplida (ver `docs/OBJETOS.md`).
- * 8. La partida no está **excluida por falta de directo**
+ * 7. La partida no está **excluida por falta de directo**
  *    (`Match.streamExcludedAt IS NULL`, issue 294): con el modo streamers
  *    activo, el worker marca las partidas de un aprobado con canal en las que
- *    el tiempo sin emitir dentro de la partida superó el margen, y no dan
- *    puntos ni objetivos. El admin la quita al verificar el VOD.
+ *    el total sin directo dentro de la partida superó el margen, o en las que
+ *    Twitch/Kick nunca mostraron la categoría del juego (YouTube basta estar en
+ *    directo), y no dan puntos ni objetivos. El admin la quita al verificar el VOD.
+ *
+ * La marca de exclusión de un objeto (`Match.excludedByAwardId`) **no es una
+ * condición de la regla.** Una partida marcada es una partida real del portador y
+ * **cuenta** para todo lo que cuenta una partida: el resto de objetivos, `wins`,
+ * `matches`, `streak` y los desempates. Lo único que no cobra es el objetivo
+ * `Victorias` y el bono de los eventos puntuales; esa distinción tiene su propio
+ * predicado (`paysVictoryPoints()` / `victoryPointsSql()`), y **no** se mezcla
+ * aquí.
  *
  * La **ventana de fechas** no está replicada: sus límites y su semántica salen
  * siempre de `windowBounds()` y `scoringCutoff()`, que es lo que usan
@@ -91,16 +95,18 @@ import { isRecord } from "@/lib/json";
  * clasificación, que sí abarca a todos los jugadores, es SQL crudo y no un
  * `groupBy`.
  *
- * Las marcas de exclusión no entran en `classificatoryWhere()` a propósito.
- * `classificatoryWhere()` es la misma regla **sin** la marca de revertida, porque
- * el historial del panel tiene que enseñar las revertidas para poder deshacerlas;
- * y el historial del panel le pasa además `registeredAt = null`, porque enseña el
- * recorrido entero de cada participante —con sus 0 puntos a la vista— y no solo lo
- * que le suma. Lo que puntúa lo dicen `Match.points` y la clasificación. La
- * **sexta** sigue la misma regla de producto: una partida de equipo con un
- * compañero a dos escalones **se queda listada** con 0 puntos en
- * `/admin/historial` (`classificatoryWhere()` no puede expresarla, así que ahí
- * tampoco se filtra), porque es el recorrido del jugador igual que una revertida.
+ * La marca de revertida no entra en `classificatoryWhere()` a propósito:
+ * `classificatoryWhere()` es la misma regla **sin** ella, porque el historial del
+ * panel tiene que enseñar las revertidas para poder deshacerlas; y el historial del
+ * panel le pasa además `registeredAt = null`, porque enseña el recorrido entero de
+ * cada participante —con sus 0 puntos a la vista— y no solo lo que le suma. La
+ * marca de falta de directo también se queda fuera de `classificatoryWhere()`:
+ * el historial la lista con 0 puntos, como una revertida, y el motor no la cuenta.
+ * Lo que puntúa lo dicen `Match.points` y la clasificación. La **sexta** sigue la
+ * misma regla de producto: una partida de equipo con un compañero a dos escalones
+ * **se queda listada** con 0 puntos en `/admin/historial`
+ * (`classificatoryWhere()` no puede expresarla, así que ahí tampoco se filtra),
+ * porque es el recorrido del jugador igual que una revertida.
  *
  * Y hay un caso al revés, en `rankedModesWhere()`: una consulta que no puede
  * aplicar la regla entera porque su partida **todavía no está resuelta**
@@ -891,7 +897,7 @@ function utcTimestamp(value: Date): string {
 }
 
 /**
- * Solo la primera de las ocho condiciones: la familia de ladder del ruleset.
+ * Solo la primera de las siete condiciones: la familia de ladder del ruleset.
  *
  * Existe para las consultas que **no pueden** usar la regla entera, y hay una
  * sola: `/partidas` lista partidas en curso, y una partida en curso nunca cumple
@@ -903,30 +909,34 @@ function utcTimestamp(value: Date): string {
  * La lista sale siempre de `ruleset.modes`, igual que en las otras tres
  * formas: nadie filtra por `RANKED_MODES` a pelo. Y no es una condición más,
  * de modo que no la deben usar las consultas del motor: para puntuar, la regla
- * son las ocho.
+ * son las siete.
  */
 export function rankedModesWhere(modes: readonly string[]): Prisma.MatchWhereInput {
   return { mode: { in: [...modes] } };
 }
 
 /**
- * Las condiciones de partida clasificatoria **sin** las tres marcas de exclusión.
+ * Las condiciones de partida clasificatoria **sin** la marca de revertida.
  *
- * Es el filtro de `rankedMatchWhere()` menos `revertedAt` y menos
- * `excludedByAwardId` y menos `streamExcludedAt`, y existe para un solo consumidor: el historial de puntos del
- * panel de admin, que tiene que **listar** las revertidas (marcándolas, para que se
- * vea que no puntúan) en vez de esconderlas. Que el listado historialice en vez de
- * borrar es una decisión de producto: sin la fila no habría nada que deshacer, y el
- * worker de sync la volvería a importar igual.
+ * Es el filtro de `rankedMatchWhere()` menos `revertedAt`, y existe para un solo
+ * consumidor: el historial de puntos del panel de admin, que tiene que **listar** las
+ * revertidas (marcándolas, para que se vea que no puntúan) en vez de esconderlas. Que
+ * el listado historialice en vez de borrar es una decisión de producto: sin la fila
+ * no habría nada que deshacer, y el worker de sync la volvería a importar igual.
  *
- * Las tres marcas se quedan fuera por el mismo motivo: una partida excluida por una
- * desventaja de objeto es parte del recorrido del jugador y el panel la enseña con
- * 0 puntos, igual que una revertida.
+ * La marca de exclusión por objeto **no se quita aquí**, porque no está en la regla:
+ * una partida excluida por una desventaja es una partida que cuenta para todo menos
+ * para los puntos de victoria (ver `paysVictoryPoints()`), así que la enseña el
+ * historial como cualquier otra.
+ *
+ * La **exclusión por falta de directo** (`streamExcludedAt`, issue 294) tampoco se
+ * aplica aquí: el historial la lista con 0 puntos, igual que una revertida, y el
+ * motor sí la descarta en `rankedMatchWhere()`.
  *
  * Por eso no es un `options: { includeReverted }`: una bandera que alguien pueda
  * olvidar es peor que una función con un nombre que dice lo que hace. Aquí el
  * "olvido" no puede existir, porque lo único que se puede pedir con esta función
- * es la regla sin las marcas.
+ * es la regla sin la marca.
  *
  * `registeredAt` va como en `rankedMatchWhere()` y con el mismo sentido: es el
  * `registeredAt` del jugador del que trata la consulta, y el historial del panel
@@ -956,12 +966,17 @@ export function classificatoryWhere(
 /**
  * El filtro completo de partida clasificatoria, como `where` de Prisma.
  *
- * Es `classificatoryWhere()` más las tres marcas de exclusión: una partida con
- * `revertedAt` informado **no** es clasificatoria para el motor, por mucho que lo
- * fuera antes de que el admin la marcara, una con `excludedByAwardId` informado
- * tampoco, porque el portador tenía un objeto pendiente cuando la jugó, y una
- * con `streamExcludedAt` informado tampoco, porque el canal estuvo sin emitir
- * dentro de la partida más que el margen (issue 294).
+ * Es `classificatoryWhere()` más la marca de revertida y la de falta de directo:
+ * una partida con `revertedAt` informado **no** es clasificatoria para el motor, por
+ * mucho que lo fuera antes de que el admin la marcara, y una con `streamExcludedAt`
+ * informado tampoco, porque el canal estuvo sin directo dentro de la partida más que
+ * el margen o nunca mostró la categoría del juego (issue 294).
+ *
+ * La exclusión por una desventaja de objeto **no está aquí**: la partida cuenta
+ * igual y solo deja de pagar los puntos de victoria, lo que decide
+ * `paysVictoryPoints()`. Meterla en este `where` la sacaría también de los
+ * objetivos, de `wins`, de `matches` y de `streak`, que es justo lo que ya no
+ * debe pasar.
  *
  * `registeredAt` es el del **único** jugador del que trata la consulta y es
  * obligatorio: un `where` de Prisma no compara dos columnas, así que una consulta
@@ -971,7 +986,8 @@ export function classificatoryWhere(
  * ## Y tampoco puede expresar la condición de equipos
  *
  * Es el filtro de todas las condiciones que un `where` **sí** puede escribir: la
- * familia, la partida resuelta, el corte, la ventana y las tres marcas. La de
+ * familia, la partida resuelta, el corte, la ventana, la marca de revertida y la de
+ * falta de directo. La de
  * equipos necesita leer `Match.rawJson` (los compañeros y su rating) y
  * `Setting["alerts.divisionCutoffs"]` (los cortes rating → subdivisión), y un
  * `where` de Prisma compara campos con valores: no abre un `Json` ni conoce un
@@ -994,7 +1010,6 @@ export function rankedMatchWhere(
   return {
     ...classificatoryWhere(modes, window, registeredAt),
     revertedAt: null,
-    excludedByAwardId: null,
     streamExcludedAt: null,
   };
 }
@@ -1018,7 +1033,8 @@ export function rankedMatchWhere(
  * el `where` de Prisma no puede escribir: aquí van familia del ruleset, partida
  * resuelta, corte de inscripción, final de la ventana, marca de revertida y los
  * compañeros del escalón. Si se añade una condición, tiene que ir en las dos (y en
- * `countsAsRanked()`).
+ * `countsAsRanked()`). La exclusión por objeto **no es una condición**: no se
+ * añade aquí ni en ninguna de las otras dos.
  */
 export function rankedMatchSql(
   matchTable: Prisma.Sql,
@@ -1028,12 +1044,47 @@ export function rankedMatchSql(
   cutoffs: LadderCutoffsTable | null,
 ): Prisma.Sql {
   const modeList = Prisma.join(modes.map((mode) => Prisma.sql`${mode}`));
-  const base = Prisma.sql`${matchTable}."mode" in (${modeList}) and ${matchTable}."result" is not null and ${matchTable}."finishedAt" is not null and ${matchTable}."revertedAt" is null and ${matchTable}."excludedByAwardId" is null and ${matchTable}."streamExcludedAt" is null and ${windowMatchSql(matchTable, playerTable, window)}`;
+  const base = Prisma.sql`${matchTable}."mode" in (${modeList}) and ${matchTable}."result" is not null and ${matchTable}."finishedAt" is not null and ${matchTable}."revertedAt" is null and ${matchTable}."streamExcludedAt" is null and ${windowMatchSql(matchTable, playerTable, window)}`;
   const tiers = teammatesWithinTierSql(matchTable, playerTable, cutoffs);
 
   // Sin cortes no se añade nada: la consulta sale exactamente como salía antes de
   // que existiera la condición de equipos, en vez de con un `and true` decorativo.
   return tiers === null ? base : Prisma.sql`${base} and ${tiers}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Lo que paga una victoria                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * ¿Esta partida paga los **puntos de victoria**?
+ *
+ * En la base, `false` es una partida del portador de una desventaja de objeto
+ * pendiente (`Match.excludedByAwardId` informado). Sigue contando para todo lo
+ * demás —el resto de objetivos, `wins`, `matches`, `streak` y los desempates—,
+ * pero no cobra los `pointsPerWin` del objetivo `Victorias` ni el extra de un
+ * evento puntual.
+ *
+ * Un `excludedByAwardId` **ausente** cuenta como `null`: "no hay marca", igual que
+ * en el resto del módulo. Es la forma en memoria de la regla; la de SQL es
+ * `victoryPointsSql()`, y las dos tienen que decir lo mismo.
+ */
+export function paysVictoryPoints(match: {
+  excludedByAwardId?: string | null;
+  /** Cualquier otro campo de la fila: solo se lee la marca. */
+  [key: string]: unknown;
+}): boolean {
+  return (match.excludedByAwardId ?? null) === null;
+}
+
+/**
+ * `paysVictoryPoints()` como predicado SQL, sobre una referencia de fila de `Match`.
+ *
+ * Se compone donde haga falta (el `UPDATE` de `Match.points` y la consulta de
+ * objetivos, que marca cada fila con lo que paga) en lugar de repetir la columna.
+ */
+export function victoryPointsSql(matchTable: Prisma.Sql): Prisma.Sql {
+  return Prisma.sql`${matchTable}."excludedByAwardId" is null`;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1045,9 +1096,11 @@ export function rankedMatchSql(
  *
  * Solo si está **resuelta**, es de una familia rankeada, **empezó después del
  * corte** del jugador, **terminó antes de que acabara la ventana**, **no está
- * revertida**, **no está excluida por una desventaja de objeto** y, en una partida
- * por equipos, **ningún compañero está a dos escalones o más** del jugador. Las
- * Las ocho condiciones son necesarias:
+ * revertida**, **no está excluida por falta de directo** y, en una partida por
+ * equipos, **ningún compañero está a dos escalones o más** del jugador. Las siete
+ * condiciones son necesarias. La exclusión por una desventaja de objeto **no** está
+ * entre ellas: esa partida cuenta para todo y solo deja de cobrar los puntos de
+ * victoria (`paysVictoryPoints()`).
  *
  * - El modo tiene que ser de una familia rankeada: una custom, un `ew_*` o un
  *   `ffa_*` sirven para practicar, no puntúan.
@@ -1060,10 +1113,9 @@ export function rankedMatchSql(
  * - `revertedAt !== null` significa que el panel de admin la ha marcado: la fila
  *   sigue ahí (por eso el worker la puede reimportar y por eso se puede
  *   deshacer), pero para el torneo no cuenta ni a favor ni en contra.
- * - `excludedByAwardId !== null` significa que la partida la jugó el portador de un
- *   objeto pendiente y la marcó `applyObjectBlocks()`: no da puntos ni objetivos
- *   hasta que el admin da la desventaja por cumplida en una partida posterior, que
- *   además la desbloquea (`src/lib/object-awards.ts`).
+ * - La marca `excludedByAwardId` **no se mira aquí**: el portador de un objeto
+ *   pendiente juega partidas que cuentan; lo único que no cobran son los puntos de
+ *   victoria y el bono de evento, y eso lo decide `paysVictoryPoints()`.
  * - En equipos, la condición es la de `teammatesWithinTier()`: si no se puede
  *   demostrar que el equipo está desequilibrado, la partida **cuenta**.
  *
@@ -1086,16 +1138,17 @@ export function rankedMatchSql(
  * "se me olvidó" tiene que ser imposible de escribir, y los tres consumidores
  * reales (`sync.ts`, `admin/actions.ts` y `verify-sync`) lo tienen delante.
  *
- * ## Por qué `excludedByAwardId` (y `streamExcludedAt`) es opcional y `revertedAt` no
+ * ## Por qué `excludedByAwardId` y `streamExcludedAt` son opcionales y `revertedAt` no
  *
- * Porque las marcas no significan lo mismo en el rastro: `revertedAt` la pone
- * el panel y una partida revertida deja de ser clasificatoria para siempre, así que
- * quien construye una partida a mano tiene que decir algo de ella. La exclusión por
- * objeto es una marca **derivada** que solo escribe `applyObjectBlocks()`, y hay
- * llamantes que fabrican la partida sin leer la fila (`admin-revert.ts` y
- * `verify-sync`): un campo ausente ahí significa "no hay marca", que es la misma
- * degradación que un `null`, y no puede ocultar una partida que sí la tenga porque
- * esos caminos no leen partidas con marca.
+ * Porque `revertedAt` la pone el panel y una partida revertida deja de ser
+ * clasificatoria para siempre, así que quien construye una partida a mano tiene
+ * que decir algo de ella. `excludedByAwardId` no se lee: las filas de `Match` lo
+ * traen y `paysVictoryPoints()` lo necesita, pero una partida marcada cuenta igual.
+ * `streamExcludedAt` la escribe `captureMatchStreamEvidence()`, y hay llamantes que
+ * fabrican la partida sin leer la fila (`admin-revert.ts` y `verify-sync`): un
+ * campo ausente ahí significa "no hay marca", que es la misma degradación que un
+ * `null`, y no puede ocultar una partida que sí la tenga porque esos caminos no
+ * leen partidas con marca.
  *
  * Es la traducción en memoria de `rankedMatchWhere()` / `rankedMatchSql()`; las
  * tres leen las mismas condiciones **salvo la de equipos**, que `rankedMatchWhere()`
@@ -1111,8 +1164,9 @@ export function countsAsRanked(
     /** Instante del revert, o `null` si la partida cuenta. */
     revertedAt: Date | null;
     /**
-     * `Match.excludedByAwardId`: el objeto pendiente que dejó la partida fuera, o
-     * `null`/ausente si no hay ninguna desventaja que la excluya.
+     * `Match.excludedByAwardId`: el objeto pendiente que impide cobrar los puntos
+     * de victoria, o `null`/ausente si no hay ninguno. **No excluye la partida**;
+     * lo lee `paysVictoryPoints()`.
      */
     excludedByAwardId?: string | null;
     /**
@@ -1138,7 +1192,6 @@ export function countsAsRanked(
     match.finishedAt === null ||
     match.result === null ||
     match.revertedAt !== null ||
-    (match.excludedByAwardId ?? null) !== null ||
     (match.streamExcludedAt ?? null) !== null ||
     !isRankedMode(match.mode)
   ) {

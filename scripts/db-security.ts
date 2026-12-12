@@ -91,7 +91,9 @@ type GrantRow = { granted: boolean };
  * `ObjectAward`/`ObjectThrow`, el histórico del POC de objetos: son datos de panel y
  * no pueden nacer legibles con la clave publicable. `Post`, las noticias (issue 229),
  * guarda también los **borradores**: sin la lista, la tabla nacería legible y una
- * noticia sin publicar saldría por la Data API antes de que nadie la publique.
+ * noticia sin publicar saldría por la Data API antes de que nadie la publique. Y
+ * `ObjectDraft`/`ObjectNotice` (issue 284) llevan tokens de un solo uso y cuentas de
+ * Discord: nacen cerradas por el mismo motivo.
  */
 const TABLES = [
   "Player",
@@ -110,6 +112,8 @@ const TABLES = [
   "AdminActMatch",
   "ObjectAward",
   "ObjectThrow",
+  "ObjectDraft",
+  "ObjectNotice",
   "Post",
 ] as const;
 

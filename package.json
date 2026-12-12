@@ -27,6 +27,7 @@
     "verify:aoe4world": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/verify-aoe4world.ts",
     "alerts:check": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/alerts-check.ts",
     "alerts:cutoffs": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/alerts-cutoffs.ts",
+    "discord:commands": "tsx --conditions=react-server scripts/register-discord-commands.ts",
     "mock:tournament": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/mock-tournament.ts",
     "mock:clean": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/mock-tournament.ts --clean",
     "simulate:tournament": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/simulate-tournament.ts",
