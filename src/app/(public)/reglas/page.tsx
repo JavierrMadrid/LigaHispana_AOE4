@@ -374,10 +374,20 @@ export default async function RulesPage() {
                   Es obligatorio declarar al menos un canal de Twitch, YouTube o
                   Kick y emitir las partidas del torneo en directo por alguno de
                   ellos. Más del 50 % de la emisión debe ser hablado en español.
-                  La organización comprueba que el canal esté emitiendo durante
-                  las partidas, con Age of Empires IV cuando la plataforma
-                  publica la categoría, y revisa el VOD en los casos sin evidencia
-                  automática.
+                  El título de la emisión debe incluir{" "}
+                  <code className="font-mono text-[0.92em] font-semibold text-foreground">
+                    #LaLigaHispana
+                  </code>
+                  : es la obligación que identifica el directo como del torneo.
+                  Como recomendación, añade el comando{" "}
+                  <code className="font-mono text-[0.92em] font-semibold text-foreground">
+                    !laligahispana
+                  </code>{" "}
+                  al chat de tu canal, para que quien vea el directo sepa que está
+                  siguiendo la liga. La organización comprueba que el canal esté
+                  emitiendo durante las partidas, con Age of Empires IV cuando la
+                  plataforma publica la categoría, y revisa el VOD en los casos
+                  sin evidencia automática.
                 </li>
               ) : null}
               <li id="historial" className="league-doc-section">
