@@ -20,9 +20,11 @@ Una partida puntúa si cumple **todo** esto:
 - **No excluida por una desventaja de objeto**: mientras un participante porta un objeto pendiente,
   sus partidas no puntúan (ver [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas)).
 - **No excluida por falta de directo** (issue 294, solo con la retransmisión obligatoria): si el
-  canal estuvo sin emitir dentro de la partida más que el margen configurado, o nunca se le vio en
-  directo, la partida queda marcada y no puntúa ni da victorias ni objetivos. Sin ninguna muestra
-  nunca se excluye. Verificar el VOD a mano la devuelve al torneo.
+  tiempo total sin emitir dentro de la partida supera el margen configurado, si nunca se le vio en
+  directo, o si en Twitch/Kick nunca hubo una muestra con Age of Empires IV (en YouTube basta estar
+  en directo), la partida queda marcada y no puntúa ni da victorias ni objetivos. Sin ninguna muestra
+  nunca se excluye. El margen que se aplica es el vigente cuando la partida se resuelve: cambiarlo no
+  reevalúa las ya resueltas. Verificar el VOD a mano la devuelve al torneo.
 - **Equipo equilibrado** (solo partidas por equipos): ningún compañero está a **dos escalones o
   más** de división del jugador (ver abajo).
 - El jugador está `APPROVED`.

@@ -239,6 +239,18 @@ export default async function ScoringPage() {
                 <Check size={16} aria-hidden="true" />
                 <span>No está revertida por la organización.</span>
               </li>
+              {edition?.streamingRequired ? (
+                <li>
+                  <Check size={16} aria-hidden="true" />
+                  <span>
+                    No deja de contar por falta de directo: el canal no estuvo sin
+                    emitir dentro de la partida más minutos de los tolerados, no se
+                    quedó sin ver en directo y en Twitch o Kick no se emitió otro
+                    juego sin pasar por Age of Empires IV (en YouTube basta con estar
+                    en directo). Revisar el VOD puede devolverla al torneo.
+                  </span>
+                </li>
+              ) : null}
               <li>
                 <Check size={16} aria-hidden="true" />
                 <span>

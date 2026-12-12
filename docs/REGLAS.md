@@ -121,9 +121,10 @@ interruptor de la configuración (`Setting["edition.config"]`). Cuando lo es:
   y, en Twitch y Kick, con categoría de Age of Empires IV. YouTube no publica categoría de juego y usa
   el título como señal.
 - Al terminar, la partida queda **verificada** (alguna muestra válida), **sin evidencia** (se comprobó
-  y no la hubo) o **sin comprobar** (no se llegó a mirar). Si el tiempo sin emitir dentro de la partida
-  supera el margen configurado, o no hubo ninguna muestra en directo, la partida queda **excluida**
-  y no puntúa; sin ninguna muestra nunca se excluye. No se genera ninguna alerta por esto: la
+  y no la hubo) o **sin comprobar** (no se llegó a mirar). Si el tiempo total sin emitir dentro de la
+  partida supera el margen configurado, si no hubo ninguna muestra en directo, o si en Twitch/Kick
+  nunca se le vio emitiendo Age of Empires IV (en YouTube basta estar en directo), la partida queda
+  **excluida** y no puntúa; sin ninguna muestra nunca se excluye. No se genera ninguna alerta por esto: la
   consecuencia es la propia exclusión.
 - La evidencia automática **no prueba** que se viera la partida concreta: prueba que el canal estaba
   emitiendo. La prueba real es el VOD o la revisión manual del admin en **Directos** (`/admin/directos`),

@@ -386,9 +386,12 @@ export default async function RulesPage() {
                   al chat de tu canal, para que quien vea el directo sepa que está
                   siguiendo la liga. La organización comprueba que el canal esté
                   emitiendo durante las partidas, con Age of Empires IV cuando la
-                  plataforma publica la categoría. Una partida cuyo canal estuvo sin
-                  emitir buena parte de su duración no cuenta para el torneo, y
-                  revisar el VOD puede devolverla.
+                  plataforma publica la categoría. Una partida deja de contar para
+                  el torneo si el canal estuvo sin emitir dentro de ella más minutos
+                  de los tolerados, si nunca se le vio en directo, o si en Twitch o
+                  Kick se emitió otro juego y no pasó por Age of Empires IV (en
+                  YouTube basta con estar en directo). Revisar el VOD puede
+                  devolverla al torneo.
                 </li>
               ) : null}
               <li id="historial" className="league-doc-section">

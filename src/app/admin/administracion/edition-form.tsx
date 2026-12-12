@@ -167,7 +167,7 @@ export function EditionForm({
             value={streamCoverageMargin}
             onChange={setStreamCoverageMargin}
             placeholder="10"
-            hint="Tiempo sin emitir dentro de una partida que se tolera antes de que deje de contar. Entero entre 0 y 120; vacío = 10. Solo aplica con la retransmisión obligatoria encendida."
+            hint="Tiempo sin emitir dentro de una partida que se tolera antes de que deje de contar. Se aplica con el valor vigente a las partidas que se resuelvan desde el cambio; las ya resueltas conservan su decisión. Entero entre 0 y 120; vacío = 10. Solo aplica con la retransmisión obligatoria encendida."
           />
 
           <SwitchField

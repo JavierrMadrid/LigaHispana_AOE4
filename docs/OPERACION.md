@@ -1248,8 +1248,11 @@ ni avisa.
 - **Resolución al terminar.** `true` si hubo una muestra `live_aoe4`; `false` si se comprobó y no la
   hubo; `null` si no hay ninguna muestra (no se llegó a mirar). Con la retransmisión obligatoria, la
   misma resolución aplica la **exclusión por falta de directo** (issue 294): queda excluida si no
-  hubo ninguna muestra en directo o si el tiempo sin emitir dentro de la partida supera el margen
-  `streamCoverageMarginMinutes` (defecto 10, entero 0-120); sin ninguna muestra nunca se excluye. La
+  hubo ninguna muestra en directo, si el tiempo total sin emitir dentro de la partida supera el margen
+  `streamCoverageMarginMinutes` (defecto 10, entero 0-120), o si en Twitch/Kick ninguna muestra vio
+  Age of Empires IV (en YouTube basta cualquier directo); sin ninguna muestra nunca se excluye. El
+  margen aplicado es el vigente al resolver la partida: cambiarlo después no reevalúa las ya
+  resueltas. La
   cobertura se **acumula por intervalos** en `streamEvidence.coverage` (no se recalcula desde el array
   acotado de muestras): cada muestra y cada cierre de partida suman el tramo desde el cursor, con los
   huecos que cruzan el inicio de la partida contados solo desde que esta empezó. La primera muestra en
@@ -1273,8 +1276,8 @@ ni avisa.
 - **Título de la emisión.** La norma de `/reglas` exige `#LaLigaHispana` en el título (issue 283) y recomienda el comando `!laligahispana` en el chat del canal. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mira el título en Twitch ni en Kick (usa la categoría) y en YouTube lo usa solo como señal del juego, así que un título sin el hashtag no deja la partida sin verificar ni genera alerta nueva.
 - **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo y,
   en Twitch/Kick, con la categoría del juego), no sanciona a nadie y no publica la evidencia en la web
-  pública. La consecuencia automática es la exclusión de la partida si el canal estuvo sin emitir más
-  que el margen; la prueba real es el VOD o la revisión manual.
+  pública. La consecuencia automática es la exclusión de la partida si el tiempo total sin emitir supera
+  el margen o si falta la señal del juego en Twitch/Kick; la prueba real es el VOD o la revisión manual.
 
 ## Pool de mapas
 

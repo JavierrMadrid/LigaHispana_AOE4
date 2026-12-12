@@ -88,6 +88,16 @@ export type StreamCoverage = {
   live: Record<StreamEvidencePlatform, boolean>;
   /** ¿Se vio el canal en directo alguna vez durante la partida? */
   sawLive: boolean;
+  /**
+   * ¿Hubo **señal del juego** en alguna muestra aplicada? `true` si alguna fue
+   * `live_aoe4` o un directo de YouTube (ahí basta estar emitiendo). Se acumula
+   * como `sawLive` porque el array de muestras se recorta y una de YouTube sin
+   * título podría caerse, perdiendo una señal que sí se vio.
+   *
+   * Opcional a propósito: las coberturas guardadas antes de este campo siguen
+   * siendo legibles y la resolución recurre entonces a las muestras.
+   */
+  sawGameSignal?: boolean;
   /** Muestras acumuladas (no las guardadas: el array se recorta). */
   samples: number;
 };
@@ -353,6 +363,9 @@ function readStreamCoverage(value: unknown): StreamCoverage | null {
     longestGapMs: raw.longestGapMs,
     live,
     sawLive: raw.sawLive,
+    // Un campo ausente o de otro tipo no invalida la cobertura: se queda
+    // `undefined` y la resolución decide con las muestras guardadas.
+    ...(typeof raw.sawGameSignal === "boolean" ? { sawGameSignal: raw.sawGameSignal } : {}),
     samples: raw.samples,
   };
 }

@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   advanceStreamCoverage,
+  advanceStreamCoverageBatch,
   closeStreamCoverage,
   emptyStreamCoverage,
   streamCoverageExcludes,
+  streamEvidenceFailsGameSignal,
   type StreamCoverageInput,
 } from "@/lib/streams/coverage";
-import type { StreamCoverage, StreamEvidenceSample } from "@/lib/streams/evidence";
+import { readMatchStreamEvidence, type StreamCoverage, type StreamEvidenceSample } from "@/lib/streams/evidence";
 
 const START = new Date("2026-10-05T18:00:00.000Z");
 
@@ -59,6 +61,7 @@ describe("emptyStreamCoverage", () => {
 
     expect(coverage.samples).toBe(0);
     expect(coverage.sawLive).toBe(false);
+    expect(coverage.sawGameSignal).toBe(false);
     expect(coverage.uncoveredMs).toBe(0);
     expect(coverage.cursor).toBe(START.toISOString());
   });
@@ -253,5 +256,232 @@ describe("advanceStreamCoverage + streamCoverageExcludes", () => {
     expect(closed.uncoveredMs).toBe(10 * 60_000);
     expect(closedAgain.uncoveredMs).toBe(closed.uncoveredMs);
     expect(closed.cursor).toBe(at(20));
+  });
+});
+
+
+/** Pasa lotes del mismo instante por el acumulador, como hace la captura. */
+function accumulatedBatches(
+  batches: readonly (readonly StreamEvidenceSample[])[],
+): StreamCoverage {
+  let coverage: StreamCoverage | null = null;
+
+  for (const batch of batches) {
+    coverage = advanceStreamCoverageBatch(coverage, batch, START);
+  }
+
+  return coverage ?? emptyStreamCoverage(START);
+}
+
+describe("advanceStreamCoverageBatch", () => {
+  it("el startedAt de una muestra posterior cierra el hueco en ese instante, no en la muestra", () => {
+    // Offline a los 2 minutos, en directo desde los 3 pero detectado a los 12:
+    // el tiempo sin directo son 3 minutos, no 12.
+    const coverage = closeStreamCoverage(
+      accumulated([sample(2, false), sample(12, true, "twitch", at(3))]),
+      new Date(at(30)),
+    );
+
+    expect(coverage.uncoveredMs).toBe(3 * 60_000);
+    expect(streamCoverageExcludes(coverage, finishedAfter(30))).toBe(false);
+  });
+
+  it("un lote con Twitch apagado y YouTube en directo desde antes no abre hueco", () => {
+    // Las muestras de una pasada comparten instante: si Twitch sale apagado y
+    // YouTube ya emitía, el tramo no es un hueco, se procesen en el orden que
+    // se procesen.
+    const twitch = sample(12, false, "twitch");
+    const youtube = sample(12, true, "youtube", at(-10));
+
+    const coverage = closeStreamCoverage(
+      accumulatedBatches([[twitch, youtube]]),
+      new Date(at(30)),
+    );
+
+    expect(coverage.uncoveredMs).toBe(0);
+    expect(streamCoverageExcludes(coverage, finishedAfter(30))).toBe(false);
+
+    const reversed = closeStreamCoverage(
+      accumulatedBatches([[youtube, twitch]]),
+      new Date(at(30)),
+    );
+
+    expect(reversed.uncoveredMs).toBe(0);
+  });
+
+  it("procesa por grupos de instante y no deja que el orden de plataformas decida", () => {
+    const coverage = closeStreamCoverage(
+      accumulatedBatches([
+        [sample(0, true, "twitch", at(0)), sample(0, false, "kick")],
+        [sample(10, false, "twitch"), sample(10, true, "youtube", at(-5))],
+        [sample(25, true, "twitch")],
+      ]),
+      new Date(at(30)),
+    );
+
+    expect(coverage.uncoveredMs).toBe(0);
+    expect(coverage.sawLive).toBe(true);
+  });
+
+  it("sin directo en el lote sí suma el tramo completo", () => {
+    const coverage = closeStreamCoverage(
+      accumulatedBatches([
+        [sample(0, true, "twitch", at(0))],
+        [sample(5, false, "twitch"), sample(5, false, "youtube")],
+        [sample(20, true, "twitch")],
+      ]),
+      new Date(at(25)),
+    );
+
+    expect(coverage.uncoveredMs).toBe(15 * 60_000);
+    expect(streamCoverageExcludes(coverage, finishedAfter(25))).toBe(true);
+  });
+});
+
+describe("streamEvidenceFailsGameSignal", () => {
+  function liveSample(
+    platform: StreamEvidenceSample["platform"],
+    status: StreamEvidenceSample["status"],
+  ): StreamEvidenceSample {
+    return {
+      at: at(5),
+      platform,
+      live: status !== "offline",
+      gameName: status === "live_aoe4" ? "Age of Empires IV" : null,
+      title: null,
+      startedAt: null,
+      status,
+    };
+  }
+
+  it("sin muestras no decide", () => {
+    expect(streamEvidenceFailsGameSignal([])).toBe(false);
+  });
+
+  it("un directo en otro juego en Twitch/Kick falla aunque el canal esté encendido", () => {
+    expect(
+      streamEvidenceFailsGameSignal([
+        liveSample("twitch", "live_other"),
+        liveSample("kick", "offline"),
+      ]),
+    ).toBe(true);
+  });
+
+  it("basta una muestra live_aoe4 en cualquier plataforma", () => {
+    expect(
+      streamEvidenceFailsGameSignal([
+        liveSample("twitch", "live_other"),
+        liveSample("kick", "live_aoe4"),
+      ]),
+    ).toBe(false);
+  });
+
+  it("un directo de YouTube sin título de AoE4 no falla: YouTube basta estar en directo", () => {
+    expect(streamEvidenceFailsGameSignal([liveSample("youtube", "live_other")])).toBe(false);
+  });
+
+  it("YouTube apagado no rescata un Twitch en otro juego", () => {
+    expect(
+      streamEvidenceFailsGameSignal([
+        liveSample("twitch", "live_other"),
+        liveSample("youtube", "offline"),
+      ]),
+    ).toBe(true);
+  });
+});
+
+
+describe("señal del juego acumulada en la cobertura", () => {
+  function signalSample(
+    platform: StreamEvidenceSample["platform"],
+    status: StreamEvidenceSample["status"],
+    minutes: number,
+  ): StreamEvidenceSample {
+    return {
+      at: at(minutes),
+      platform,
+      live: status !== "offline",
+      gameName: status === "live_aoe4" ? "Age of Empires IV" : null,
+      title: null,
+      startedAt: null,
+      status,
+    };
+  }
+
+  it("marca la señal con una muestra live_aoe4", () => {
+    const coverage = accumulated([sample(5, true, "twitch")]);
+
+    expect(coverage.sawGameSignal).toBe(true);
+  });
+
+  it("marca la señal con un YouTube en directo aunque su título no mencione AoE4", () => {
+    const coverage = accumulated([signalSample("youtube", "live_other", 5)]);
+
+    expect(coverage.sawLive).toBe(true);
+    expect(coverage.sawGameSignal).toBe(true);
+  });
+
+  it("no marca la señal con Twitch o Kick en directo en otro juego", () => {
+    const coverage = accumulated([
+      signalSample("twitch", "live_other", 5),
+      signalSample("kick", "live_other", 5),
+    ]);
+
+    expect(coverage.sawLive).toBe(true);
+    expect(coverage.sawGameSignal).toBe(false);
+  });
+
+  it("la señal persiste aunque las muestras guardadas se recorten", () => {
+    // La cobertura se acumula y sobrevive al tope de 24 muestras: la de YouTube
+    // se cae del array, pero la señal ya está contabilizada.
+    let coverage: StreamCoverage | null = advanceStreamCoverageBatch(
+      null,
+      [signalSample("youtube", "live_other", 1)],
+      START,
+    );
+
+    for (let minute = 2; minute <= 40; minute += 1) {
+      coverage = advanceStreamCoverageBatch(
+        coverage,
+        [signalSample("twitch", "offline", minute)],
+        START,
+      );
+    }
+
+    expect(coverage.sawGameSignal).toBe(true);
+    expect(coverage.sawLive).toBe(true);
+    expect(coverage.samples).toBe(40);
+  });
+
+  it("una cobertura guardada sin el campo se lee igual y la señal queda sin decidir", () => {
+    const legacy = {
+      status: "live_aoe4",
+      lastCheckedAt: at(5),
+      samples: [
+        {
+          at: at(5),
+          platform: "twitch",
+          live: true,
+          gameName: "Age of Empires IV",
+          title: null,
+          startedAt: null,
+          status: "live_aoe4",
+        },
+      ],
+      coverage: {
+        cursor: at(5),
+        uncoveredMs: 0,
+        longestGapMs: 0,
+        live: { twitch: true, youtube: false, kick: false },
+        sawLive: true,
+        samples: 5,
+      },
+    };
+
+    const evidence = readMatchStreamEvidence(legacy);
+
+    expect(evidence?.coverage).not.toBeNull();
+    expect(evidence?.coverage?.sawLive).toBe(true);
+    expect(evidence?.coverage?.sawGameSignal).toBeUndefined();
   });
 });

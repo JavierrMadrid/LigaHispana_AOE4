@@ -10,9 +10,10 @@ import { hasStreamChannel } from "@/lib/alerts/rules";
 import type { StreamCheckDetail } from "./refresh";
 import { getTwitchStreamDetails } from "./twitch";
 import {
-  advanceStreamCoverage,
+  advanceStreamCoverageBatch,
   closeStreamCoverage,
   streamCoverageExcludes,
+  streamEvidenceFailsGameSignal,
 } from "./coverage";
 import {
   appendStreamEvidenceSample,
@@ -303,11 +304,14 @@ export async function captureMatchStreamEvidence(options: {
 
     // La cobertura se acumula por intervalos a medida que llegan las muestras
     // (issue 294): el array guardado se acota a 24 y perdería el total en
-    // partidas largas.
+    // partidas largas. Las de esta pasada comparten `at` y van en un solo lote:
+    // el orden Twitch → YouTube → Kick no puede convertir un tramo cubierto en
+    // un hueco.
     let coverage = evidence?.coverage ?? null;
 
+    coverage = advanceStreamCoverageBatch(coverage, samples, match.startedAt);
+
     for (const sample of samples) {
-      coverage = advanceStreamCoverage(coverage, sample, match.startedAt);
       evidence = appendStreamEvidenceSample(evidence, sample);
     }
 
@@ -397,14 +401,30 @@ export async function captureMatchStreamEvidence(options: {
     // ya resuelta antes del despliegue no tiene `coverage` y no se toca: la
     // resolución no reabre filas con `streamVerified` informado.
     const finishedAt = match.finishedAt;
+    const coverage = evidence?.coverage ?? null;
     const closed =
-      evidence?.coverage === null || evidence === null || finishedAt === null
-        ? evidence?.coverage ?? null
-        : closeStreamCoverage(evidence.coverage, finishedAt, match.startedAt);
+      coverage === null || finishedAt === null
+        ? coverage
+        : closeStreamCoverage(coverage, finishedAt, match.startedAt);
+
+    // Dos motivos independientes excluyen la partida: el total sin directo
+    // supera el margen, o las muestras nunca vieron la señal del juego. La
+    // señal sale del acumulado de la cobertura cuando existe, porque el array
+    // de muestras se recorta y puede haber perdido un directo de YouTube; sin
+    // el campo (cobertura antigua o ilegible) se decide con las muestras.
+    const signalFailed =
+      closed === null || closed.sawGameSignal === undefined
+        ? evidence !== null && streamEvidenceFailsGameSignal(evidence.samples)
+        : !closed.sawGameSignal;
+
     const excluded =
-      finishedAt === null
-        ? null
-        : streamCoverageExcludes(closed, { startedAt: match.startedAt, finishedAt, marginMs });
+      finishedAt !== null &&
+      (streamCoverageExcludes(closed, {
+        startedAt: match.startedAt,
+        finishedAt,
+        marginMs,
+      }) === true ||
+        signalFailed);
 
     try {
       const data: {
@@ -413,11 +433,14 @@ export async function captureMatchStreamEvidence(options: {
         streamExcludedAt?: Date | null;
       } = { streamVerified: value };
 
-      if (excluded !== null) {
+      if (evidence !== null && closed !== null) {
         data.streamEvidence = toInputJson({
           ...evidence,
           coverage: closed,
         } as MatchStreamEvidence);
+      }
+
+      if (finishedAt !== null) {
         data.streamExcludedAt = excluded ? now : null;
       }
 

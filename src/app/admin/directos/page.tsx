@@ -202,7 +202,8 @@ function StreamStatesLegend() {
           </dt>
           <dd className="mt-1.5 max-w-[38ch] text-xs leading-relaxed text-muted">
             No se llegó a mirar el canal: no había, la partida cayó entre dos
-            muestreos o la plataforma no respondió. No genera aviso.
+            muestreos o la plataforma no respondió. Sin ninguna muestra la partida
+            no se excluye y no genera aviso.
           </dd>
         </div>
         <div>
@@ -211,8 +212,10 @@ function StreamStatesLegend() {
           </dt>
           <dd className="mt-1.5 max-w-[38ch] text-xs leading-relaxed text-muted">
             Se miró durante la partida y no estaba emitiendo con Age of Empires IV.
-            Es la cola de revisión. Sin ninguna muestra en directo, la partida
-            queda excluida y no puntúa.
+            Es la cola de revisión: sin ninguna muestra en directo, o sin ninguna
+            muestra con Age of Empires IV en Twitch o Kick, la partida queda
+            excluida y no puntúa. En YouTube basta con estar en directo, aunque sea
+            con otro juego.
           </dd>
         </div>
         <div>
@@ -227,9 +230,10 @@ function StreamStatesLegend() {
         <div>
           <StreamStateBadge state={null} excluded />
           <dd className="mt-1.5 max-w-[38ch] text-xs leading-relaxed text-muted">
-            El canal estuvo sin emitir dentro de la partida más que el margen, o
-            nunca se le vio en directo. No puntúa ni da objetivos; verificar el VOD
-            la devuelve al torneo.
+            El canal estuvo sin emitir dentro de la partida más que el margen,
+            nunca se le vio en directo, o en Twitch o Kick se emitió otro juego sin
+            ninguna muestra con Age of Empires IV. No puntúa ni da objetivos;
+            verificar el VOD la devuelve al torneo.
           </dd>
         </div>
       </dl>
@@ -468,7 +472,8 @@ function EvidenceSummary({
       {evidence.coverage === null ? null : (
         <span className="text-muted">
           Sin directo: {formatCoverageMinutes(evidence.coverage.uncoveredMs)} · hueco
-          mayor: {formatCoverageMinutes(evidence.coverage.longestGapMs)} · margen: {marginMinutes} min
+          mayor: {formatCoverageMinutes(evidence.coverage.longestGapMs)} · margen vigente:{" "}
+          {marginMinutes} min
         </span>
       )}
     </div>
