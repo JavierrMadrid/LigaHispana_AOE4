@@ -119,15 +119,18 @@ export function readUploadedVideoIds(payload: unknown): string[] {
 
 /**
  * Lo que se necesita de YouTube para la **evidencia por partida** (issue 261): si hay
- * un directo y su título.
+ * un directo, su título y cuándo empezó.
  *
  * YouTube no publica una categoría de juego específica, así que el título es la única
  * señal de que se está emitiendo Age of Empires IV. `title` es el del vídeo en
- * directo; si no hay ninguno, `null`.
+ * directo; si no hay ninguno, `null`. `startedAt` es el `actualStartTime` del vídeo:
+ * la cobertura de la partida lo usa para no contar como descubierto el tramo previo al
+ * primer muestreo cuando la plataforma declara que la sesión ya estaba en marcha.
  */
 export type YouTubeLiveDetails = {
   live: boolean;
   title: string | null;
+  startedAt: string | null;
 };
 
 /**
@@ -149,7 +152,7 @@ export function readLiveVideoDetails(payload: unknown): YouTubeLiveDetails {
   const live = payload.items.find((item) => videoIsLive(item));
 
   if (live === undefined) {
-    return { live: false, title: null };
+    return { live: false, title: null, startedAt: null };
   }
 
   const snippet = isRecord(live) ? live.snippet : undefined;
@@ -157,8 +160,12 @@ export function readLiveVideoDetails(payload: unknown): YouTubeLiveDetails {
     isRecord(snippet) && typeof snippet.title === "string" && snippet.title.trim() !== ""
       ? snippet.title.trim()
       : null;
+  const details = isRecord(live) ? live.liveStreamingDetails : undefined;
+  const rawStart = isRecord(details) ? details.actualStartTime : undefined;
+  const startedAt =
+    typeof rawStart === "string" && !Number.isNaN(Date.parse(rawStart)) ? rawStart : null;
 
-  return { live: true, title };
+  return { live: true, title, startedAt };
 }
 
 /** ¿Hay algún directo entre los items de `videos.list`? */
@@ -312,7 +319,7 @@ export async function getYoutubeStreamLiveDetails(
   const ids = readUploadedVideoIds(await http.fetchJson(uploadsUrl, options));
 
   if (ids.length === 0) {
-    return { live: false, title: null };
+    return { live: false, title: null, startedAt: null };
   }
 
   const videosUrl = new URL(`${config.youtubeApiBase}/videos`);
@@ -379,7 +386,7 @@ export async function getYoutubeChannelDetails(
     // No es un fallo: YouTube conoce la API y ha dicho que ese handle no existe. Es
     // un `false` legítimo, y además la resolución ya quedó cacheada para no repetir
     // la pregunta cada cinco minutos.
-    return { live: false, title: null };
+    return { live: false, title: null, startedAt: null };
   }
 
   if (channel.uploadsPlaylistId === null) {

@@ -19,6 +19,10 @@ Una partida puntúa si cumple **todo** esto:
   histórico.
 - **No excluida por una desventaja de objeto**: mientras un participante porta un objeto pendiente,
   sus partidas no puntúan (ver [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas)).
+- **No excluida por falta de directo** (issue 294, solo con la retransmisión obligatoria): si el
+  canal estuvo sin emitir dentro de la partida más que el margen configurado, o nunca se le vio en
+  directo, la partida queda marcada y no puntúa ni da victorias ni objetivos. Sin ninguna muestra
+  nunca se excluye. Verificar el VOD a mano la devuelve al torneo.
 - **Equipo equilibrado** (solo partidas por equipos): ningún compañero está a **dos escalones o
   más** de división del jugador (ver abajo).
 - El jugador está `APPROVED`.

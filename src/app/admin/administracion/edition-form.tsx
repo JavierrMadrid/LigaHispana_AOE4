@@ -53,6 +53,9 @@ export function EditionForm({
   const [prizeNote, setPrizeNote] = useState(edition.prize.note ?? "");
   const [streamingRequired, setStreamingRequired] = useState(edition.streamingRequired);
   const [objectsEnabled, setObjectsEnabled] = useState(edition.objectsEnabled);
+  const [streamCoverageMargin, setStreamCoverageMargin] = useState(
+    String(edition.streamCoverageMarginMinutes),
+  );
   const [emblemUrl, setEmblemUrl] = useState(edition.branding.emblemUrl ?? "");
   const [accentColor, setAccentColor] = useState(edition.branding.accentColor ?? "");
 
@@ -75,6 +78,7 @@ export function EditionForm({
     setPrizeNote(edition.prize.note ?? "");
     setStreamingRequired(edition.streamingRequired);
     setObjectsEnabled(edition.objectsEnabled);
+    setStreamCoverageMargin(String(edition.streamCoverageMarginMinutes));
     setEmblemUrl(edition.branding.emblemUrl ?? "");
     setAccentColor(edition.branding.accentColor ?? "");
   }, [edition, state.status]);
@@ -149,9 +153,21 @@ export function EditionForm({
           <SwitchField
             name="streamingRequired"
             label="Retransmisión obligatoria"
-            hint="Exige al menos un canal de Twitch, YouTube o Kick para inscribirse y aprobar, y activa la captura de evidencia de directo en cada partida. También avisa de los aprobados sin canal."
+            hint="Exige al menos un canal de Twitch, YouTube o Kick para inscribirse y aprobar, y activa la captura de evidencia de directo en cada partida. Una partida con más tiempo sin emitir que el margen deja de contar. También avisa de los aprobados sin canal."
             checked={streamingRequired}
             onChange={setStreamingRequired}
+          />
+
+          <TextField
+            name="streamCoverageMarginMinutes"
+            label="Margen sin directo (minutos)"
+            type="number"
+            min={0}
+            step={1}
+            value={streamCoverageMargin}
+            onChange={setStreamCoverageMargin}
+            placeholder="10"
+            hint="Tiempo sin emitir dentro de una partida que se tolera antes de que deje de contar. Entero entre 0 y 120; vacío = 10. Solo aplica con la retransmisión obligatoria encendida."
           />
 
           <SwitchField

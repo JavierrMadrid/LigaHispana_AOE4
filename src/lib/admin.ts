@@ -1995,7 +1995,7 @@ export async function getAdminAlertRules(): Promise<PublicRead<AdminAlertRules>>
  * viene a revisar; `verified` las que ya están verificadas (automática o a mano), y
  * `unchecked` las que no se llegaron a comprobar (`null`).
  */
-export type AdminMatchStreamFilter = "all" | "missing" | "verified" | "unchecked";
+export type AdminMatchStreamFilter = "all" | "missing" | "verified" | "unchecked" | "excluded";
 
 export type AdminMatchStreamQuery = AdminPageQuery & {
   /** Uno de `AdminMatchStreamFilter`; lo que no vale se lee como `all`. */
@@ -2006,7 +2006,9 @@ export type AdminMatchStreamQuery = AdminPageQuery & {
 export function readMatchStreamFilter(value: AdminQueryParam): AdminMatchStreamFilter {
   const raw = readSingleParam(value);
 
-  return raw === "missing" || raw === "verified" || raw === "unchecked" ? raw : "all";
+  return raw === "missing" || raw === "verified" || raw === "unchecked" || raw === "excluded"
+    ? raw
+    : "all";
 }
 
 /**
@@ -2034,6 +2036,8 @@ export type AdminMatchStreamRow = {
   streamEvidence: MatchStreamEvidence | null;
   streamManualUrl: string | null;
   streamManualAt: Date | null;
+  /** Instante de la exclusión por falta de directo (issue 294); `null` si cuenta. */
+  streamExcludedAt: Date | null;
 };
 
 /**
@@ -2069,6 +2073,7 @@ export async function getAdminMatchStreams(
       ...(filter === "unchecked"
         ? { streamVerified: null, streamManualAt: null }
         : {}),
+      ...(filter === "excluded" ? { streamExcludedAt: { not: null } } : {}),
     };
 
     return adminPage<AdminMatchStreamRow, { filter: AdminMatchStreamFilter }>(
@@ -2096,6 +2101,7 @@ export async function getAdminMatchStreams(
               streamEvidence: true,
               streamManualUrl: true,
               streamManualAt: true,
+              streamExcludedAt: true,
               player: { select: { name: true, profileId: true } },
             },
           }),
@@ -2119,6 +2125,7 @@ export async function getAdminMatchStreams(
             streamEvidence: readMatchStreamEvidence(row.streamEvidence),
             streamManualUrl: row.streamManualUrl,
             streamManualAt: row.streamManualAt,
+            streamExcludedAt: row.streamExcludedAt,
           })),
         };
       },

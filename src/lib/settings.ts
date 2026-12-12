@@ -532,6 +532,8 @@ export type SyncRunTrace = {
   streamEvidenceVerified: number;
   /** Partidas terminadas que se comprobaron y quedaron sin evidencia. */
   streamEvidenceWithout: number;
+  /** Partidas excluidas por falta de directo en la pasada (issue 294). */
+  streamEvidenceExcluded: number;
   /**
    * Por qué no se pudo refrescar el pool de mapas del objetivo `por-tierra-y-agua`
    * desde el homepage de AoE4World, si no se pudo.
@@ -789,6 +791,7 @@ export function readSyncRunTraceValue(value: unknown): SyncRunTrace | null {
     streamEvidenceSamples: readCount(value["streamEvidenceSamples"]),
     streamEvidenceVerified: readCount(value["streamEvidenceVerified"]),
     streamEvidenceWithout: readCount(value["streamEvidenceWithout"]),
+    streamEvidenceExcluded: readCount(value["streamEvidenceExcluded"]),
     mapPoolError: readText(value["mapPoolError"]),
     summariesError: readText(value["summariesError"]),
     objectsError: readText(value["objectsError"]),

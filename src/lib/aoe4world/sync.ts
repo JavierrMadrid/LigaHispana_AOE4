@@ -227,6 +227,8 @@ export type RecomputeScoresInput = {
   objectAwardsCreated: number;
   /** Partidas marcadas como excluidas por una desventaja de objeto en esta pasada. */
   objectMatchesBlocked: number;
+  /** Partidas excluidas por falta de directo por la captura de evidencia (issue 294). */
+  streamMatchesExcluded: number;
   /** El pool de mapas se ha reescrito: cambia `por-tierra-y-agua`. */
   mapPoolUpdated: boolean;
   /** Jugadores con un metadato cambiado que lee la vista de objetivos. */
@@ -289,6 +291,7 @@ export function shouldRecomputeScores(input: RecomputeScoresInput): boolean {
     input.summariesFetched > 0 ||
     input.objectAwardsCreated > 0 ||
     input.objectMatchesBlocked > 0 ||
+    input.streamMatchesExcluded > 0 ||
     input.mapPoolUpdated ||
     input.playersChanged > 0
   );
@@ -2623,34 +2626,9 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     console.warn(`[sync] No se ha podido leer el último recálculo: ${toErrorMessage(error)}`);
   }
 
-  const scoringSkipped = !shouldRecomputeScores({
-    lastScoring,
-    currentRuleSetVersion: RULESET_VERSION,
-    currentCacheVersion: SCORING_CACHE_VERSION,
-    previousScoringError: previousTrace?.scoringError ?? null,
-    // En una pasada dirigida `players` es solo el subconjunto pedido, así que el
-    // total del roster no se conoce y no se usa como señal.
-    approvedPlayers: directed ? null : players.length,
-    matchesChanged,
-    summariesFetched: summaries?.fetched ?? 0,
-    objectAwardsCreated: objectAwards?.created ?? 0,
-    objectMatchesBlocked,
-    mapPoolUpdated: mapPool?.status === "updated",
-    playersChanged,
-  });
-
-  if (!scoringSkipped) {
-    try {
-      scoring = await recomputeScores();
-    } catch (error) {
-      scoringError = toErrorMessage(error);
-      console.error(`[sync] No se ha podido recalcular la clasificación: ${scoringError}`);
-    }
-  }
-
   // El estado de directo de YouTube y Kick y la **evidencia por partida** van aquí,
-  // después del recálculo y **antes de las alertas**: la alerta de una partida sin
-  // evidencia mira `Match.streamVerified`, que esta pasada acaba de resolver. El
+  // **antes del recálculo**: la evidencia puede excluir partidas de esta misma pasada
+  // (`Match.streamExcludedAt`), y el recálculo tiene que verlo para dejarlas a 0. El
   // refresco es tolerante a fallos, con el motivo en el rastro, y no puede parar la
   // pasada. Se ejecuta aquí y no en el DAL por lo de siempre: son peticiones
   // salientes a APIs externas, y en el plan Free de Cloudflare eso solo cabe una vez
@@ -2717,7 +2695,7 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
           console.info(
             `[sync] Evidencia de directo: ${streamEvidence.samples} muestra(s) en ` +
               `${streamEvidence.ongoing} partida(s) en curso, ${streamEvidence.resolved} resuelta(s) ` +
-              `(${streamEvidence.verified} verificadas, ${streamEvidence.withoutEvidence} sin evidencia).`,
+              `(${streamEvidence.verified} verificadas, ${streamEvidence.withoutEvidence} sin evidencia, ${streamEvidence.excluded} excluidas por falta de directo).`,
           );
         }
       }
@@ -2726,6 +2704,32 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
       console.error(
         `[sync] No se ha podido capturar la evidencia de directo: ${streamEvidenceError}`,
       );
+    }
+  }
+
+  const scoringSkipped = !shouldRecomputeScores({
+    lastScoring,
+    currentRuleSetVersion: RULESET_VERSION,
+    currentCacheVersion: SCORING_CACHE_VERSION,
+    previousScoringError: previousTrace?.scoringError ?? null,
+    // En una pasada dirigida `players` es solo el subconjunto pedido, así que el
+    // total del roster no se conoce y no se usa como señal.
+    approvedPlayers: directed ? null : players.length,
+    matchesChanged,
+    summariesFetched: summaries?.fetched ?? 0,
+    objectAwardsCreated: objectAwards?.created ?? 0,
+    objectMatchesBlocked,
+    streamMatchesExcluded: streamEvidence?.excluded ?? 0,
+    mapPoolUpdated: mapPool?.status === "updated",
+    playersChanged,
+  });
+
+  if (!scoringSkipped) {
+    try {
+      scoring = await recomputeScores();
+    } catch (error) {
+      scoringError = toErrorMessage(error);
+      console.error(`[sync] No se ha podido recalcular la clasificación: ${scoringError}`);
     }
   }
 
@@ -3081,6 +3085,7 @@ async function recordRunTrace(summary: SyncSummary): Promise<void> {
       streamEvidenceSamples: summary.streamEvidence?.samples ?? 0,
       streamEvidenceVerified: summary.streamEvidence?.verified ?? 0,
       streamEvidenceWithout: summary.streamEvidence?.withoutEvidence ?? 0,
+      streamEvidenceExcluded: summary.streamEvidence?.excluded ?? 0,
       announceError: summary.announceError,
       mapPoolError: summary.mapPoolError,
       summariesError: summary.summariesError,

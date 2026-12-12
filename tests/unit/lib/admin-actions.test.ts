@@ -236,6 +236,7 @@ describe("adminActionSummary", () => {
           matchId: "match-1",
           vodUrl: "https://www.twitch.tv/videos/1",
           streamVerifiedBefore: null,
+          streamExcludedAtBefore: null,
         }),
       ).toBe("Emisión verificada a mano de la partida G-12345 de BeastWizard");
     });
@@ -393,6 +394,7 @@ describe("adminActionDetails", () => {
         matchId: "match-1",
         vodUrl: "https://www.twitch.tv/videos/1",
         streamVerifiedBefore: false,
+        streamExcludedAtBefore: null,
       }),
     ).toEqual({
       playerName: "BeastWizard",
@@ -401,6 +403,7 @@ describe("adminActionDetails", () => {
       matchId: "match-1",
       vodUrl: "https://www.twitch.tv/videos/1",
       streamVerifiedBefore: false,
+      streamExcludedAtBefore: null,
     });
   });
 });

@@ -12,6 +12,7 @@ import { requireAdmin, requireSuperadmin } from "@/lib/auth";
 import { readCountries } from "@/lib/countries";
 import { db } from "@/lib/db";
 import { readEditionConfig } from "@/lib/edition";
+import { recomputeScores } from "@/lib/scoring";
 import { logDatabaseFailure, uniqueViolationOn } from "@/lib/db-errors";
 import { isDiscordVerificationConfigured } from "@/lib/discord/env";
 import {
@@ -1637,8 +1638,10 @@ function readVodUrl(value: string): string | null {
  * `AdminAction` el valor anterior para poder deshacerlo (`MATCH_STREAM_VERIFIED`,
  * reversible en `src/lib/admin-revert.ts`).
  *
- * No toca puntos ni clasificación: la verificación es informativa y **no bloquea ni
- * desbloquea** nada del torneo. El `update` y el rastro van en la misma transacción.
+ * Si la partida estaba **excluida** por falta de directo (issue 294), verificar
+ * el VOD la devuelve al torneo: se quita `streamExcludedAt` y se recalcula la
+ * clasificación. El valor anterior de la marca va al rastro, para que deshacer
+ * la vuelva a excluir. El `update` y el rastro van en la misma transacción.
  */
 export async function verifyMatchStream(formData: FormData): Promise<AdminActionResult> {
   const admin = await requireAdmin();
@@ -1665,6 +1668,7 @@ export async function verifyMatchStream(formData: FormData): Promise<AdminAction
     gameId: string;
     playerId: string;
     streamVerified: boolean | null;
+    streamExcludedAt: Date | null;
     player: { name: string; profileId: number };
   } | null;
 
@@ -1676,6 +1680,7 @@ export async function verifyMatchStream(formData: FormData): Promise<AdminAction
         gameId: true,
         playerId: true,
         streamVerified: true,
+        streamExcludedAt: true,
         player: { select: { name: true, profileId: true } },
       },
     });
@@ -1699,6 +1704,7 @@ export async function verifyMatchStream(formData: FormData): Promise<AdminAction
           streamVerified: true,
           streamManualUrl: vodUrl,
           streamManualAt: new Date(),
+          streamExcludedAt: null,
         },
       });
 
@@ -1712,6 +1718,7 @@ export async function verifyMatchStream(formData: FormData): Promise<AdminAction
         matchId: fila.id,
         vodUrl,
         streamVerifiedBefore: fila.streamVerified,
+        streamExcludedAtBefore: fila.streamExcludedAt?.toISOString() ?? null,
       });
     });
   } catch (error) {
@@ -1720,11 +1727,26 @@ export async function verifyMatchStream(formData: FormData): Promise<AdminAction
     return { status: "error", message: SAVE_FAILED_MESSAGE };
   }
 
+  const estabaExcluida = fila.streamExcludedAt !== null;
+  let recomputeNote = "";
+
+  if (estabaExcluida) {
+    try {
+      await recomputeScores();
+    } catch (error) {
+      console.error(
+        `[admin/verifyMatchStream] No se ha podido recalcular tras verificar la partida ${fila.gameId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      recomputeNote =
+        " La partida ya no está excluida, pero la clasificación se recalculará en la próxima pasada.";
+    }
+  }
+
   revalidatePath("/admin");
 
   return {
     status: "success",
-    message: `Se ha marcado la partida ${fila.gameId} de ${fila.player.name} como emitida. Queda registrado en el historial y se puede deshacer.`,
+    message: `Se ha marcado la partida ${fila.gameId} de ${fila.player.name} como emitida.${estabaExcluida && recomputeNote === "" ? " Vuelve a contar para el torneo." : ""}${recomputeNote} Queda registrado en el historial y se puede deshacer.`,
   };
 }
 

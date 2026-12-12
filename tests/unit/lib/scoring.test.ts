@@ -1195,6 +1195,16 @@ describe("qué cuenta como partida clasificatoria", () => {
 
   it("solo cuentan las familias ranked del ruleset", () => {
     expect(countsAsRanked(partida({ mode: "rm_team" }), VENTANA, null, SIN_EQUIPOS)).toBe(true);
+    // La octava condición (issue 294): la marca de falta de directo deja la
+    // partida fuera igual que una desventaja de objeto.
+    expect(
+      countsAsRanked(
+        partida({ streamExcludedAt: new Date("2026-09-21T10:35:00.000Z") }),
+        VENTANA,
+        null,
+        SIN_EQUIPOS,
+      ),
+    ).toBe(false);
     for (const modo of ["rm_1v1", "qm_ffa", "ew_1v1", "custom_8v8", null]) {
       expect(countsAsRanked(partida({ mode: modo }), VENTANA, null, SIN_EQUIPOS), String(modo)).toBe(
         false,

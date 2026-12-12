@@ -173,9 +173,14 @@ export const LEGACY_RULESET_VERSION = 3;
  * `maestro`), mismo motivo. La **v5** es por las familias de hazañas
  * (`avance-relampago` y `tira-y-afloja`): el catálogo pasa a 122 objetivos y, sin el
  * salto, el primer pase podría saltarse el recálculo y el extra de las familias no
- * repartiría hasta la siguiente partida.
+ * repartiría hasta la siguiente partida. La **v6** es por la octava condición del
+ * predicado único (issue 294): una partida excluida por falta de directo
+ * (`Match.streamExcludedAt`) ya no puede contar, así que el valor vigente en
+ * `Setting["scoring.lastRun"]` pudo correr con el predicado anterior. Sin el
+ * salto, el primer pase podría saltarse el recálculo y la exclusión no se
+ * aplicaría.
  */
-export const SCORING_CACHE_VERSION = 5;
+export const SCORING_CACHE_VERSION = 6;
 
 /**
  * Etiqueta de la regla activa; aparece en `breakdown` y en la vista pública.

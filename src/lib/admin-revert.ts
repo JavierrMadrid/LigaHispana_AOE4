@@ -629,6 +629,17 @@ async function revertPlayerCreated(
 /* -------------------------------------------------------------------------- */
 
 /** El tri-estado tal y como lo guardó la acción, o `null` si no se puede leer. */
+/** El instante de exclusión guardado en el rastro, o `null` si no venía o no vale. */
+function readStreamExcludedAtBefore(value: unknown): Date | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const ms = Date.parse(value);
+
+  return Number.isNaN(ms) ? null : new Date(ms);
+}
+
 function readStreamVerifiedBefore(value: unknown): boolean | null {
   return typeof value === "boolean" ? value : null;
 }
@@ -637,10 +648,10 @@ function readStreamVerifiedBefore(value: unknown): boolean | null {
  * Deshace la verificación manual de una partida (issue 261).
  *
  * Devuelve `Match.streamVerified` al valor que tenía antes (`null`, `true` o `false`)
- * y limpia el VOD. **No recalcula puntos**: la verificación no toca la clasificación.
- * Sí se reevalúan las alertas del jugador, porque volver a `false` puede hacer falta
- * para que `MATCH_WITHOUT_STREAM_EVIDENCE` quede escrita; `Alert` es *append-only* y
- * no se borra ninguna.
+ * y limpia el VOD. Si al verificar se quitó la marca de exclusión por falta de
+ * directo (issue 294), se vuelve a poner y se recalcula: la partida vuelve a
+ * quedar excluida. Las alertas del jugador se reevalúan porque su conjunto de
+ * clasificatorias puede haber cambiado; `Alert` es *append-only*.
  *
  * Si la partida ya no está, la acción no se puede deshacer: no hay fila a la que
  * volver.
@@ -652,6 +663,7 @@ async function revertMatchStreamVerified(
 ): Promise<BranchResult> {
   const details = readDetails(action.details);
   const before = readStreamVerifiedBefore(details["streamVerifiedBefore"]);
+  const excludedBefore = readStreamExcludedAtBefore(details["streamExcludedAtBefore"]);
 
   const match = await db.match.findUnique({
     where: { id: targetId },
@@ -670,6 +682,7 @@ async function revertMatchStreamVerified(
         streamVerified: before,
         streamManualUrl: null,
         streamManualAt: null,
+        streamExcludedAt: excludedBefore,
       },
     });
   });
@@ -683,8 +696,8 @@ async function revertMatchStreamVerified(
 
   return {
     ok: true,
-    consequence: `La partida ${match.gameId} vuelve a quedar ${estado} y se ha quitado el enlace del VOD.`,
-    recompute: false,
+    consequence: `La partida ${match.gameId} vuelve a quedar ${estado} y se ha quitado el enlace del VOD.${excludedBefore === null ? "" : " Vuelve a estar excluida por falta de directo."}`,
+    recompute: excludedBefore !== null,
     reevaluatePlayerId: match.playerId,
   };
 }

@@ -386,8 +386,9 @@ export default async function RulesPage() {
                   al chat de tu canal, para que quien vea el directo sepa que está
                   siguiendo la liga. La organización comprueba que el canal esté
                   emitiendo durante las partidas, con Age of Empires IV cuando la
-                  plataforma publica la categoría, y revisa el VOD en los casos
-                  sin evidencia automática.
+                  plataforma publica la categoría. Una partida cuyo canal estuvo sin
+                  emitir buena parte de su duración no cuenta para el torneo, y
+                  revisar el VOD puede devolverla.
                 </li>
               ) : null}
               <li id="historial" className="league-doc-section">
@@ -421,7 +422,7 @@ export default async function RulesPage() {
               recogidos en este reglamento (manipulación del elo, rivales
               repetidos, historial no público, partidas que no llegan y{" "}
               {streamingRequired
-                ? "ausencia del Discord, falta de canal de directo o partidas sin evidencia de emisión"
+                ? "ausencia del Discord o falta de canal de directo"
                 : "ausencia del Discord"}
               ). Las alertas son avisos para
               que la organización revise cada caso: no son sanciones automáticas y

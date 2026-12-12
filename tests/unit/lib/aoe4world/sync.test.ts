@@ -881,6 +881,7 @@ describe("shouldRecomputeScores", () => {
     summariesFetched: 0,
     objectAwardsCreated: 0,
     objectMatchesBlocked: 0,
+    streamMatchesExcluded: 0,
     mapPoolUpdated: false,
     playersChanged: 0,
   };
@@ -923,6 +924,12 @@ describe("shouldRecomputeScores", () => {
     // La marca cambia lo que puntúa: sin recalcular, la partida seguiría sumando
     // en la clasificación publicada y en los objetivos.
     expect(shouldRecomputeScores({ ...LIMPIO, objectMatchesBlocked: 1 })).toBe(true);
+  });
+
+  it("una partida excluida por falta de directo fuerza el recálculo", () => {
+    // La marca la escribe la captura de evidencia, no el sync de partidas:
+    // sin este motivo los puntos seguirían hasta la siguiente partida.
+    expect(shouldRecomputeScores({ ...LIMPIO, streamMatchesExcluded: 1 })).toBe(true);
   });
 
   it("un pool de mapas reescrito fuerza el recálculo", () => {

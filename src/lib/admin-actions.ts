@@ -320,6 +320,8 @@ type MatchStreamVerifiedEntry = {
   vodUrl: string;
   /** `Match.streamVerified` antes de la revisión. */
   streamVerifiedBefore: boolean | null;
+  /** Instante de la exclusión por falta de directo que se quitó (issue 294), o `null`. */
+  streamExcludedAtBefore: string | null;
 };
 
 /** Lo que hay que saber de una acción, según su tipo. */
@@ -530,6 +532,7 @@ export function adminActionDetails(entry: AdminActionEntry): Prisma.InputJsonObj
         matchId: entry.matchId,
         vodUrl: entry.vodUrl,
         streamVerifiedBefore: entry.streamVerifiedBefore,
+        streamExcludedAtBefore: entry.streamExcludedAtBefore,
       };
   }
 }

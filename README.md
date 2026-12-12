@@ -194,7 +194,8 @@ categoría de Age of Empires IV. El listado separa **sin comprobar** (`null`), *
 (`false`, la cola de revisión) y **verificada** (`true`), y cada fila permite pegar el VOD y marcar la
 partida como emitida; la revisión queda en el historial de acciones y se puede deshacer. La evidencia
 automática no prueba que se viera la partida concreta: la prueba es el VOD o la revisión manual. La
-falta de evidencia no resta puntos ni bloquea la clasificación.
+Una partida cuyo canal estuvo sin emitir más que el margen deja de puntuar (issue 294); verificar
+el VOD la devuelve al torneo.
 
 La pestaña **Objetos** (`/admin/objetos`) es la operación de los objetos utilizables del POC: cada
 objeto pendiente se lanza a otro participante y su desventaja se da por cumplida sobre una partida

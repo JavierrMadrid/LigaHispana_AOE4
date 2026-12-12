@@ -128,11 +128,14 @@ export type StateAlertRule =
  *
  * Las tres primeras salen del interior de la partida (`Match.summaryAnomalies`, leído
  * del resumen): no creó aldeanos en el arranque, la puntuación militar estuvo sin
- * subir una ventana seguida, o no recolectó recursos una ventana seguida. La cuarta
- * (issue 261) sale de `Match.streamVerified`: la partida se comprobó y no hubo
- * ninguna muestra del canal en directo con Age of Empires IV. Su clave de dedupe
- * lleva la partida ancla, así que hay **una alerta por partida y regla**; con la
- * clave de estado, una sola fila taparía todos los hallazgos del jugador.
+ * subir una ventana seguida, o no recolectó recursos una ventana seguida. Su clave
+ * de dedupe lleva la partida ancla, así que hay **una alerta por partida y regla**;
+ * con la clave de estado, una sola fila taparía todos los hallazgos del jugador.
+ *
+ * `MATCH_WITHOUT_STREAM_EVIDENCE` es **legado** (issue 294): ya no se calcula,
+ * porque su caso es ahora la exclusión de la partida por falta de directo. Se
+ * quedan el tipo, la etiqueta y la frase para las filas históricas, como
+ * `TEAMMATE_ELO_GAP` y `LOW_DIVISION_TEAM_GAME`.
  */
 export type MatchAlertRule =
   | "NO_VILLAGERS_FIRST_MINUTES"
@@ -189,6 +192,7 @@ export const ALERT_RULE_LABELS = {
   NO_VILLAGERS_FIRST_MINUTES: "Sin aldeanos en el arranque",
   NO_MILITARY_GAP: "Sin crecimiento militar",
   NO_RESOURCES_GAP: "Sin obtener recursos",
+  // Legado: regla retirada (issue 294), solo para filas históricas.
   MATCH_WITHOUT_STREAM_EVIDENCE: "Partida sin evidencia de directo",
 } as const satisfies Record<AlertsRuleName, string>;
 
@@ -520,7 +524,7 @@ export type AlertAnchorDetail = {
   /** Fin de ese tramo. */
   noResourceGainToSeconds?: number;
 
-  /* Evidencia de `MATCH_WITHOUT_STREAM_EVIDENCE` (issue 261). */
+  /* Evidencia de `MATCH_WITHOUT_STREAM_EVIDENCE` (issue 261; legado desde la 294). */
 
   /** `Match.id` de la partida sin evidencia. */
   matchId?: string;

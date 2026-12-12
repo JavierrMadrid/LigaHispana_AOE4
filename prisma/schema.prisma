@@ -687,6 +687,15 @@ model Match {
   // genera la alerta `MATCH_WITHOUT_STREAM_EVIDENCE`, y no se puede afirmar de una
   // partida que no se llegó a mirar.
   streamVerified         Boolean?
+  // Instante en el que la partida dejó de ser clasificatoria por falta de directo
+  // (issue 294). `null` = cuenta (si cumple el resto de condiciones).
+  //
+  // La escribe el worker al resolver la evidencia, solo con el modo streamers
+  // activo y solo si el tiempo sin emitir dentro de la partida supera el margen.
+  // Es una marca y no un cálculo en vivo, como `excludedByAwardId`: el predicado
+  // central la lee como una columna nula más. El admin la quita al verificar el
+  // VOD y la vuelve a poner al deshacer esa verificación.
+  streamExcludedAt       DateTime?
   // Muestras de directo de la partida. Forma (`MatchStreamEvidence` en
   // `src/lib/streams/evidence.ts`):
   //

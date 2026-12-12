@@ -17,7 +17,7 @@
  * - `true`: se vio el canal en directo **con Age of Empires IV** durante la partida,
  *   o el admin revisó el VOD y la marcó a mano.
  * - `false`: se miró durante la partida y **no** hubo ninguna muestra válida. Es lo
- *   único que dispara `MATCH_WITHOUT_STREAM_EVIDENCE`.
+ *   único que puede llevar a la exclusión por falta de directo (issue 294).
  *
  * ## La limitación, escrita donde se lee
  *
@@ -61,13 +61,35 @@ export type StreamEvidenceSample = {
   /** Título de la emisión; `null` si no se pidió o no vino. */
   title: string | null;
   /**
-   * Cuándo empezó el directo (Twitch lo publica como `started_at`). Sirve para
-   * saber si llevaba emitiendo antes de la partida; `null` si la plataforma no lo
-   * da o no estaba en directo.
+   * Cuándo empezó el directo: Twitch y Kick lo publican como `started_at` y YouTube
+   * como `actualStartTime`. Sirve para saber si llevaba emitiendo antes de la
+   * partida; `null` si la plataforma no lo da o no estaba en directo.
    */
   startedAt?: string | null;
   /** Clasificación derivada de los campos anteriores. */
   status: StreamEvidenceSampleStatus;
+};
+
+/**
+ * La cobertura acumulada de una partida (issue 294).
+ *
+ * Es un acumulador por intervalos, no un cálculo sobre `samples`: el array se
+ * acota y perdería el total en partidas largas. Vive dentro de
+ * `Match.streamEvidence` y lo mantiene `src/lib/streams/coverage.ts`.
+ */
+export type StreamCoverage = {
+  /** Último instante contabilizado, ISO-8601 UTC. Nunca anterior al inicio de la partida. */
+  cursor: string;
+  /** Milisegundos dentro de la partida sin ninguna plataforma en directo. */
+  uncoveredMs: number;
+  /** Hueco continuo más largo, en milisegundos. Solo para el panel. */
+  longestGapMs: number;
+  /** Último estado conocido de cada plataforma. */
+  live: Record<StreamEvidencePlatform, boolean>;
+  /** ¿Se vio el canal en directo alguna vez durante la partida? */
+  sawLive: boolean;
+  /** Muestras acumuladas (no las guardadas: el array se recorta). */
+  samples: number;
 };
 
 /**
@@ -82,6 +104,8 @@ export type MatchStreamEvidence = {
   /** Cuándo se hizo la última comprobación, en ISO-8601 UTC. */
   lastCheckedAt: string | null;
   samples: StreamEvidenceSample[];
+  /** `null` en evidencias antiguas o sin muestras. */
+  coverage: StreamCoverage | null;
 };
 
 /** Tope de muestras guardadas por partida. */
@@ -261,6 +285,7 @@ export function appendStreamEvidenceSample(
     status: streamEvidenceStatus(samples),
     lastCheckedAt: sample.at,
     samples,
+    coverage: evidence?.coverage ?? null,
   };
 }
 
@@ -276,6 +301,60 @@ function isSampleStatus(value: unknown): value is StreamEvidenceSampleStatus {
 
 function optionalString(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+/**
+ * Lee el acumulador de cobertura guardado. Campo a campo: lo que no encaja
+ * hace que la cobertura entera sea `null` (no se decide nada), no que se
+ * invente un valor a medias. Una evidencia antigua sin `coverage` también
+ * devuelve `null`.
+ */
+function readStreamCoverage(value: unknown): StreamCoverage | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+
+  const raw = value as Record<string, unknown>;
+
+  if (
+    typeof raw.cursor !== "string" ||
+    Number.isNaN(Date.parse(raw.cursor)) ||
+    typeof raw.uncoveredMs !== "number" ||
+    !Number.isFinite(raw.uncoveredMs) ||
+    raw.uncoveredMs < 0 ||
+    typeof raw.longestGapMs !== "number" ||
+    !Number.isFinite(raw.longestGapMs) ||
+    raw.longestGapMs < 0 ||
+    typeof raw.live !== "object" ||
+    raw.live === null ||
+    Array.isArray(raw.live) ||
+    typeof raw.sawLive !== "boolean" ||
+    typeof raw.samples !== "number" ||
+    !Number.isFinite(raw.samples) ||
+    raw.samples < 0
+  ) {
+    return null;
+  }
+
+  const liveRaw = raw.live as Record<string, unknown>;
+  const live = {} as Record<StreamEvidencePlatform, boolean>;
+
+  for (const platform of PLATFORMS) {
+    if (typeof liveRaw[platform] !== "boolean") {
+      return null;
+    }
+
+    live[platform] = liveRaw[platform];
+  }
+
+  return {
+    cursor: raw.cursor,
+    uncoveredMs: raw.uncoveredMs,
+    longestGapMs: raw.longestGapMs,
+    live,
+    sawLive: raw.sawLive,
+    samples: raw.samples,
+  };
 }
 
 /**
@@ -339,5 +418,6 @@ export function readMatchStreamEvidence(value: unknown): MatchStreamEvidence | n
     status: streamEvidenceStatus(samples),
     lastCheckedAt,
     samples,
+    coverage: readStreamCoverage(raw.coverage),
   };
 }

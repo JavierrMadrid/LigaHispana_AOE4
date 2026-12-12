@@ -19,6 +19,7 @@ import {
   type AdminMatchStreamRow,
 } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth";
+import { DEFAULT_EDITION_CONFIG, readEditionConfig } from "@/lib/edition";
 import { aoe4WorldGameUrl, aoe4WorldProfileUrl, formatAbsoluteTime } from "@/lib/format";
 import { StreamVerifyForm } from "./stream-verify-form";
 
@@ -34,6 +35,7 @@ function single(value: string | string[] | undefined): string | undefined {
 const FILTERS = [
   { id: "missing", label: "Sin evidencia" },
   { id: "unchecked", label: "Sin comprobar" },
+  { id: "excluded", label: "Excluidas" },
   { id: "verified", label: "Verificadas" },
   { id: "all", label: "Todas" },
 ] as const satisfies readonly { id: AdminMatchStreamFilter; label: string }[];
@@ -79,11 +81,18 @@ export default async function AdminStreamsPage({
 
   const page = streams.status === "ok" ? streams.data : null;
 
+  // El margen que se compara con la cobertura sale de la edición. Si no se puede
+  // leer, se usa el valor por defecto: el listado ya avisa de un fallo de base con
+  // su estado vacío, y la ficha no puede quedarse sin el dato.
+  const marginMinutes = await readEditionConfig()
+    .then((edition) => edition.streamCoverageMarginMinutes)
+    .catch(() => DEFAULT_EDITION_CONFIG.streamCoverageMarginMinutes);
+
   return (
     <div className="flex flex-col gap-6">
       <AdminPageHeader
         title="Directos"
-        description="Evidencia de emisión de las partidas y revisión manual de las que se comprobaron sin ella. La falta de evidencia no resta puntos ni bloquea la clasificación."
+        description="Evidencia de emisión de las partidas y revisión manual de las que se comprobaron sin ella. Una partida cuyo canal estuvo sin emitir más que el margen deja de puntuar; verificar el VOD la devuelve al torneo."
       />
 
       <StreamStatesLegend />
@@ -151,7 +160,7 @@ export default async function AdminStreamsPage({
                     </thead>
                     <tbody className="divide-y divide-line">
                       {page.rows.map((row) => (
-                        <StreamRow key={row.matchId} row={row} />
+                        <StreamRow key={row.matchId} row={row} marginMinutes={marginMinutes} />
                       ))}
                     </tbody>
                   </table>
@@ -178,14 +187,15 @@ export default async function AdminStreamsPage({
 }
 
 /**
- * La clave de lectura: los tres valores de `streamVerified`, cada uno con su
- * consecuencia. Va como banda cerrada por filetes, igual que el resumen de
- * participantes, porque es información de la pantalla y no un aviso emergente.
+ * La clave de lectura: los tres valores de `streamVerified` y la exclusión por
+ * falta de directo (issue 294), cada uno con su consecuencia. Va como banda
+ * cerrada por filetes, igual que el resumen de participantes, porque es
+ * información de la pantalla y no un aviso emergente.
  */
 function StreamStatesLegend() {
   return (
     <section aria-label="Cómo se lee el estado de emisión" className="border-y border-line py-4">
-      <dl className="grid gap-4 md:grid-cols-3 md:gap-6">
+      <dl className="grid gap-4 md:grid-cols-2 md:gap-6 xl:grid-cols-4">
         <div>
           <dt>
             <StreamStateBadge state={null} />
@@ -201,7 +211,8 @@ function StreamStatesLegend() {
           </dt>
           <dd className="mt-1.5 max-w-[38ch] text-xs leading-relaxed text-muted">
             Se miró durante la partida y no estaba emitiendo con Age of Empires IV.
-            Es la cola de revisión.
+            Es la cola de revisión. Sin ninguna muestra en directo, la partida
+            queda excluida y no puntúa.
           </dd>
         </div>
         <div>
@@ -211,6 +222,14 @@ function StreamStatesLegend() {
           <dd className="mt-1.5 max-w-[38ch] text-xs leading-relaxed text-muted">
             Hubo una muestra válida o el admin revisó el VOD. Una muestra prueba que
             el canal estaba emitiendo, no que se viera la partida concreta.
+          </dd>
+        </div>
+        <div>
+          <StreamStateBadge state={null} excluded />
+          <dd className="mt-1.5 max-w-[38ch] text-xs leading-relaxed text-muted">
+            El canal estuvo sin emitir dentro de la partida más que el margen, o
+            nunca se le vio en directo. No puntúa ni da objetivos; verificar el VOD
+            la devuelve al torneo.
           </dd>
         </div>
       </dl>
@@ -263,7 +282,7 @@ function FilterLinks({
   );
 }
 
-function StreamRow({ row }: { row: AdminMatchStreamRow }) {
+function StreamRow({ row, marginMinutes }: { row: AdminMatchStreamRow; marginMinutes: number }) {
   const playerUrl = aoe4WorldProfileUrl(row.playerProfileId);
   const opponentUrl =
     row.opponentProfileId === null ? null : aoe4WorldProfileUrl(row.opponentProfileId);
@@ -329,16 +348,21 @@ function StreamRow({ row }: { row: AdminMatchStreamRow }) {
         </a>
 
         <div className="mt-2 lg:hidden">
-          <EvidenceSummary evidence={row.streamEvidence} />
+          <EvidenceSummary evidence={row.streamEvidence} marginMinutes={marginMinutes} />
         </div>
       </td>
 
       <td className="hidden px-3 py-2 align-top lg:table-cell">
-        <EvidenceSummary evidence={row.streamEvidence} />
+        <EvidenceSummary evidence={row.streamEvidence} marginMinutes={marginMinutes} />
       </td>
 
       <td className="px-3 py-2 align-top">
-        <StreamStateBadge state={row.streamVerified} />
+        <StreamStateBadge state={row.streamVerified} excluded={row.streamExcludedAt !== null} />
+        {row.streamExcludedAt === null ? null : (
+          <span className="mt-1 block max-w-[38ch] text-xs leading-relaxed text-muted">
+            No cuenta ni da objetivos. Verificar el VOD la devuelve al torneo.
+          </span>
+        )}
         {row.streamManualUrl === null ? null : (
           <a
             href={row.streamManualUrl}
@@ -368,9 +392,10 @@ function StreamRow({ row }: { row: AdminMatchStreamRow }) {
 }
 
 /** El tri-estado en una píldora; el color refuerza el rótulo, no lo sustituye. */
-function StreamStateBadge({ state }: { state: boolean | null }) {
-  const value =
-    state === true
+function StreamStateBadge({ state, excluded = false }: { state: boolean | null; excluded?: boolean }) {
+  const value = excluded
+    ? { label: "Excluida", style: "border-loss/40 text-loss" }
+    : state === true
       ? { label: "Verificada", style: "border-win/40 text-win" }
       : state === false
         ? { label: "Sin evidencia", style: "border-loss/40 text-loss" }
@@ -394,11 +419,17 @@ const EVIDENCE_STATUS = {
 
 /**
  * Lo que dejó la comprobación automática: plataformas observadas, la señal de
- * juego o título de la última muestra y cuántas hubo. Se limita a lo que la fila
- * necesita para decidir si hace falta un VOD; el detalle completo está en la
- * partida, no aquí.
+ * juego o título de la última muestra y cuántas hubo. La cobertura se enseña con
+ * el margen que la decide, para que la fila se pueda leer sin abrir la edición;
+ * el detalle completo está en la partida, no aquí.
  */
-function EvidenceSummary({ evidence }: { evidence: AdminMatchStreamRow["streamEvidence"] }) {
+function EvidenceSummary({
+  evidence,
+  marginMinutes,
+}: {
+  evidence: AdminMatchStreamRow["streamEvidence"];
+  marginMinutes: number;
+}) {
   if (evidence === null) {
     return <span className="text-xs text-muted">Sin muestras</span>;
   }
@@ -433,8 +464,23 @@ function EvidenceSummary({ evidence }: { evidence: AdminMatchStreamRow["streamEv
           ? ""
           : ` · última ${formatAbsoluteTime(new Date(evidence.lastCheckedAt))}`}
       </span>
+
+      {evidence.coverage === null ? null : (
+        <span className="text-muted">
+          Sin directo: {formatCoverageMinutes(evidence.coverage.uncoveredMs)} · hueco
+          mayor: {formatCoverageMinutes(evidence.coverage.longestGapMs)} · margen: {marginMinutes} min
+        </span>
+      )}
     </div>
   );
+}
+
+/** Minutos de cobertura, sin decimales cuando es entero. */
+function formatCoverageMinutes(ms: number): string {
+  const minutes = ms / 60_000;
+  const rounded = Number.isInteger(minutes) ? String(minutes) : minutes.toFixed(1);
+
+  return `${rounded} min`;
 }
 
 /** Glifos de las plataformas observadas, decorativos: el estado va en texto. */
@@ -461,6 +507,8 @@ function PlatformMarks({ platforms }: { platforms: ChannelPlatform[] }) {
 
 function emptyTitle(filter: AdminMatchStreamFilter): string {
   switch (filter) {
+    case "excluded":
+      return "No hay partidas excluidas";
     case "missing":
       return "No hay partidas sin evidencia";
     case "unchecked":
@@ -474,6 +522,8 @@ function emptyTitle(filter: AdminMatchStreamFilter): string {
 
 function emptyBody(filter: AdminMatchStreamFilter): string {
   switch (filter) {
+    case "excluded":
+      return "Ninguna partida está excluida por falta de directo en esta edición. Las excluidas aparecen aquí con el tiempo sin emitir y el hueco mayor.";
     case "missing":
       return "La cola de revisión está vacía: todas las partidas comprobadas tienen evidencia de emisión o una revisión manual. Las que se comprueben sin evidencia aparecerán aquí.";
     case "unchecked":

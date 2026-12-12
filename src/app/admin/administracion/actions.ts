@@ -16,7 +16,9 @@ import { normalizeCountrySelection, readCountries, writeCountries } from "@/lib/
 import { db } from "@/lib/db";
 import { logDatabaseFailure } from "@/lib/db-errors";
 import {
+  DEFAULT_STREAM_COVERAGE_MARGIN_MINUTES,
   EDITION_CONFIG_VERSION,
+  MAX_STREAM_COVERAGE_MARGIN_MINUTES,
   isAccentColor,
   isEmblemUrl,
   mergeEditionConfig,
@@ -33,6 +35,7 @@ import { campoSiCambia } from "@/lib/player-fields";
 import { parseEmail } from "@/lib/player-input";
 import { VICTORIAS_ID } from "@/lib/objectives";
 import { disableObjectsMode } from "@/lib/object-awards";
+import { clearStreamExclusions } from "@/lib/streams/match-evidence";
 import { objectsModeActivationBlocked } from "@/lib/objects";
 import { editionEnded, editionStarted, parseMadridLocalInstant } from "@/lib/ranked-match";
 import {
@@ -248,6 +251,45 @@ function amountText(amount: number | null): string | null {
 }
 
 /**
+ * El efecto de que la edición quede con la retransmisión **no** obligatoria
+ * (issue 294): limpia todas las marcas de exclusión por falta de directo y
+ * recalcula, como el apagado del modo de objetos. Idempotente.
+ *
+ * Devuelve la coletilla para el mensaje de éxito, o "" si el modo sigue
+ * encendido.
+ */
+async function streamingDisabledNote(enabled: boolean): Promise<string> {
+  if (enabled) {
+    return "";
+  }
+
+  try {
+    const cleared = await clearStreamExclusions();
+    let recomputeNote = "";
+
+    if (cleared > 0) {
+      try {
+        await recomputeScores();
+        recomputeNote = " La clasificación se ha recalculado.";
+      } catch (error) {
+        logDatabaseFailure("admin/saveEditionConfig/recompute-stream", error);
+        recomputeNote =
+          " El recálculo de la clasificación ha fallado: se pondrá al día en la próxima pasada del sincronizador.";
+      }
+    }
+
+    return ` La retransmisión obligatoria ha quedado apagada y se han quitado las exclusiones por falta de directo (${cleared}).${recomputeNote}`;
+  } catch (error) {
+    logDatabaseFailure("admin/saveEditionConfig/directos", error);
+
+    return " La retransmisión obligatoria ha quedado apagada, pero no se han podido quitar las exclusiones por falta de directo: vuelve a guardar la configuración para reintentarlo.";
+  }
+}
+
+const STREAM_MARGIN_INVALID_ERROR =
+  "El margen sin directo tiene que ser un número entero entre 0 y 120 minutos (vacío = 10).";
+
+/**
  * El efecto de que la configuración de la edición quede con el modo de objetos apagado.
  *
  * Va **fuera** de la transacción que guarda la configuración: el cambio ya está escrito
@@ -344,6 +386,21 @@ export async function saveEditionConfig(
   const prizeAmountRaw = readField(formData, "prizeAmount");
   const prizeNoteRaw = readField(formData, "prizeNote");
   const streamingRequired = readField(formData, "streamingRequired") === "true";
+  const streamCoverageMarginRaw = readField(formData, "streamCoverageMarginMinutes");
+
+  // Vacío = el margen por defecto. Un entero entre 0 y 120 se guarda tal cual
+  // (`mergeEditionConfig` es la red de seguridad); lo demás, error que se dice.
+  let streamCoverageMarginMinutes = DEFAULT_STREAM_COVERAGE_MARGIN_MINUTES;
+
+  if (streamCoverageMarginRaw !== "") {
+    const parsed = Number(streamCoverageMarginRaw);
+
+    if (!Number.isInteger(parsed) || parsed < 0 || parsed > MAX_STREAM_COVERAGE_MARGIN_MINUTES) {
+      return { status: "error", message: STREAM_MARGIN_INVALID_ERROR };
+    }
+
+    streamCoverageMarginMinutes = parsed;
+  }
   const objectsEnabled = readField(formData, "objectsEnabled") === "true";
   const emblemUrlRaw = readField(formData, "emblemUrl");
   const accentColorRaw = readField(formData, "accentColor");
@@ -377,6 +434,7 @@ export async function saveEditionConfig(
     name,
     prize: { amount: prizeAmount, note: prizeNoteRaw === "" ? null : prizeNoteRaw },
     streamingRequired,
+    streamCoverageMarginMinutes,
     objectsEnabled,
     branding: {
       emblemUrl: emblemUrlRaw === "" ? null : emblemUrlRaw,
@@ -446,6 +504,12 @@ export async function saveEditionConfig(
       "retransmisión obligatoria",
     ),
     ...campoSiCambia(
+      String(actual.streamCoverageMarginMinutes),
+      String(despues.streamCoverageMarginMinutes),
+      "streamCoverageMarginMinutes",
+      "margen sin directo (minutos)",
+    ),
+    ...campoSiCambia(
       boolText(actual.objectsEnabled),
       boolText(despues.objectsEnabled),
       "objectsEnabled",
@@ -469,14 +533,19 @@ export async function saveEditionConfig(
     // Aunque no haya nada que guardar, si el modo está apagado se reintenta su efecto:
     // es idempotente y es lo que repara un desbloqueo que falló en un guardado anterior.
     const objectsNote = despues.objectsEnabled ? "" : await objectsDisabledNote();
+    const streamingNote = await streamingDisabledNote(despues.streamingRequired);
 
     if (objectsNote !== "") {
       revalidatePath("/admin/objetos");
     }
 
+    if (streamingNote !== "") {
+      revalidatePath("/admin/directos");
+    }
+
     return {
       status: "success",
-      message: `No había ningún cambio que guardar en la configuración de la edición.${objectsNote}`,
+      message: `No había ningún cambio que guardar en la configuración de la edición.${objectsNote}${streamingNote}`,
     };
   }
 
@@ -499,6 +568,7 @@ export async function saveEditionConfig(
   // Apagar el modo tiene efecto inmediato y va **fuera** de la transacción: la
   // configuración ya está guardada y esto es su consecuencia, no parte del guardado.
   const objectsNote = despues.objectsEnabled ? "" : await objectsDisabledNote();
+  const streamingNote = await streamingDisabledNote(despues.streamingRequired);
 
   // El nombre, el premio y la marca salen en la web pública; el color de acento, como
   // variable CSS del layout. El panel de objetos conserva su histórico aunque el modo
@@ -512,7 +582,7 @@ export async function saveEditionConfig(
     status: "success",
     message: `Se ha guardado la configuración de la edición. Campos: ${cambios
       .map((cambio) => cambio.etiqueta)
-      .join(", ")}.${objectsNote}`,
+      .join(", ")}.${objectsNote}${streamingNote}`,
   };
 }
 

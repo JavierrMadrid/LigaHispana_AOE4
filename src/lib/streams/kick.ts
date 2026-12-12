@@ -50,6 +50,8 @@ export type KickStreamDetails = {
   live: boolean | null;
   gameName: string | null;
   title: string | null;
+  /** Cuándo empezó la sesión, si Kick lo publica; `null` si no lo trae o no vale. */
+  startedAt: string | null;
 };
 
 function text(value: unknown): string | null {
@@ -84,27 +86,40 @@ function readCategory(livestream: Record<string, unknown>): string | null {
 }
 
 /**
- * Lee el estado de emisión, la categoría y el título de la respuesta del canal.
+ * Cuándo empezó la sesión, leído de su `started_at`.
+ *
+ * El campo no está documentado, así que se acepta solo si es una fecha legible: un
+ * valor raro se descarta y la cobertura no infiere nada hacia atrás.
+ */
+function readStartedAt(record: Record<string, unknown>): string | null {
+  const value = record.started_at;
+
+  return typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null;
+}
+
+/**
+ * Lee el estado de emisión, la categoría, el título y el inicio de la sesión.
  *
  * Es defensiva porque el endpoint no está documentado: un payload con una forma rara
  * devuelve `live: null` (no se sabe) en vez de inventar un "no está".
  */
 export function readKickStreamDetails(payload: unknown): KickStreamDetails {
   if (!isRecord(payload)) {
-    return { live: null, gameName: null, title: null };
+    return { live: null, gameName: null, title: null, startedAt: null };
   }
 
   const livestream = payload.livestream;
 
   if (isRecord(livestream) && typeof livestream.is_live === "boolean") {
     if (!livestream.is_live) {
-      return { live: false, gameName: null, title: null };
+      return { live: false, gameName: null, title: null, startedAt: null };
     }
 
     return {
       live: true,
       gameName: readCategory(livestream),
       title: text(livestream.session_title) ?? text(livestream.title),
+      startedAt: readStartedAt(livestream),
     };
   }
 
@@ -115,10 +130,11 @@ export function readKickStreamDetails(payload: unknown): KickStreamDetails {
       title: isRecord(livestream)
         ? (text(livestream.session_title) ?? text(livestream.title))
         : null,
+      startedAt: isRecord(livestream) ? readStartedAt(livestream) : readStartedAt(payload),
     };
   }
 
-  return { live: null, gameName: null, title: null };
+  return { live: null, gameName: null, title: null, startedAt: null };
 }
 
 /**
@@ -147,7 +163,7 @@ export async function getKickStreamDetails(
     // llamante escribe `false` y deja de preguntar cada cinco minutos. El resto se
     // propaga para que el resumen registre el motivo literal.
     if (error instanceof StreamsError && error.status === 404) {
-      return { live: false, gameName: null, title: null };
+      return { live: false, gameName: null, title: null, startedAt: null };
     }
 
     throw error;

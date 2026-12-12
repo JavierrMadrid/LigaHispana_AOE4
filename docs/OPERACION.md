@@ -251,6 +251,7 @@ cualquiera se cumple:
 | Summaries rellenados | `summaries.fetched > 0` (cambian APM, edad y aldeanos) |
 | Premios de objeto creados | `syncDailyObjectAwards().created > 0` |
 | Partidas excluidas por un objeto | `applyObjectBlocks() > 0` (dejan de puntuar) |
+| Partidas excluidas por falta de directo | `streamMatchesExcluded > 0` de la pasada (dejan de puntuar) |
 | Pool de mapas nuevo | `mapPool.status === "updated"` (`por-tierra-y-agua`) |
 | Metadatos de jugador cambiados | `ladder.playersChanged + perfiles cambiados` |
 | Cambio en el número de aprobados | `playersRanked` de `scoring.lastRun` frente al roster |
@@ -1093,13 +1094,10 @@ npm run alerts:cutoffs -- --show
   cada pasada no inserta nada. Apagar el interruptor no borra las alertas ya escritas. Al **encenderlo**,
   los avisos aparecen en la siguiente evaluación que cubra a cada jugador: una pasada sin partidas
   nuevas evalúa a todos los aprobados, y el informe de alertas fuerza una completa.
-- **`MATCH_WITHOUT_STREAM_EVIDENCE`** es la otra condicional y es **por partida**: con la
-  retransmisión obligatoria, un aprobado **con canal** cuya partida se comprobó y quedó
-  `Match.streamVerified = false`. Lleva `anchorGameId`, `count: 0`, `threshold: 1` y en `details` el
-  `matchId`, el rival y las plataformas muestreadas. No se crea si el jugador no tiene canal (esa es
-  `NO_STREAM_CHANNEL`) ni si la partida quedó `null` (sin comprobar). Su dedupe incluye el `gameId`, así
-  que hay una fila por partida. Al deshacer una verificación manual que vuelve a `false`, la alerta se
-  reevalúa para el jugador.
+- **`MATCH_WITHOUT_STREAM_EVIDENCE`** es **legado** (issue 294): ya no se calcula. Su caso es ahora
+  la exclusión de la partida por falta de directo (`Match.streamExcludedAt`), que sale del filtro de
+  clasificatorias y no genera ninguna alerta. La fila histórica sigue en `Alert` (*append-only*) y
+  el panel la etiqueta y la resume como antes.
 - **Solo se publica la edición activa**: la pestaña y el informe filtran
   `Alert.createdAt >= window.from` de la ventana del ruleset de puntos, sin cota superior. Las filas
   anteriores se conservan en `Alert` (*append-only*) pero dejan de mostrarse al avanzar la ventana, así
@@ -1248,25 +1246,35 @@ ni avisa.
     `live_other` (en directo sin señal del juego) u `offline`. El array se acota a **24** y conserva
     las de `live_aoe4`.
 - **Resolución al terminar.** `true` si hubo una muestra `live_aoe4`; `false` si se comprobó y no la
-  hubo; `null` si no hay ninguna muestra (no se llegó a mirar). **Solo `false` genera la alerta**
-  `MATCH_WITHOUT_STREAM_EVIDENCE`; una partida sin comprobar no acusa a nadie. Esto evita además que
-  el primer despliegue marque de golpe todo el histórico. La alerta es `MATCH_DETECTED` y una por
-  partida, no bloquea puntos ni clasificación y no se crea si el jugador no tiene canal (para eso está
-  `NO_STREAM_CHANNEL`).
+  hubo; `null` si no hay ninguna muestra (no se llegó a mirar). Con la retransmisión obligatoria, la
+  misma resolución aplica la **exclusión por falta de directo** (issue 294): queda excluida si no
+  hubo ninguna muestra en directo o si el tiempo sin emitir dentro de la partida supera el margen
+  `streamCoverageMarginMinutes` (defecto 10, entero 0-120); sin ninguna muestra nunca se excluye. La
+  cobertura se **acumula por intervalos** en `streamEvidence.coverage` (no se recalcula desde el array
+  acotado de muestras): cada muestra y cada cierre de partida suman el tramo desde el cursor, con los
+  huecos que cruzan el inicio de la partida contados solo desde que esta empezó. La primera muestra en
+  directo cubre desde el inicio de la sesión cuando la plataforma lo publica (Twitch y YouTube; Kick
+  cuando lo trae). La partida excluida
+  no puntúa ni da objetivos y no genera ninguna alerta. Esto evita además que el primer despliegue
+  marque de golpe todo el histórico.
 - **Revisión manual.** El admin puede marcar una partida como emitida con un VOD desde la Server
   Action `verifyMatchStream` (enlace `http(s)`): escribe `streamVerified = true`, el enlace y el
-  instante, y deja `MATCH_STREAM_VERIFIED` en `AdminAction`. La acción es **reversible**: deshacerla
-  devuelve `streamVerified` al valor anterior y limpia el VOD. La evidencia automática nunca pisa una
-  verificación manual.
+  instante, quita la marca de exclusión si la partida estaba excluida (y recalcula: vuelve a contar)
+  y deja `MATCH_STREAM_VERIFIED` en `AdminAction` con el valor anterior de ambas marcas. La acción
+  es **reversible**: deshacerla devuelve `streamVerified` y `streamExcludedAt` a lo que tenían y
+  limpia el VOD. La evidencia automática nunca pisa una verificación manual. Apagar la retransmisión
+  obligatoria en Administración limpia todas las exclusiones por falta de directo y recalcula.
 - **Rastro.** `SyncRunTrace` y el resumen de la pasada llevan `streamEvidenceChecked`,
   `streamEvidenceSamples`, `streamEvidenceVerified`, `streamEvidenceWithout` y
-  `streamEvidenceError`. Un fallo **no** mueve `lastSuccessAt`: no poder comprobar un directo no ha
+  `streamEvidenceError` y `streamEvidenceExcluded` (partidas excluidas por falta de directo en la
+  pasada). Un fallo **no** mueve `lastSuccessAt`: no poder comprobar un directo no ha
   parado ninguna partida.
 - **Idioma de la emisión.** La norma de `/reglas` exige que más del 50 % sea hablado en español (issue 272) y la inscripción en modo streamers lo anuncia antes de inscribirse. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mide el idioma, así que un directo en otro idioma no deja la partida sin verificar ni genera alerta nueva.
 - **Título de la emisión.** La norma de `/reglas` exige `#LaLigaHispana` en el título (issue 283) y recomienda el comando `!laligahispana` en el chat del canal. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mira el título en Twitch ni en Kick (usa la categoría) y en YouTube lo usa solo como señal del juego, así que un título sin el hashtag no deja la partida sin verificar ni genera alerta nueva.
 - **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo y,
-  en Twitch/Kick, con la categoría del juego), no sanciona, no bloquea puntos y no publica la evidencia
-  en la web pública. La prueba real es el VOD o la revisión manual.
+  en Twitch/Kick, con la categoría del juego), no sanciona a nadie y no publica la evidencia en la web
+  pública. La consecuencia automática es la exclusión de la partida si el canal estuvo sin emitir más
+  que el margen; la prueba real es el VOD o la revisión manual.
 
 ## Pool de mapas
 

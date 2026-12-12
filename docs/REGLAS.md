@@ -121,11 +121,15 @@ interruptor de la configuración (`Setting["edition.config"]`). Cuando lo es:
   y, en Twitch y Kick, con categoría de Age of Empires IV. YouTube no publica categoría de juego y usa
   el título como señal.
 - Al terminar, la partida queda **verificada** (alguna muestra válida), **sin evidencia** (se comprobó
-  y no la hubo) o **sin comprobar** (no se llegó a mirar). Solo las "sin evidencia" avisan.
+  y no la hubo) o **sin comprobar** (no se llegó a mirar). Si el tiempo sin emitir dentro de la partida
+  supera el margen configurado, o no hubo ninguna muestra en directo, la partida queda **excluida**
+  y no puntúa; sin ninguna muestra nunca se excluye. No se genera ninguna alerta por esto: la
+  consecuencia es la propia exclusión.
 - La evidencia automática **no prueba** que se viera la partida concreta: prueba que el canal estaba
   emitiendo. La prueba real es el VOD o la revisión manual del admin en **Directos** (`/admin/directos`),
   que marca la partida como emitida y deja rastro reversible en el historial de acciones.
-- Fuera de la revisión, la falta de evidencia **no bloquea puntos ni clasificación**.
+- La exclusión se deshace verificando el VOD a mano en Directos: la partida vuelve a contar.
+  Apagar la retransmisión obligatoria quita todas las exclusiones por falta de directo.
 
 Cuando el interruptor está apagado, la norma se queda sin alertas y la controla la organización, que es
 el estado por defecto. La página `/reglas` lista la norma **solo** cuando la edición la exige: apagada,
