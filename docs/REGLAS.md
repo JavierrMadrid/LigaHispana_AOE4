@@ -39,8 +39,8 @@ Lo que hace falta para inscribirse.
 
 Ventanas con **multiplicador de puntos**. Se definen **antes de que empiece el torneo**: desde la fecha
 de inicio del torneo el calendario queda cerrado y no se puede crear, editar ni borrar ningún evento.
-El calendario completo se publica en `/reglas`: nombre, instrucciones, fechas en hora de Madrid,
-multiplicador y requisito de Discord.
+El calendario completo se publica en `/reglas`: nombre, instrucciones, fechas en hora de Madrid
+y multiplicador.
 
 | Regla | Cómo se controla |
 |---|---|
@@ -48,7 +48,6 @@ multiplicador y requisito de Discord.
 | El multiplicador se aplica **solo a los puntos por victoria**: no toca las derrotas, los objetivos ni las partidas que no cuentan. | Motor |
 | Cobra el multiplicador toda partida clasificatoria que **empiece** dentro de la ventana. | Motor |
 | Dos eventos **no pueden solaparse** ni salirse de la ventana del torneo. | Panel (validación al guardar) |
-| Un evento puede exigir **estar en el servidor de Discord**: solo cobran el multiplicador quienes estén dentro cuando empieza el evento. A quien se aprueba con el evento ya en marcha se le comprueba al aprobarse, y la elegibilidad no se revisa: solo crece. | Motor |
 | El evento se anuncia en el banner de la web pública mientras su ventana está en curso. | Web |
 
 El bot avisa por Discord **24, 12 y 1 hora antes** de cada evento, y el aviso de comienzo del torneo

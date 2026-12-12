@@ -217,15 +217,6 @@ export default async function RulesPage() {
                 Cuenta toda partida clasificatoria que empiece dentro de la ventana.
               </p>
               <p>
-                Algunos eventos exigen{" "}
-                <strong className="font-semibold text-foreground">
-                  estar en el servidor de Discord
-                </strong>{" "}
-                del torneo: solo cobran el multiplicador quienes estén dentro cuando
-                empieza el evento. A quien se aprueba con el evento ya en marcha se le
-                comprueba al aprobarse.
-              </p>
-              <p>
                 El bot del torneo avisa en Discord 24, 12 y 1 hora antes de cada evento,
                 y el aviso de comienzo del torneo incluye el calendario.
               </p>
@@ -267,14 +258,6 @@ export default async function RulesPage() {
                       {event.description !== null ? (
                         <p className="mt-3">
                           {event.description}
-                        </p>
-                      ) : null}
-
-                      {event.discordRequired ? (
-                        <p className="mt-3">
-                          <span className="inline-block rounded-full border border-accent/40 px-2 py-0.5 text-xs text-accent">
-                            Requiere estar en Discord al empezar
-                          </span>
                         </p>
                       ) : null}
                     </li>
