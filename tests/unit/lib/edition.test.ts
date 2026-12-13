@@ -85,6 +85,7 @@ describe("la clave y los valores por defecto", () => {
     expect(DEFAULT_EDITION_CONFIG.prize).toEqual({ amount: null, note: null });
     expect(DEFAULT_EDITION_CONFIG.streamingRequired).toBe(false);
     expect(DEFAULT_EDITION_CONFIG.objectsEnabled).toBe(false);
+    expect(DEFAULT_EDITION_CONFIG.streamCoverageMarginMinutes).toBe(10);
     expect(DEFAULT_EDITION_CONFIG.branding).toEqual({ emblemUrl: null, accentColor: null });
   });
 });
@@ -95,6 +96,32 @@ describe("mergeEditionConfig: lo que se puede configurar", () => {
 
     expect(warnings).toEqual([]);
     expect(config).toEqual(DEFAULT_EDITION_CONFIG);
+  });
+
+  it("el margen sin directo por defecto es 10 y un valor en rango se conserva", () => {
+    expect(mergeEditionConfig(VALIDO).config.streamCoverageMarginMinutes).toBe(10);
+
+    for (const valor of [0, 1, 10, 45, 120]) {
+      const { config, warnings } = mergeEditionConfig({
+        ...VALIDO,
+        streamCoverageMarginMinutes: valor,
+      });
+
+      expect(config.streamCoverageMarginMinutes).toBe(valor);
+      expect(warnings).toEqual([]);
+    }
+  });
+
+  it("un margen sin directo fuera de rango cae al defecto con aviso", () => {
+    for (const valor of [-1, 121, 1.5, "10", null]) {
+      const { config, warnings } = mergeEditionConfig({
+        ...VALIDO,
+        streamCoverageMarginMinutes: valor,
+      });
+
+      expect(config.streamCoverageMarginMinutes).toBe(10);
+      expect(warnings.some((aviso) => aviso.includes("streamCoverageMarginMinutes"))).toBe(true);
+    }
   });
 
   it("el documento por defecto se puede volver a guardar sin avisos", () => {
@@ -389,6 +416,7 @@ describe("writeEditionConfig", () => {
     name: "Liga Hispana 2027",
     prize: { amount: 500, note: "Reparto 60/25/15" },
     streamingRequired: true,
+    streamCoverageMarginMinutes: 10,
     objectsEnabled: true,
     branding: { emblemUrl: "/ediciones/2027/emblema.png", accentColor: "#e2b714" },
   };

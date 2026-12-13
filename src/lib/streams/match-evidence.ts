@@ -3,11 +3,18 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { PlayerStatus } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
+import { readEditionConfig } from "@/lib/edition";
 import { countsWithinWindow } from "@/lib/ranked-match";
 import { normalizeKickChannel, normalizeTwitchChannel, normalizeYoutubeChannel } from "@/lib/stream-channels";
 import { hasStreamChannel } from "@/lib/alerts/rules";
 import type { StreamCheckDetail } from "./refresh";
 import { getTwitchStreamDetails } from "./twitch";
+import {
+  advanceStreamCoverageBatch,
+  closeStreamCoverage,
+  streamCoverageExcludes,
+  streamEvidenceFailsGameSignal,
+} from "./coverage";
 import {
   appendStreamEvidenceSample,
   classifyStreamSample,
@@ -58,6 +65,8 @@ export type MatchStreamEvidenceResult = {
   verified: number;
   /** De las resueltas, las que se comprobaron y no tenían evidencia válida. */
   withoutEvidence: number;
+  /** De las resueltas, las excluidas por falta de directo (issue 294). */
+  excluded: number;
   warnings: string[];
 };
 
@@ -128,6 +137,7 @@ export async function captureMatchStreamEvidence(options: {
     resolved: 0,
     verified: 0,
     withoutEvidence: 0,
+    excluded: 0,
     warnings: [],
   };
 
@@ -254,6 +264,7 @@ export async function captureMatchStreamEvidence(options: {
           live: detail.live,
           gameName: null,
           title: detail.title,
+          startedAt: detail.startedAt,
           status: classifyStreamSample({
             platform: "youtube",
             live: detail.live,
@@ -274,6 +285,7 @@ export async function captureMatchStreamEvidence(options: {
           live: detail.live,
           gameName: detail.gameName,
           title: detail.title,
+          startedAt: detail.startedAt,
           status: classifyStreamSample({
             platform: "kick",
             live: detail.live,
@@ -290,6 +302,15 @@ export async function captureMatchStreamEvidence(options: {
 
     let evidence = readMatchStreamEvidence(match.streamEvidence);
 
+    // La cobertura se acumula por intervalos a medida que llegan las muestras
+    // (issue 294): el array guardado se acota a 24 y perdería el total en
+    // partidas largas. Las de esta pasada comparten `at` y van en un solo lote:
+    // el orden Twitch → YouTube → Kick no puede convertir un tramo cubierto en
+    // un hueco.
+    let coverage = evidence?.coverage ?? null;
+
+    coverage = advanceStreamCoverageBatch(coverage, samples, match.startedAt);
+
     for (const sample of samples) {
       evidence = appendStreamEvidenceSample(evidence, sample);
     }
@@ -297,6 +318,8 @@ export async function captureMatchStreamEvidence(options: {
     if (evidence === null) {
       continue;
     }
+
+    evidence = { ...evidence, coverage };
 
     try {
       await db.match.update({
@@ -318,6 +341,12 @@ export async function captureMatchStreamEvidence(options: {
   const windowFrom = new Date(options.window.from);
   const windowTo =
     options.window.to === null ? null : new Date(options.window.to);
+
+  // El margen sale de la configuración de la edición, una vez por pasada. Si
+  // el documento no se puede leer, la captura falla como hasta ahora y no
+  // escribe nada: no se excluye a ciegas.
+  const edition = await readEditionConfig();
+  const marginMs = edition.streamCoverageMarginMinutes * 60_000;
 
   const finished = await db.match.findMany({
     where: {
@@ -368,10 +397,56 @@ export async function captureMatchStreamEvidence(options: {
       continue;
     }
 
+    // La cobertura se cierra con el fin de la partida (issue 294). Una fila
+    // ya resuelta antes del despliegue no tiene `coverage` y no se toca: la
+    // resolución no reabre filas con `streamVerified` informado.
+    const finishedAt = match.finishedAt;
+    const coverage = evidence?.coverage ?? null;
+    const closed =
+      coverage === null || finishedAt === null
+        ? coverage
+        : closeStreamCoverage(coverage, finishedAt, match.startedAt);
+
+    // Dos motivos independientes excluyen la partida: el total sin directo
+    // supera el margen, o las muestras nunca vieron la señal del juego. La
+    // señal sale del acumulado de la cobertura cuando existe, porque el array
+    // de muestras se recorta y puede haber perdido un directo de YouTube; sin
+    // el campo (cobertura antigua o ilegible) se decide con las muestras.
+    const signalFailed =
+      closed === null || closed.sawGameSignal === undefined
+        ? evidence !== null && streamEvidenceFailsGameSignal(evidence.samples)
+        : !closed.sawGameSignal;
+
+    const excluded =
+      finishedAt !== null &&
+      (streamCoverageExcludes(closed, {
+        startedAt: match.startedAt,
+        finishedAt,
+        marginMs,
+      }) === true ||
+        signalFailed);
+
     try {
+      const data: {
+        streamVerified: boolean;
+        streamEvidence?: Prisma.InputJsonObject;
+        streamExcludedAt?: Date | null;
+      } = { streamVerified: value };
+
+      if (evidence !== null && closed !== null) {
+        data.streamEvidence = toInputJson({
+          ...evidence,
+          coverage: closed,
+        } as MatchStreamEvidence);
+      }
+
+      if (finishedAt !== null) {
+        data.streamExcludedAt = excluded ? now : null;
+      }
+
       const updated = await db.match.updateMany({
         where: { id: match.id, streamVerified: null, streamManualAt: null },
-        data: { streamVerified: value },
+        data,
       });
 
       if (updated.count === 0) {
@@ -385,6 +460,10 @@ export async function captureMatchStreamEvidence(options: {
       } else {
         result.withoutEvidence += 1;
       }
+
+      if (excluded === true) {
+        result.excluded += 1;
+      }
     } catch (error) {
       result.warnings.push(
         `No se ha podido resolver la evidencia de la partida ${match.gameId}: ${toErrorMessage(error)}`,
@@ -393,4 +472,20 @@ export async function captureMatchStreamEvidence(options: {
   }
 
   return result;
+}
+
+/**
+ * Quita todas las marcas de exclusión por falta de directo (issue 294).
+ *
+ * Es el efecto de apagar el modo streamers: la clasificación vuelve a ser
+ * como si la regla no hubiera existido. Devuelve cuántas filas limpió, para
+ * que quien llama sepa si tiene que recalcular.
+ */
+export async function clearStreamExclusions(): Promise<number> {
+  const cleared = await db.match.updateMany({
+    where: { streamExcludedAt: { not: null } },
+    data: { streamExcludedAt: null },
+  });
+
+  return cleared.count;
 }

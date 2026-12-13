@@ -200,8 +200,9 @@ modo streamers activo, el motor guarda por partida si el canal estaba en directo
 categoría de Age of Empires IV. El listado separa **sin comprobar** (`null`), **sin evidencia**
 (`false`, la cola de revisión) y **verificada** (`true`), y cada fila permite pegar el VOD y marcar la
 partida como emitida; la revisión queda en el historial de acciones y se puede deshacer. La evidencia
-automática no prueba que se viera la partida concreta: la prueba es el VOD o la revisión manual. La
-falta de evidencia no resta puntos ni bloquea la clasificación.
+automática no prueba que se viera la partida concreta: la prueba es el VOD o la revisión manual.
+Una partida cuyo canal estuvo sin emitir más minutos que el margen, o que en Twitch/Kick nunca emitió
+Age of Empires IV, deja de puntuar (issue 294); verificar el VOD la devuelve al torneo.
 
 La pestaña **Objetos** (`/admin/objetos`) supervisa los objetos utilizables: cada tarjeta
 enseña el objeto pendiente y el estado del privado de su portador —enviado, sin cuenta de Discord o

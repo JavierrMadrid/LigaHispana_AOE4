@@ -139,9 +139,9 @@ organización; las demás las comprueba la organización.
 | Norma | Cómo se controla |
 |---|---|
 | **Cuenta real y personal**: no se admiten cuentas *smurf* (alternativas o de segunda cuenta). | Organización |
-| **Partidas de posicionamiento**: hay que haber completado las **5 partidas de posicionamiento** de ranked 1v1 de la temporada actual. | Organización |
+| **Partidas de posicionamiento**: hay que haber completado las **5 partidas de posicionamiento** de ranked 1v1 de la temporada actual **o de la anterior**. | Organización |
 | **Presencia en Discord**: permanecer en el servidor del torneo durante todo el torneo. | Alerta de Discord fuera del servidor |
-| **Retransmisión en directo**: declarar al menos un canal de Twitch, YouTube o Kick y emitir las partidas del torneo en directo por alguno de ellos. | Organización; alerta de participante sin canal y alerta de partida sin evidencia **cuando la edición la exige** |
+| **Retransmisión en directo**: declarar al menos un canal de Twitch, YouTube o Kick y emitir las partidas del torneo en directo por alguno de ellos, con más del 50 % de la emisión hablado en español y `#LaLigaHispana` en el título de la emisión. Como recomendación, el comando `!laligahispana` en el chat del canal. | Organización; alerta de participante sin canal y alerta de partida sin evidencia **cuando la edición la exige** |
 | **Historial público**: mantener el historial de partidas de la cuenta en público. | Alerta de historial no público |
 | **Jugar hasta el final**: no abandonar ni perder a propósito para manipular el elo. | Alerta de partidas cortas |
 | **Sin rivales repetidos**: no repetir rival en 1v1 para acumular victorias. | Alerta de rival repetido |
@@ -166,15 +166,22 @@ interruptor de la configuración (`Setting["edition.config"]`). Cuando lo es:
 | Alta de la organización | Los mismos tres canales. |
 | Aprobación | Los tres canales o el `twitchUrl` que publica AoE4World como respaldo. |
 
+- **Idioma de la emisión**: más del 50 % debe ser hablado en español. Es una obligación de la norma: la organización la comprueba al revisar el directo o el VOD; la evidencia automática no la mide y no bloquea la verificación de una partida por el idioma.
+- **Título de la emisión**: debe incluir `#LaLigaHispana`. Es una obligación de la norma: la organización lo comprueba al revisar el directo o el VOD; la evidencia automática no lo exige para dar la partida por verificada. Como recomendación, sin obligación, se sugiere añadir el comando `!laligahispana` al chat del canal, para que quien vea el directo sepa que está siguiendo la liga.
 - El motor guarda **evidencia automática por partida**: si el canal estaba en directo durante la partida
   y, en Twitch y Kick, con categoría de Age of Empires IV. YouTube no publica categoría de juego y usa
   el título como señal.
 - Al terminar, la partida queda **verificada** (alguna muestra válida), **sin evidencia** (se comprobó
-  y no la hubo) o **sin comprobar** (no se llegó a mirar). Solo las "sin evidencia" avisan.
+  y no la hubo) o **sin comprobar** (no se llegó a mirar). Si el tiempo total sin emitir dentro de la
+  partida supera el margen configurado, si no hubo ninguna muestra en directo, o si en Twitch/Kick
+  nunca se le vio emitiendo Age of Empires IV (en YouTube basta estar en directo), la partida queda
+  **excluida** y no puntúa; sin ninguna muestra nunca se excluye. No se genera ninguna alerta por esto: la
+  consecuencia es la propia exclusión.
 - La evidencia automática **no prueba** que se viera la partida concreta: prueba que el canal estaba
   emitiendo. La prueba real es el VOD o la revisión manual del admin en **Directos** (`/admin/directos`),
   que marca la partida como emitida y deja rastro reversible en el historial de acciones.
-- Fuera de la revisión, la falta de evidencia **no bloquea puntos ni clasificación**.
+- La exclusión se deshace verificando el VOD a mano en Directos: la partida vuelve a contar.
+  Apagar la retransmisión obligatoria quita todas las exclusiones por falta de directo.
 
 Cuando el interruptor está apagado, la norma se queda sin alertas y la controla la organización, que es
 el estado por defecto. La página `/reglas` lista la norma **solo** cuando la edición la exige: apagada,

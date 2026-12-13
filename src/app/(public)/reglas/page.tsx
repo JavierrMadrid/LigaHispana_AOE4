@@ -662,7 +662,7 @@ export default async function RulesPage() {
                   Partidas de posicionamiento.
                 </strong>{" "}
                 Hay que haber completado las 5 partidas de posicionamiento de{" "}
-                <em>ranked</em> 1vs1 de la temporada actual.
+                <em>ranked</em> 1vs1 de la temporada actual o de la anterior.
               </li>
               <li>
                 <strong className="font-semibold text-foreground">
@@ -682,10 +682,25 @@ export default async function RulesPage() {
                   </strong>{" "}
                   Es obligatorio declarar al menos un canal de Twitch, YouTube o
                   Kick y emitir las partidas del torneo en directo por alguno de
-                  ellos. La organización comprueba que el canal esté emitiendo
-                  durante las partidas, con Age of Empires IV cuando la plataforma
-                  publica la categoría, y revisa el VOD en los casos sin evidencia
-                  automática.
+                  ellos. Más del 50 % de la emisión debe ser hablado en español.
+                  El título de la emisión debe incluir{" "}
+                  <code className="font-mono text-[0.92em] font-semibold text-foreground">
+                    #LaLigaHispana
+                  </code>
+                  : es la obligación que identifica el directo como del torneo.
+                  Como recomendación, añade el comando{" "}
+                  <code className="font-mono text-[0.92em] font-semibold text-foreground">
+                    !laligahispana
+                  </code>{" "}
+                  al chat de tu canal, para que quien vea el directo sepa que está
+                  siguiendo la liga. La organización comprueba que el canal esté
+                  emitiendo durante las partidas, con Age of Empires IV cuando la
+                  plataforma publica la categoría. Una partida deja de contar para
+                  el torneo si el canal estuvo sin emitir dentro de ella más minutos
+                  de los tolerados, si nunca se le vio en directo, o si en Twitch o
+                  Kick se emitió otro juego y no pasó por Age of Empires IV (en
+                  YouTube basta con estar en directo). Revisar el VOD puede
+                  devolverla al torneo.
                 </li>
               ) : null}
               <li id="historial" className="league-doc-section">
@@ -727,7 +742,7 @@ export default async function RulesPage() {
               recogidos en este reglamento (manipulación del elo, rivales
               repetidos, historial no público, partidas que no llegan y{" "}
               {streamingRequired
-                ? "ausencia del Discord, falta de canal de directo o partidas sin evidencia de emisión"
+                ? "ausencia del Discord o falta de canal de directo"
                 : "ausencia del Discord"}
               ). Las alertas son avisos para
               que la organización revise cada caso: no son sanciones automáticas y

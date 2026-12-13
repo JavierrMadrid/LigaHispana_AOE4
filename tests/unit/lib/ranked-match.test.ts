@@ -486,28 +486,71 @@ describe("la exclusión por desventaja de objeto", () => {
   });
 });
 
+describe("la exclusión por falta de directo", () => {
+  const partida = (overrides: Partial<Parameters<typeof countsAsRanked>[0]> = {}) => ({
+    mode: "rm_solo",
+    result: "WIN" as const,
+    startedAt: new Date("2026-09-21T10:00:00.000Z"),
+    finishedAt: new Date("2026-09-21T10:30:00.000Z"),
+    revertedAt: null,
+    streamExcludedAt: null,
+    ...overrides,
+  });
+
+  it("una partida con la marca de falta de directo no cuenta", () => {
+    expect(
+      countsAsRanked(
+        partida({ streamExcludedAt: new Date("2026-09-21T10:31:00.000Z") }),
+        VENTANA,
+        null,
+        SIN_CORTES,
+      ),
+    ).toBe(false);
+  });
+
+  it("sin marca, o con el campo ausente, la partida cuenta igual", () => {
+    const { streamExcludedAt, ...sinCampo } = partida();
+
+    expect(streamExcludedAt).toBeNull();
+    expect(countsAsRanked(partida(), VENTANA, null, SIN_CORTES)).toBe(true);
+    expect(countsAsRanked(sinCampo, VENTANA, null, SIN_CORTES)).toBe(true);
+  });
+
+  it("`classificatoryWhere` no lleva la marca de directo: el historial la lista con 0 puntos", () => {
+    const where = classificatoryWhere(["rm_solo"], VENTANA, null);
+
+    expect(where).not.toHaveProperty("streamExcludedAt");
+    expect(where).not.toHaveProperty("excludedByAwardId");
+    expect(where).not.toHaveProperty("revertedAt");
+  });
+});
+
 describe("las tres traducciones dicen lo mismo", () => {
-  it("`classificatoryWhere` es `rankedMatchWhere` menos la marca de revertida", () => {
+  it("`classificatoryWhere` es `rankedMatchWhere` menos las marcas de revertida y de directo", () => {
     // La diferencia entre las dos es deliberada: el historial del panel tiene que
-    // *enseñar* las revertidas y el motor no puede contarlas. La marca de objeto
-    // no se quita porque no está en la regla: una partida excluida por una
-    // desventaja cuenta para todo menos para los puntos de victoria.
+    // *enseñar* las revertidas y las excluidas por falta de directo, y el motor no
+    // puede contarlas. La marca de objeto no se quita porque no está en la regla:
+    // una partida excluida por una desventaja cuenta para todo menos para los
+    // puntos de victoria. Y es la única diferencia, también con el corte puesto:
+    // los dos filtros llevan el mismo `registeredAt`.
     for (const registeredAt of [null, new Date("2026-09-20T12:00:00.000Z")]) {
       const completa = rankedMatchWhere(["rm_solo"], VENTANA, registeredAt);
-      const { revertedAt, ...clasificatoria } = completa;
+      const { revertedAt, streamExcludedAt, ...clasificatoria } = completa;
 
       expect(revertedAt).toBeNull();
+      expect(streamExcludedAt).toBeNull();
       expect(clasificatoria).toEqual(classificatoryWhere(["rm_solo"], VENTANA, registeredAt));
     }
   });
 
-  it("el filtro trae familia, partida resuelta, corte y la marca de revertida", () => {
+  it("el filtro trae familia, partida resuelta, corte, la marca de revertida y la de directo", () => {
     expect(rankedMatchWhere(["rm_solo", "rm_team"], VENTANA, null)).toEqual({
       mode: { in: ["rm_solo", "rm_team"] },
       result: { not: null },
       finishedAt: { not: null },
       startedAt: { gte: new Date("2026-09-15T00:00:00.000Z"), lt: new Date("2026-10-15T00:00:00.000Z") },
       revertedAt: null,
+      streamExcludedAt: null,
     });
   });
 
@@ -538,7 +581,7 @@ describe("las tres traducciones dicen lo mismo", () => {
     });
   });
 
-  it("el predicado SQL lleva las mismas seis condiciones (y ninguna de equipos sin cortes)", () => {
+  it("el predicado SQL lleva las mismas siete condiciones (y ninguna de equipos sin cortes)", () => {
     const sql = rankedMatchSql(
       Prisma.sql`m`,
       Prisma.sql`p`,
@@ -552,7 +595,7 @@ describe("las tres traducciones dicen lo mismo", () => {
 
     expect(sql.sql).toBe(
       'm."mode" in (?,?) and m."result" is not null and m."finishedAt" is not null and ' +
-        'm."revertedAt" is null and m."startedAt" >= ?::timestamp and m."startedAt" < ?::timestamp ' +
+        'm."revertedAt" is null and m."streamExcludedAt" is null and m."startedAt" >= ?::timestamp and m."startedAt" < ?::timestamp ' +
         'and (p."registeredAt" is null or m."startedAt" >= p."registeredAt")',
     );
     // El corte va **como columna de `Player`**, no como parámetro: por eso esta

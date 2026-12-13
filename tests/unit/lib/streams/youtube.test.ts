@@ -284,14 +284,30 @@ describe("readLiveVideoDetails: el título de la muestra", () => {
       ],
     };
 
-    expect(readLiveVideoDetails(payload)).toEqual({ live: true, title: "Liga Hispana AoE4" });
+    expect(readLiveVideoDetails(payload)).toEqual({
+      live: true,
+      title: "Liga Hispana AoE4",
+      startedAt: "2026-10-05T18:00:00Z",
+    });
   });
 
-  it("sin directo no hay título", () => {
-    expect(readLiveVideoDetails({ items: [] })).toEqual({ live: false, title: null });
+  it("sin directo no hay título ni inicio de sesión", () => {
+    expect(readLiveVideoDetails({ items: [] })).toEqual({
+      live: false,
+      title: null,
+      startedAt: null,
+    });
     expect(
       readLiveVideoDetails({ items: [{ snippet: { title: "un vídeo" } }] }),
-    ).toEqual({ live: false, title: null });
+    ).toEqual({ live: false, title: null, startedAt: null });
+  });
+
+  it("un directo sin `actualStartTime` no inventa el inicio de la sesión", () => {
+    expect(
+      readLiveVideoDetails({
+        items: [{ snippet: { liveBroadcastContent: "live" }, liveStreamingDetails: {} }],
+      }),
+    ).toEqual({ live: true, title: null, startedAt: null });
   });
 
   it("un payload sin items sigue siendo un fallo, no un no-directo", () => {

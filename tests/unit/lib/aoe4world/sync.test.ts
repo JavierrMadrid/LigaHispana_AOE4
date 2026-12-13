@@ -882,6 +882,7 @@ describe("shouldRecomputeScores", () => {
     objectAwardsCreated: 0,
     objectMatchesBlocked: 0,
     objectAwardsFulfilled: 0,
+    streamMatchesExcluded: 0,
     mapPoolUpdated: false,
     playersChanged: 0,
   };
@@ -930,6 +931,12 @@ describe("shouldRecomputeScores", () => {
     // Cerrar el objeto desbloquea la partida que cumple la desventaja y las
     // posteriores: los puntos cambian en la misma pasada que los cierra.
     expect(shouldRecomputeScores({ ...LIMPIO, objectAwardsFulfilled: 1 })).toBe(true);
+  });
+
+  it("una partida excluida por falta de directo fuerza el recálculo", () => {
+    // La marca la escribe la captura de evidencia, no el sync de partidas:
+    // sin este motivo los puntos seguirían hasta la siguiente partida.
+    expect(shouldRecomputeScores({ ...LIMPIO, streamMatchesExcluded: 1 })).toBe(true);
   });
 
   it("un pool de mapas reescrito fuerza el recálculo", () => {

@@ -91,6 +91,8 @@ export type StreamCheckDetail = {
   gameName: string | null;
   /** Título de la emisión de YouTube; en Kick va el título del directo. */
   title: string | null;
+  /** Inicio de la sesión si la plataforma lo publica; `null` si no. */
+  startedAt: string | null;
 };
 
 export type StreamRefreshResult = {
@@ -384,6 +386,7 @@ export async function refreshStreamLiveStatus(
                 live: detalle.live,
                 gameName: null,
                 title: detalle.title,
+                startedAt: detalle.startedAt,
               };
             }
           } catch (error) {
@@ -420,6 +423,7 @@ export async function refreshStreamLiveStatus(
                 live: detalle.live,
                 gameName: detalle.gameName,
                 title: detalle.title,
+                startedAt: detalle.startedAt,
               };
             }
           } catch (error) {

@@ -152,6 +152,7 @@ describe("hasLiveAoe4Evidence", () => {
       status: "live_aoe4",
       lastCheckedAt: "2026-10-05T18:03:00.000Z",
       samples: [muestra({ at: "2026-10-05T18:03:00.000Z" })],
+      coverage: null,
     };
     const antes: MatchStreamEvidence = {
       ...dentro,
@@ -172,6 +173,7 @@ describe("hasLiveAoe4Evidence", () => {
           status: "live_aoe4",
           lastCheckedAt: "2026-10-05T18:40:00.000Z",
           samples: [muestra({ at: "2026-10-05T18:40:00.000Z" })],
+          coverage: null,
         },
         abierta,
       ),
@@ -185,7 +187,7 @@ describe("resolveStreamVerified", () => {
   it("null mientras la partida sigue en curso", () => {
     expect(
       resolveStreamVerified(
-        { status: "live_aoe4", lastCheckedAt: null, samples: [muestra()] },
+        { status: "live_aoe4", lastCheckedAt: null, samples: [muestra()], coverage: null },
         null,
       ),
     ).toBeNull();
@@ -193,22 +195,22 @@ describe("resolveStreamVerified", () => {
 
   it("null si no hay muestras: no se puede afirmar que no hubo directo", () => {
     expect(resolveStreamVerified(null, fin)).toBeNull();
-    expect(resolveStreamVerified({ status: "unknown", lastCheckedAt: null, samples: [] }, fin)).toBeNull();
+    expect(resolveStreamVerified({ status: "unknown", lastCheckedAt: null, samples: [], coverage: null }, fin)).toBeNull();
   });
 
   it("true con evidencia de AoE4 y false si se miró y no la hubo", () => {
     expect(
-      resolveStreamVerified({ status: "live_aoe4", lastCheckedAt: null, samples: [muestra()] }, fin),
+      resolveStreamVerified({ status: "live_aoe4", lastCheckedAt: null, samples: [muestra()], coverage: null }, fin),
     ).toBe(true);
     expect(
       resolveStreamVerified(
-        { status: "live_other", lastCheckedAt: null, samples: [muestra({ status: "live_other" })] },
+        { status: "live_other", lastCheckedAt: null, samples: [muestra({ status: "live_other" })], coverage: null },
         fin,
       ),
     ).toBe(false);
     expect(
       resolveStreamVerified(
-        { status: "offline", lastCheckedAt: null, samples: [muestra({ status: "offline", live: false })] },
+        { status: "offline", lastCheckedAt: null, samples: [muestra({ status: "offline", live: false })], coverage: null },
         fin,
       ),
     ).toBe(false);
@@ -269,6 +271,83 @@ describe("readMatchStreamEvidence", () => {
     expect(evidence?.status).toBe("live_aoe4");
   });
 
+  const COBERTURA = {
+    cursor: "2026-10-05T18:20:00.000Z",
+    uncoveredMs: 720_000,
+    longestGapMs: 600_000,
+    live: { twitch: false, youtube: false, kick: true },
+    sawLive: true,
+    samples: 9,
+  };
+
+  it("lee una cobertura válida campo a campo", () => {
+    const evidence = readMatchStreamEvidence({
+      status: "live_aoe4",
+      lastCheckedAt: "2026-10-05T18:03:00.000Z",
+      samples: [
+        {
+          at: "2026-10-05T18:03:00.000Z",
+          platform: "twitch",
+          live: true,
+          gameName: "Age of Empires IV",
+          title: null,
+          status: "live_aoe4",
+        },
+      ],
+      coverage: COBERTURA,
+    });
+
+    expect(evidence?.coverage).toEqual(COBERTURA);
+  });
+
+  it("una evidencia antigua sin coverage se lee con coverage null", () => {
+    const evidence = readMatchStreamEvidence({
+      status: "live_aoe4",
+      lastCheckedAt: "2026-10-05T18:03:00.000Z",
+      samples: [
+        {
+          at: "2026-10-05T18:03:00.000Z",
+          platform: "twitch",
+          live: true,
+          gameName: "Age of Empires IV",
+          title: null,
+          status: "live_aoe4",
+        },
+      ],
+    });
+
+    expect(evidence?.samples).toHaveLength(1);
+    expect(evidence?.coverage).toBeNull();
+  });
+
+  it("una cobertura malformada es null, no un valor a medias", () => {
+    for (const coverage of [
+      { ...COBERTURA, uncoveredMs: -1 },
+      { ...COBERTURA, cursor: "no es fecha" },
+      { ...COBERTURA, live: { twitch: true, youtube: false } },
+      { ...COBERTURA, sawLive: "sí" },
+      { ...COBERTURA, samples: "muchas" },
+      "texto",
+    ]) {
+      const evidence = readMatchStreamEvidence({
+        status: "live_aoe4",
+        samples: [
+          {
+            at: "2026-10-05T18:03:00.000Z",
+            platform: "twitch",
+            live: true,
+            gameName: null,
+            title: null,
+            status: "live_aoe4",
+          },
+        ],
+        coverage,
+      });
+
+      expect(evidence?.coverage).toBeNull();
+    }
+  });
+
   it("una fila vacía o rota es null, no una evidencia sin muestras", () => {
     expect(readMatchStreamEvidence(null)).toBeNull();
     expect(readMatchStreamEvidence({ samples: [] })).toBeNull();
@@ -288,6 +367,7 @@ describe("streamEvidencePlatforms", () => {
           muestra({ platform: "twitch" }),
           muestra({ platform: "youtube" }),
         ],
+        coverage: null,
       }),
     ).toEqual(["twitch", "youtube"]);
     expect(streamEvidencePlatforms(null)).toEqual([]);

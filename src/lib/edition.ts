@@ -66,6 +66,19 @@ export const EDITION_NAME_MAX_LENGTH = 60;
 /** Tope de la nota del premio, en caracteres. */
 export const EDITION_PRIZE_NOTE_MAX_LENGTH = 120;
 
+/**
+ * Margen por defecto de la cobertura de directo (issue 294), en minutos.
+ *
+ * Es el tiempo sin emitir dentro de una partida que se tolera antes de que
+ * deje de ser clasificatoria. El campo es opcional en el documento (como
+ * `objectsEnabled`): subir `EDITION_CONFIG_VERSION` descartaría el documento
+ * entero, con el nombre, el premio, la marca y `streamingRequired`.
+ */
+export const DEFAULT_STREAM_COVERAGE_MARGIN_MINUTES = 10;
+
+/** Margen máximo admitido de la cobertura de directo, en minutos. */
+export const MAX_STREAM_COVERAGE_MARGIN_MINUTES = 120;
+
 /** Forma exacta del color de acento: `#rrggbb`, en minúsculas. */
 const ACCENT_COLOR_PATTERN = /^#[0-9a-f]{6}$/;
 
@@ -114,6 +127,15 @@ export type EditionConfig = {
    */
   streamingRequired: boolean;
   /**
+   * Margen de la cobertura de directo, en minutos (issue 294).
+   *
+   * Entero entre 0 y 120. Con `streamingRequired` activo, una partida de un
+   * aprobado **con canal** deja de ser clasificatoria si el canal estuvo sin
+   * emitir dentro de la partida más tiempo que este margen, o si no hubo
+   * ninguna muestra en directo. Sin muestras no se excluye.
+   */
+  streamCoverageMarginMinutes: number;
+  /**
    * ¿Está encendido el **modo de objetos utilizables** en esta edición?
    *
    * Cuando está activo, el worker crea los premios del día y marca las partidas del
@@ -142,6 +164,7 @@ export const DEFAULT_EDITION_CONFIG: EditionConfig = {
   name: "Liga Hispana AoE IV",
   prize: { amount: null, note: null },
   streamingRequired: false,
+  streamCoverageMarginMinutes: DEFAULT_STREAM_COVERAGE_MARGIN_MINUTES,
   objectsEnabled: false,
   branding: { emblemUrl: null, accentColor: null },
 };
@@ -375,6 +398,25 @@ export function mergeEditionConfig(stored: unknown): EditionConfigMergeResult {
       config.streamingRequired = stored.streamingRequired;
     } else {
       warnings.push("streamingRequired no es un booleano");
+    }
+  }
+
+  // El margen es opcional igual que `objectsEnabled`. Un valor fuera de rango
+  // se avisa y se queda en el defecto; el 0 es válido (tolerancia cero).
+  if (stored.streamCoverageMarginMinutes !== undefined) {
+    const margin = stored.streamCoverageMarginMinutes;
+
+    if (
+      typeof margin === "number" &&
+      Number.isInteger(margin) &&
+      margin >= 0 &&
+      margin <= MAX_STREAM_COVERAGE_MARGIN_MINUTES
+    ) {
+      config.streamCoverageMarginMinutes = margin;
+    } else {
+      warnings.push(
+        `streamCoverageMarginMinutes fuera de rango (0-${MAX_STREAM_COVERAGE_MARGIN_MINUTES}); se usa ${DEFAULT_STREAM_COVERAGE_MARGIN_MINUTES}`,
+      );
     }
   }
 

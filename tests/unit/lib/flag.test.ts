@@ -38,6 +38,7 @@ const COUNTRIES = [
   "Chile",
   "Uruguay",
   "Puerto Rico",
+  "Estados Unidos",
 ] as const;
 
 describe("countryFlagUrl", () => {
