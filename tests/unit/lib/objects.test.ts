@@ -244,18 +244,31 @@ describe("isSacredWinReason", () => {
   });
 });
 
-describe("pickDailyAwards", () => {  it("de cada tipo y día gana la partida más temprana", () => {
+describe("pickDailyAwards", () => {
+  it("de cada tipo, día y jugador gana la partida más temprana", () => {
     const awards = pickDailyAwards([
-      match({ id: "m-tarde", playerId: "tarde", startedAt: at("2026-11-04T18:00:00.000Z") }),
-      match({ id: "m-primera", playerId: "primera", startedAt: at("2026-11-04T09:00:00.000Z") }),
-      match({ id: "m-media", playerId: "media", startedAt: at("2026-11-04T12:00:00.000Z") }),
+      match({
+        id: "m-tarde",
+        playerId: "ana",
+        startedAt: at("2026-11-04T18:00:00.000Z"),
+      }),
+      match({
+        id: "m-primera",
+        playerId: "ana",
+        startedAt: at("2026-11-04T09:00:00.000Z"),
+      }),
+      match({
+        id: "m-media",
+        playerId: "ana",
+        startedAt: at("2026-11-04T12:00:00.000Z"),
+      }),
     ]);
 
     expect(awards).toEqual([
       {
         kind: ObjectKind.MONEDA,
         day: at("2026-11-04T00:00:00.000Z"),
-        winnerId: "primera",
+        winnerId: "ana",
         winnerMatchId: "m-primera",
         // `heldSince` es el inicio de la partida, no la medianoche del día.
         heldSince: at("2026-11-04T09:00:00.000Z"),
@@ -263,21 +276,119 @@ describe("pickDailyAwards", () => {  it("de cada tipo y día gana la partida má
     ]);
   });
 
+  it("dos jugadores distintos del mismo día y tipo ganan dos premios, cada uno con su primera victoria", () => {
+    const awards = pickDailyAwards([
+      match({
+        id: "ana-tarde",
+        playerId: "ana",
+        startedAt: at("2026-11-04T18:00:00.000Z"),
+      }),
+      match({
+        id: "bea-unica",
+        playerId: "bea",
+        startedAt: at("2026-11-04T12:00:00.000Z"),
+      }),
+      match({
+        id: "ana-primera",
+        playerId: "ana",
+        startedAt: at("2026-11-04T09:00:00.000Z"),
+      }),
+    ]);
+
+    expect(awards).toEqual([
+      {
+        kind: ObjectKind.MONEDA,
+        day: at("2026-11-04T00:00:00.000Z"),
+        winnerId: "ana",
+        winnerMatchId: "ana-primera",
+        heldSince: at("2026-11-04T09:00:00.000Z"),
+      },
+      {
+        kind: ObjectKind.MONEDA,
+        day: at("2026-11-04T00:00:00.000Z"),
+        winnerId: "bea",
+        winnerMatchId: "bea-unica",
+        heldSince: at("2026-11-04T12:00:00.000Z"),
+      },
+    ]);
+  });
+
+  it("un jugador con dos victorias del mismo tipo el mismo día solo cobra la primera", () => {
+    const awards = pickDailyAwards([
+      match({
+        id: "m-1",
+        playerId: "ana",
+        startedAt: at("2026-11-04T08:00:00.000Z"),
+      }),
+      match({
+        id: "m-2",
+        playerId: "ana",
+        startedAt: at("2026-11-04T20:00:00.000Z"),
+        gameId: "otro",
+      }),
+    ]);
+
+    expect(awards).toHaveLength(1);
+    expect(awards[0]?.winnerMatchId).toBe("m-1");
+  });
+
+  it("el mismo jugador con tipos distintos el mismo día cobra un premio por tipo", () => {
+    const awards = pickDailyAwards([
+      match({
+        id: "maravilla",
+        playerId: "ana",
+        winReason: "Wonder",
+        startedAt: at("2026-11-04T12:00:00.000Z"),
+      }),
+      match({
+        id: "conquista",
+        playerId: "ana",
+        winReason: "Conquest",
+        startedAt: at("2026-11-04T10:00:00.000Z"),
+      }),
+      match({
+        id: "sagrada",
+        playerId: "ana",
+        winReason: "Sacred Victory",
+        startedAt: at("2026-11-04T08:00:00.000Z"),
+      }),
+    ]);
+
+    expect(awards.map((award) => award.kind)).toEqual([
+      ObjectKind.RELIQUIA,
+      ObjectKind.MONEDA,
+      ObjectKind.MONUMENTO,
+    ]);
+    expect(awards.map((award) => award.winnerMatchId)).toEqual([
+      "sagrada",
+      "conquista",
+      "maravilla",
+    ]);
+  });
+
   it("con el mismo instante desempata por gameId, y no por el orden de entrada", () => {
     const mismaHora = at("2026-11-04T09:00:00.000Z");
     const partidas = [
-      match({ id: "m-b", gameId: "9002", playerId: "b", startedAt: mismaHora }),
-      match({ id: "m-a", gameId: "9001", playerId: "a", startedAt: mismaHora }),
+      match({ id: "m-b", gameId: "9002", playerId: "ana", startedAt: mismaHora }),
+      match({ id: "m-a", gameId: "9001", playerId: "ana", startedAt: mismaHora }),
     ];
 
-    expect(pickDailyAwards(partidas)[0]?.winnerId).toBe("a");
-    expect(pickDailyAwards([...partidas].reverse())[0]?.winnerId).toBe("a");
+    expect(pickDailyAwards(partidas)[0]?.winnerMatchId).toBe("m-a");
+    expect(pickDailyAwards([...partidas].reverse())[0]?.winnerMatchId).toBe("m-a");
   });
 
-  it("días distintos generan un objeto por día", () => {
+  it("días distintos generan un objeto por día para el mismo jugador", () => {
     const awards = pickDailyAwards([
-      match({ id: "dia-4", startedAt: at("2026-11-04T10:00:00.000Z") }),
-      match({ id: "dia-5", startedAt: at("2026-11-05T00:00:00.000Z") }),
+      match({
+        id: "dia-4",
+        playerId: "ana",
+        startedAt: at("2026-11-04T10:00:00.000Z"),
+      }),
+      match({
+        id: "dia-5",
+        playerId: "ana",
+        startedAt: at("2026-11-05T00:00:00.000Z"),
+      }),
     ]);
 
     expect(awards.map((award) => award.day.toISOString())).toEqual([
@@ -286,18 +397,63 @@ describe("pickDailyAwards", () => {  it("de cada tipo y día gana la partida má
     ]);
   });
 
-  it("tipos distintos del mismo día conviven, ordenados por el catálogo", () => {
-    const awards = pickDailyAwards([
-      match({ id: "maravilla", winReason: "Wonder" }),
-      match({ id: "conquista", winReason: "Conquest" }),
-      match({ id: "sagrada", winReason: "Sacred Victory" }),
-    ]);
+  it("ordena la salida de forma determinista por día, catálogo, jugador y partida", () => {
+    const partidas = [
+      match({
+        id: "5",
+        gameId: "g5",
+        playerId: "bea",
+        winReason: "Wonder",
+        startedAt: at("2026-11-05T10:00:00.000Z"),
+      }),
+      match({
+        id: "4",
+        gameId: "g4",
+        playerId: "ana",
+        winReason: "Wonder",
+        startedAt: at("2026-11-05T09:00:00.000Z"),
+      }),
+      match({
+        id: "3",
+        gameId: "g3",
+        playerId: "ana",
+        winReason: "Sacred Victory",
+        startedAt: at("2026-11-04T12:00:00.000Z"),
+      }),
+      match({
+        id: "2",
+        gameId: "g2",
+        playerId: "bea",
+        winReason: "Conquest",
+        startedAt: at("2026-11-04T11:00:00.000Z"),
+      }),
+      match({
+        id: "1",
+        gameId: "g1",
+        playerId: "ana",
+        winReason: "Conquest",
+        startedAt: at("2026-11-04T10:00:00.000Z"),
+      }),
+    ];
 
-    expect(awards.map((award) => award.kind)).toEqual([
-      ObjectKind.RELIQUIA,
-      ObjectKind.MONEDA,
-      ObjectKind.MONUMENTO,
-    ]);
+    const expected = [
+      ["2026-11-04T00:00:00.000Z", ObjectKind.RELIQUIA, "ana", "3"],
+      ["2026-11-04T00:00:00.000Z", ObjectKind.MONEDA, "ana", "1"],
+      ["2026-11-04T00:00:00.000Z", ObjectKind.MONEDA, "bea", "2"],
+      ["2026-11-05T00:00:00.000Z", ObjectKind.MONUMENTO, "ana", "4"],
+      ["2026-11-05T00:00:00.000Z", ObjectKind.MONUMENTO, "bea", "5"],
+    ];
+
+    for (const input of [partidas, [...partidas].reverse()]) {
+      expect(
+        pickDailyAwards(input).map((award) => [
+          award.day.toISOString(),
+          award.kind,
+          award.winnerId,
+          award.winnerMatchId,
+        ]),
+      ).toEqual(expected);
+    }
   });
 
   it("no genera nada si el motivo no mapea", () => {
@@ -310,18 +466,42 @@ describe("pickDailyAwards", () => {  it("de cada tipo y día gana la partida má
     expect(awards).toEqual([]);
   });
 
-  it("no propone un (tipo, día) que ya existe", () => {
+  it("no propone un (tipo, día, jugador) que ya existe, pero sí el de otro jugador del mismo tipo y día", () => {
     const awards = pickDailyAwards(
-      [match({ id: "m1", startedAt: at("2026-11-04T10:00:00.000Z") })],
+      [
+        match({
+          id: "ana",
+          playerId: "ana",
+          startedAt: at("2026-11-04T10:00:00.000Z"),
+        }),
+        match({
+          id: "bea",
+          playerId: "bea",
+          startedAt: at("2026-11-04T11:00:00.000Z"),
+        }),
+      ],
       {
         taken: [
           // Una hora cualquiera del mismo día: se normaliza a medianoche antes de comparar.
-          { kind: ObjectKind.MONEDA, day: at("2026-11-04T17:45:00.000Z") },
+          { kind: ObjectKind.MONEDA, day: at("2026-11-04T17:45:00.000Z"), winnerId: "ana" },
         ],
       },
     );
 
-    expect(awards).toEqual([]);
+    expect(awards.map((award) => award.winnerId)).toEqual(["bea"]);
+  });
+
+  it("un premio existente de otro día no bloquea el mismo (tipo, jugador)", () => {
+    const awards = pickDailyAwards(
+      [match({ id: "ana", playerId: "ana", startedAt: at("2026-11-04T10:00:00.000Z") })],
+      {
+        taken: [
+          { kind: ObjectKind.MONEDA, day: at("2026-11-03T00:00:00.000Z"), winnerId: "ana" },
+        ],
+      },
+    );
+
+    expect(awards.map((award) => award.winnerId)).toEqual(["ana"]);
   });
 });
 

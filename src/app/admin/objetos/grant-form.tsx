@@ -23,7 +23,7 @@ export type GrantCandidateOption = {
   dayLabel: string;
   /** Enlace a la partida en AoE4World. */
   matchUrl: string;
-  /** `true` si ese tipo no tiene premio en el día UTC de la partida. */
+  /** `true` si ese jugador no tiene ese tipo en el día UTC de la partida. */
   availability: Record<ManualGrantKind, boolean>;
 };
 
@@ -48,8 +48,8 @@ type GrantFormProps = {
  * `grantObjectAwardAction`. La página decide qué partidas ofrecer; aquí se elige
  * el objeto y la partida.
  *
- * El objeto elegido filtra qué partidas son elegibles: las que ya tienen ese tipo
- * otorgado en su día UTC se ven en el desplegable deshabilitadas y explicadas, en
+ * El objeto elegido filtra qué partidas son elegibles: las cuyo jugador ya tiene
+ * ese tipo en su día UTC se ven en el desplegable deshabilitadas y explicadas, en
  * lugar de desaparecer sin más. Como en los demás formularios del panel, el error
  * se queda bajo el botón y el éxito va a la banda, que sobrevive al refresco en
  * el que la partida deja de estar disponible.
@@ -98,8 +98,8 @@ export function GrantForm({ kinds, candidates }: GrantFormProps) {
     >
       <p className="max-w-[70ch] text-xs leading-relaxed text-muted">
         Revisa el VOD antes de otorgarlo: el tiempo no se valida solo. El alta crea
-        el objeto de ese tipo para el día UTC de la partida, le asigna una desventaja
-        al ganador, avisa en Discord y recalcula la clasificación.
+        el objeto de ese tipo para ese jugador en el día UTC de la partida, le asigna
+        una desventaja al ganador, avisa en Discord y recalcula la clasificación.
       </p>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -152,11 +152,11 @@ export function GrantForm({ kinds, candidates }: GrantFormProps) {
                 aria-describedby={matchHintId}
                 className="h-11 w-full rounded-sm border border-line bg-background px-3 text-foreground disabled:opacity-60"
               >
-                <option value="">Ninguna candidata tiene {kindLabel} libre ese día</option>
+                <option value="">Ningún jugador de las candidatas tiene {kindLabel} libre ese día</option>
               </select>
               <p id={matchHintId} className="max-w-[60ch] text-xs leading-relaxed text-muted">
-                El objeto de este tipo ya está otorgado en el día UTC de todas las
-                partidas candidatas.
+                Los jugadores de todas las partidas candidatas ya tienen este objeto en
+                su día UTC.
               </p>
             </>
           ) : (
@@ -183,15 +183,16 @@ export function GrantForm({ kinds, candidates }: GrantFormProps) {
                       disabled={!free}
                     >
                       {candidate.startedAtLabel} · {candidate.playerName}
-                      {free ? "" : " · ese día ya tiene este objeto"}
+                      {free ? "" : " · ese jugador ya tiene este objeto ese día"}
                     </option>
                   );
                 })}
               </select>
               <p id={matchHintId} className="max-w-[60ch] text-xs leading-relaxed text-muted">
                 Solo salen victorias por rendición de jugadores aprobados que cuentan
-                para la edición. Las partidas cuyo día UTC ya tiene este objeto quedan
-                deshabilitadas: solo hay uno de cada tipo por día.
+                para la edición. Las partidas cuyo jugador ya tiene este objeto ese día
+                UTC quedan deshabilitadas: cada jugador puede ganar como mucho uno de
+                cada tipo por día.
               </p>
             </>
           )}

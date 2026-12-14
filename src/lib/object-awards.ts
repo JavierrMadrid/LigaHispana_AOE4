@@ -59,7 +59,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * | Operación | Qué hace |
  * |---|---|
  * | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`: la puerta de todo lo demás |
- * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo y día UTC) con el portador y la desventaja sorteados |
+ * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo, día UTC y jugador) con el portador y la desventaja sorteados |
  * | `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de Reliquia o Monumento sobre una partida ganada por `Surrender` |
  * | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen dentro de la ventana abierta |
  * | `autoFulfillObjectAwards()` | Cierra solo, con los hechos del summary, el premio pendiente cuya primera partida posterior cumple la desventaja |
@@ -69,7 +69,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * | `listObjectAwardsForAdmin()` | Devuelve los premios recientes con todo lo que la UI necesita para pintarlos |
  * | `listAwardMatchesForAdmin()` | Las partidas del portador que pueden cumplir la desventaja |
  * | `listObjectThrowTargetsForAdmin()` | Los aprobados a los que se puede lanzar, con su puesto |
- * | `listManualGrantCandidatesForAdmin()` | Las partidas ganadas por rendición que admiten alta manual, con la disponibilidad de cada tipo ese día |
+ * | `listManualGrantCandidatesForAdmin()` | Las partidas ganadas por rendición que admiten alta manual, con la disponibilidad de cada tipo ese día para su jugador |
  *
  * ## El modo es configurable, y la puerta está aquí
  *
@@ -200,19 +200,22 @@ function awardCandidatesQuery(
 }
 
 /**
- * Crea los premios de objeto que faltan: uno por tipo y día UTC.
+ * Crea los premios de objeto que faltan: uno por tipo, día UTC y jugador.
  *
  * Las partidas candidatas salen de una sola consulta filtrada por la regla única
- * de clasificatorias, y la selección de la primera del día la hace
- * `pickDailyAwards()`. Los pares `(kind, day)` que ya existen se excluyen antes de
- * proponerlos, y además la inserción usa `skipDuplicates` sobre
- * `@@unique([kind, day])`: si dos pasadas coinciden, la segunda no crea nada y el
- * resultado sigue siendo correcto.
+ * de clasificatorias de la edición, y la selección de la primera victoria del día
+ * **de cada jugador** la hace `pickDailyAwards()`. Los triples
+ * `(kind, day, winnerId)` que ya existen se excluyen antes de proponerlos, y además
+ * la inserción usa `skipDuplicates` sobre `@@unique([kind, day, winnerId])`: si dos
+ * pasadas coinciden, la segunda no crea nada y el resultado sigue siendo correcto.
+ * Por la misma razón la pasada es **retroactiva**: recorre toda la ventana de la
+ * edición y crea los premios que falten de partidas ya jugadas sin tocar los que ya
+ * existen.
  *
- * El premio se crea en cuanto el worker ve la primera victoria del día con el
- * motivo correspondiente. Si una partida **anterior** de ese día llega después, no
- * reescribe el premio: el índice único lo impide y el POC asume que la primera que
- * se ve es la primera que cuenta.
+ * El premio se crea en cuanto el worker ve la primera victoria del día de ese
+ * jugador con el motivo correspondiente. Si una partida **anterior** de ese jugador
+ * y ese día llega después, no reescribe el premio: el índice único lo impide y el
+ * POC asume que la primera que se ve es la primera que cuenta.
  *
  * Devuelve solo las filas creadas en esta pasada. Un fallo de lectura o de
  * escritura se propaga: el worker lo recoge y sigue con la pasada.
@@ -238,7 +241,9 @@ export async function syncDailyObjectAwards(
 
   const cutoffs = await readDivisionCutoffs(client);
   const rows = await client.$queryRaw<AwardCandidateRow[]>(awardCandidatesQuery(ruleset, cutoffs));
-  const taken = await client.objectAward.findMany({ select: { kind: true, day: true } });
+  const taken = await client.objectAward.findMany({
+    select: { kind: true, day: true, winnerId: true },
+  });
 
   const candidates: AwardMatch[] = rows
     .filter((row) => row.startedAtMs <= now.getTime())
@@ -302,8 +307,9 @@ export type GrantObjectAwardManuallyOptions = {
  * Deriva todo de la partida: `day` es la medianoche UTC de `startedAt`, el ganador
  * es el jugador de la fila y `heldSince` es el `startedAt`—no la medianoche ni el
  * instante del alta— para que la propia victoria que da el objeto siga puntuando y la
- * exclusión empiece en la partida siguiente. Respeta la unicidad `(kind, day)` con
- * una lectura previa y con el `P2002` de la carrera.
+ * exclusión empiece en la partida siguiente. Respeta la unicidad
+ * `(kind, day, winnerId)` con una lectura previa y con el `P2002` de la carrera:
+ * otro jugador sí puede recibir ese mismo tipo ese día UTC.
  */
 export async function grantObjectAwardManually(
   input: GrantObjectAwardManuallyInput,
@@ -398,10 +404,11 @@ export async function grantObjectAwardManually(
   }
 
   const day = objectDay(match.startedAt);
-  const duplicateMessage = `Ya se ha otorgado «${OBJECT_CATALOG[kind].name}» ese día UTC: solo hay un objeto de cada tipo por día.`;
+  const winnerId = match.playerId;
+  const duplicateMessage = `Ese jugador ya tiene «${OBJECT_CATALOG[kind].name}» ese día UTC: solo puede tener un objeto de cada tipo por día.`;
 
   const existing = await client.objectAward.findUnique({
-    where: { kind_day: { kind, day } },
+    where: { kind_day_winnerId: { kind, day, winnerId } },
     select: { id: true },
   });
 
@@ -415,16 +422,20 @@ export async function grantObjectAwardManually(
         kind,
         day,
         penaltyId: pickPenalty(kind, random).id,
-        winnerId: match.playerId,
+        winnerId,
         winnerMatchId: match.id,
         holderId: match.playerId,
         heldSince: match.startedAt,
       },
     });
   } catch (error) {
-    // Carrera entre dos altas del mismo (tipo, día): el índice único decide y se
-    // responde con el mismo mensaje que la lectura previa.
-    if (uniqueViolationOn(error, "kind") || uniqueViolationOn(error, "day")) {
+    // Carrera entre dos altas del mismo (tipo, día, jugador): el índice único decide
+    // y se responde con el mismo mensaje que la lectura previa.
+    if (
+      uniqueViolationOn(error, "kind") ||
+      uniqueViolationOn(error, "day") ||
+      uniqueViolationOn(error, "winnerId")
+    ) {
       throw new Error(duplicateMessage);
     }
 
@@ -432,11 +443,11 @@ export async function grantObjectAwardManually(
   }
 }
 
-/** Disponibilidad de un tipo de objeto para el día UTC de una partida candidata. */
+/** Disponibilidad de un tipo de objeto para el día UTC y el jugador de una partida candidata. */
 export type ManualGrantAvailability = {
-  /** `true` si `(tipo, día UTC)` todavía no tiene premio. */
+  /** `true` si ese jugador todavía no tiene premio de ese tipo ese día UTC. */
   available: boolean;
-  /** `ObjectAward.id` del premio que ya ocupa ese tipo y día, o `null`. */
+  /** `ObjectAward.id` del premio que ya tiene ese jugador ese tipo y día, o `null`. */
   existingAwardId: string | null;
 };
 
@@ -449,8 +460,9 @@ export type ManualGrantCandidateAvailability = {
  * Una partida ganada por rendición que el panel ofrece para el alta manual.
  *
  * El formulario manda `matchId` y `kind`. `availability` dice, para cada tipo que
- * admite la excepción, si su día UTC está libre o ya lo ocupa un premio: el panel
- * debe ofrecer solo los tipos disponibles y puede deshabilitar los ocupados.
+ * admite la excepción, si ese jugador tiene libre su día UTC o ya tiene un premio de
+ * ese tipo ese día: el panel debe ofrecer solo los tipos disponibles y puede
+ * deshabilitar los ocupados. Otro jugador sí puede recibir ese mismo tipo ese día.
  */
 export type ManualGrantCandidateView = {
   /** `Match.id`: es lo que viaja a `grantObjectAwardManually()`. */
@@ -464,7 +476,7 @@ export type ManualGrantCandidateView = {
   /** Enlace a la partida en AoE4World, ya montado. */
   matchUrl: string;
   startedAt: Date;
-  /** Medianoche UTC del día de la partida: la clave de unicidad del premio. */
+  /** Medianoche UTC del día de la partida: parte de la clave de unicidad del premio. */
   day: Date;
   availability: ManualGrantCandidateAvailability;
 };
@@ -523,8 +535,8 @@ export type ListManualGrantCandidatesOptions = ObjectAwardsOptions & {
  * (`isSurrenderWinReason()`) que son clasificatorias de la edición actual según
  * `rankedMatchSql()`: misma ventana, modos, corte de inscripción y equipos
  * equilibrados. Van ordenadas de más reciente a más antigua. Para cada una se adjunta
- * la disponibilidad de `RELIQUIA` y `MONUMENTO` ese día UTC; `MONEDA` no se lista
- * porque no admite la excepción.
+ * la disponibilidad de `RELIQUIA` y `MONUMENTO` ese día UTC para su jugador;
+ * `MONEDA` no se lista porque no admite la excepción.
  *
  * Si el ruleset no tiene modos, devuelve vacío sin lanzar. Un fallo de la base se
  * propaga.
@@ -569,17 +581,25 @@ export async function listManualGrantCandidatesForAdmin(
       kind: { in: [...MANUAL_GRANT_KINDS] },
       day: { in: [...daysByKey.values()] },
     },
-    select: { id: true, kind: true, day: true },
+    select: { id: true, kind: true, day: true, winnerId: true },
   });
 
   const takenByKey = new Map<string, string>();
 
   for (const award of existing) {
-    takenByKey.set(`${award.kind}:${award.day.getTime()}`, award.id);
+    takenByKey.set(
+      `${award.kind}:${award.day.getTime()}:${award.winnerId}`,
+      award.id,
+    );
   }
 
-  const availabilityFor = (kind: ManualGrantKind, day: Date): ManualGrantAvailability => {
-    const existingAwardId = takenByKey.get(`${kind}:${day.getTime()}`) ?? null;
+  const availabilityFor = (
+    kind: ManualGrantKind,
+    day: Date,
+    winnerId: string,
+  ): ManualGrantAvailability => {
+    const existingAwardId =
+      takenByKey.get(`${kind}:${day.getTime()}:${winnerId}`) ?? null;
 
     return { available: existingAwardId === null, existingAwardId };
   };
@@ -595,8 +615,8 @@ export async function listManualGrantCandidatesForAdmin(
     startedAt,
     day,
     availability: {
-      [ObjectKind.RELIQUIA]: availabilityFor(ObjectKind.RELIQUIA, day),
-      [ObjectKind.MONUMENTO]: availabilityFor(ObjectKind.MONUMENTO, day),
+      [ObjectKind.RELIQUIA]: availabilityFor(ObjectKind.RELIQUIA, day, row.playerId),
+      [ObjectKind.MONUMENTO]: availabilityFor(ObjectKind.MONUMENTO, day, row.playerId),
     },
   }));
 }
