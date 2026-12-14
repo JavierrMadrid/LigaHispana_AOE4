@@ -80,7 +80,7 @@ describe("objectThrowAnnouncementText", () => {
         penaltyId: "sin-fuertes",
       }),
     ).toBe(
-      "Objeto lanzado: «Monumento» de BeastWizard a Rival, con un 1 % de probabilidad de devolución. No se ha devuelto: el objeto pasa a manos de Rival. Desventaja: No se pueden construir fuertes.",
+      "Objeto lanzado: «Monumento» de BeastWizard a Rival, con un 1 % de probabilidad de devolución. No se ha devuelto: Rival tiene que cumplir la desventaja y BeastWizard vuelve a puntuar desde la siguiente partida. Desventaja: No se pueden construir fuertes.",
     );
   });
 

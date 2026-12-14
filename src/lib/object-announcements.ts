@@ -148,7 +148,7 @@ export function objectThrowAnnouncementText(input: ObjectThrowAnnouncement): str
   const penalty = objectPenaltyText(input.kind, input.penaltyId) ?? UNKNOWN_PENALTY_TEXT;
   const outcome = input.returned
     ? `Se ha devuelto: la desventaja se queda con ${from} y el objeto se pierde.`
-    : `No se ha devuelto: el objeto pasa a manos de ${to}.`;
+    : `No se ha devuelto: ${to} tiene que cumplir la desventaja y ${from} vuelve a puntuar desde la siguiente partida.`;
 
   return `Objeto lanzado: «${definition.name}» de ${from} a ${to}, con un ${formatReturnProbability(input.probability)} de probabilidad de devolución. ${outcome} Desventaja: ${penalty}`;
 }

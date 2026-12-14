@@ -392,6 +392,7 @@ describe("textos", () => {
     expect(devuelto).toContain("se pierde");
     expect(devuelto).toContain("No se puede volver a lanzar");
     expect(aceptado).toContain("**BeastWizard**");
+    expect(aceptado).toContain("tiene que cumplir la desventaja");
     expect(aceptado).toContain("vuelve a puntuar");
     expect(aceptado).not.toContain("se pierde");
   });
@@ -426,6 +427,7 @@ describe("textos", () => {
     expect(devuelto).toContain("Tu lanzamiento");
     expect(devuelto).toContain("La desventaja se queda contigo");
     expect(aceptado).toContain("Has lanzado");
+    expect(aceptado).toContain("**BeastWizard** tiene que cumplir la desventaja");
     expect(aceptado).toContain("vuelves a puntuar");
   });
 

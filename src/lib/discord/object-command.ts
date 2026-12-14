@@ -532,8 +532,8 @@ export function draftResultText(input: ThrowResultTextInput): string {
   }
 
   return (
-    `«${objectLabel(input.kind)}» pasa a manos de **${input.toName}**. ` +
-    `${from} vuelve a puntuar desde la siguiente partida y el objeto queda pendiente para quien lo recibe.`
+    `**${input.toName}** tiene que cumplir la desventaja de «${objectLabel(input.kind)}». ` +
+    `${from} vuelve a puntuar desde la siguiente partida.`
   );
 }
 
@@ -625,7 +625,7 @@ export function resultNoticeText(input: ResultNoticeTextInput): string {
   return [
     `Has lanzado «${objectLabel(input.kind)}» a **${input.toName}**.`,
     "",
-    "El objeto ya está en sus manos y tú vuelves a puntuar desde la siguiente partida.",
+    `**${input.toName}** tiene que cumplir la desventaja y tú vuelves a puntuar desde la siguiente partida.`,
   ].join("\n");
 }
 
