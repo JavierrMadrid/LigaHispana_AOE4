@@ -1241,18 +1241,19 @@ ni avisa.
     no hay credenciales.
   - **YouTube/Kick**: se reutiliza `refreshStreamLiveStatus()`, con su reloj de **10 minutos** y su
     tope de **24 comprobaciones**; no se hacen peticiones nuevas ni se sube la cadencia.
-  - Cada muestra guarda instante, plataforma, si estaba en directo, categoría/título, desde cuándo
-    emitía (si la plataforma lo da) y una clasificación: `live_aoe4` (Twitch/Kick con categoría de Age of Empires; YouTube con el título),
-    `live_other` (en directo sin señal del juego) u `offline`. El array se acota a **24** y conserva
-    las de `live_aoe4`.
-- **Resolución al terminar.** `true` si hubo una muestra `live_aoe4`; `false` si se comprobó y no la
-  hubo; `null` si no hay ninguna muestra (no se llegó a mirar). Con la retransmisión obligatoria, la
-  misma resolución aplica la **exclusión por falta de directo** (issue 294): queda excluida si no
-  hubo ninguna muestra en directo, si el tiempo total sin emitir dentro de la partida supera el margen
-  `streamCoverageMarginMinutes` (defecto 10, entero 0-120), o si en Twitch/Kick ninguna muestra vio
-  Age of Empires IV (en YouTube basta cualquier directo); sin ninguna muestra nunca se excluye. El
-  margen aplicado es el vigente al resolver la partida: cambiarlo después no reevalúa las ya
-  resueltas. La
+  - Cada muestra guarda instante, plataforma, si estaba en directo, categoría/título (solo como
+    contexto), desde cuándo emitía (si la plataforma lo da) y una clasificación: `live_aoe4` (en
+    directo; conserva el nombre histórico), `live_other` (solo en evidencias históricas anteriores a
+    no exigir categoría/título; se lee y cuenta como directo válido si `live: true`) u `offline`. El
+    array se acota a **24** y conserva las muestras en directo.
+- **Resolución al terminar.** `true` si hubo alguna muestra en directo (incluida una histórica
+  `live_other` con `live: true`); `false` si se comprobó y no la hubo; `null` si no hay ninguna
+  muestra (no se llegó a mirar). Con la retransmisión obligatoria, la misma resolución aplica la
+  **exclusión por falta de directo** (issue 294): queda excluida si no hubo ninguna muestra en
+  directo o si el tiempo total sin emitir dentro de la partida supera el margen
+  `streamCoverageMarginMinutes` (defecto 10, entero 0-120); sin ninguna muestra nunca se excluye. No
+  se exige categoría de juego ni título. El margen aplicado es el vigente al resolver la partida:
+  cambiarlo después no reevalúa las ya resueltas. La
   cobertura se **acumula por intervalos** en `streamEvidence.coverage` (no se recalcula desde el array
   acotado de muestras): cada muestra y cada cierre de partida suman el tramo desde el cursor, con los
   huecos que cruzan el inicio de la partida contados solo desde que esta empezó. La primera muestra en
@@ -1273,11 +1274,11 @@ ni avisa.
   pasada). Un fallo **no** mueve `lastSuccessAt`: no poder comprobar un directo no ha
   parado ninguna partida.
 - **Idioma de la emisión.** La norma de `/reglas` exige que más del 50 % sea hablado en español (issue 272) y la inscripción en modo streamers lo anuncia antes de inscribirse. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mide el idioma, así que un directo en otro idioma no deja la partida sin verificar ni genera alerta nueva.
-- **Título de la emisión.** La norma de `/reglas` exige `#LaLigaHispana` en el título (issue 283) y recomienda el comando `!laligahispana` en el chat del canal. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mira el título en Twitch ni en Kick (usa la categoría) y en YouTube lo usa solo como señal del juego, así que un título sin el hashtag no deja la partida sin verificar ni genera alerta nueva.
-- **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo y,
-  en Twitch/Kick, con la categoría del juego), no sanciona a nadie y no publica la evidencia en la web
+- **Título de la emisión.** La norma de `/reglas` exige `#LaLigaHispana` en el título (issue 283) y recomienda el comando `!laligahispana` en el chat del canal. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mira ni la categoría ni el título en ninguna plataforma, así que un título sin el hashtag no deja la partida sin verificar ni genera alerta nueva.
+- **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo,
+  sin exigir categoría ni título), no sanciona a nadie y no publica la evidencia en la web
   pública. La consecuencia automática es la exclusión de la partida si el tiempo total sin emitir supera
-  el margen o si falta la señal del juego en Twitch/Kick; la prueba real es el VOD o la revisión manual.
+  el margen o si nunca se le vio en directo; la prueba real es el VOD o la revisión manual.
 
 ## Pool de mapas
 

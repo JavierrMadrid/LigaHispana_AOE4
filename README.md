@@ -198,13 +198,13 @@ es **final**. Todo se anuncia en el canal de avisos y por privado al participant
 información privada.
 
 La pestaña **Directos** (`/admin/directos`) revisa la evidencia de emisión de las partidas. Con el
-modo streamers activo, el motor guarda por partida si el canal estaba en directo y, en Twitch y Kick, con
-categoría de Age of Empires IV. El listado separa **sin comprobar** (`null`), **sin evidencia**
-(`false`, la cola de revisión) y **verificada** (`true`), y cada fila permite pegar el VOD y marcar la
-partida como emitida; la revisión queda en el historial de acciones y se puede deshacer. La evidencia
-automática no prueba que se viera la partida concreta: la prueba es el VOD o la revisión manual.
-Una partida cuyo canal estuvo sin emitir más minutos que el margen, o que en Twitch/Kick nunca emitió
-Age of Empires IV, deja de puntuar (issue 294); verificar el VOD la devuelve al torneo.
+modo streamers activo, el motor guarda por partida si el canal estaba en directo (sin exigir categoría
+ni título). El listado separa **sin comprobar** (`null`), **sin evidencia** (`false`, la cola de
+revisión) y **verificada** (`true`), y cada fila permite pegar el VOD y marcar la partida como emitida;
+la revisión queda en el historial de acciones y se puede deshacer. La evidencia automática no prueba que
+se viera la partida concreta: la prueba es el VOD o la revisión manual.
+Una partida cuyo canal estuvo sin emitir más minutos que el margen, o de la que nunca hubo una muestra
+en directo, deja de puntuar (issue 294); verificar el VOD la devuelve al torneo.
 
 La pestaña **Objetos** (`/admin/objetos`) supervisa los objetos utilizables: cada tarjeta
 enseña el objeto abierto y el estado del privado de su portador —enviado, sin cuenta de Discord o

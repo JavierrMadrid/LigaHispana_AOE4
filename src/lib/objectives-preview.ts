@@ -124,6 +124,7 @@ function aggregate(meta: PlayerMeta, rows: ObjectiveMatchRow[], ruleset: Scoring
   const apm = apmRunStreak(rows);
   player.apmStreak = apm.streak;
   player.apmStreakEndsAt = apm.endsAt;
+  player.currentApmStreak = apm.current;
   return player;
 }
 

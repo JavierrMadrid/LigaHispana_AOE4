@@ -179,13 +179,12 @@ interruptor de la configuración (`Setting["edition.config"]`). Cuando lo es:
 
 - **Idioma de la emisión**: más del 50 % debe ser hablado en español. Es una obligación de la norma: la organización la comprueba al revisar el directo o el VOD; la evidencia automática no la mide y no bloquea la verificación de una partida por el idioma.
 - **Título de la emisión**: debe incluir `#LaLigaHispana`. Es una obligación de la norma: la organización lo comprueba al revisar el directo o el VOD; la evidencia automática no lo exige para dar la partida por verificada. Como recomendación, sin obligación, se sugiere añadir el comando `!laligahispana` al chat del canal, para que quien vea el directo sepa que está siguiendo la liga.
-- El motor guarda **evidencia automática por partida**: si el canal estaba en directo durante la partida
-  y, en Twitch y Kick, con categoría de Age of Empires IV. YouTube no publica categoría de juego y usa
-  el título como señal.
-- Al terminar, la partida queda **verificada** (alguna muestra válida), **sin evidencia** (se comprobó
+- El motor guarda **evidencia automática por partida**: basta con que el canal estuviera **en directo**
+  durante la partida. La categoría de Twitch/Kick y el título de YouTube se guardan como contexto, pero
+  no se exigen para dar el directo por válido.
+- Al terminar, la partida queda **verificada** (alguna muestra en directo), **sin evidencia** (se comprobó
   y no la hubo) o **sin comprobar** (no se llegó a mirar). Si el tiempo total sin emitir dentro de la
-  partida supera el margen configurado, si no hubo ninguna muestra en directo, o si en Twitch/Kick
-  nunca se le vio emitiendo Age of Empires IV (en YouTube basta estar en directo), la partida queda
+  partida supera el margen configurado o no hubo ninguna muestra en directo, la partida queda
   **excluida** y no puntúa; sin ninguna muestra nunca se excluye. No se genera ninguna alerta por esto: la
   consecuencia es la propia exclusión.
 - La evidencia automática **no prueba** que se viera la partida concreta: prueba que el canal estaba

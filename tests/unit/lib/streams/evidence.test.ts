@@ -5,7 +5,6 @@ import {
   appendStreamEvidenceSample,
   classifyStreamSample,
   hasLiveAoe4Evidence,
-  mentionsAoe4,
   readMatchStreamEvidence,
   resolveStreamVerified,
   streamEvidencePlatforms,
@@ -17,10 +16,11 @@ import {
 /**
  * El contrato puro de la evidencia de directo (issue 261).
  *
- * Lo que se prueba aquí es lo que decide si una partida queda verificada: qué cuenta
- * como "en directo con Age of Empires IV" en cada plataforma, la ventana en la que una
- * muestra vale y el tri-estado que se escribe en `Match.streamVerified`. Todo con
- * muestras sintéticas: sin red, sin base y sin relojes reales.
+ * Lo que se prueba aquí es lo que decide si una partida queda verificada: basta con
+ * que el canal esté en directo, sin exigir categoría ni título; también la ventana en
+ * la que una muestra vale, la compatibilidad con muestras históricas `live_other` y el
+ * tri-estado que se escribe en `Match.streamVerified`. Todo con muestras sintéticas:
+ * sin red, sin base y sin relojes reales.
  */
 
 function muestra(overrides: Partial<StreamEvidenceSample> = {}): StreamEvidenceSample {
@@ -35,30 +35,13 @@ function muestra(overrides: Partial<StreamEvidenceSample> = {}): StreamEvidenceS
   };
 }
 
-describe("mentionsAoe4", () => {
-  it("reconoce las tres formas con las que se escribe el juego", () => {
-    expect(mentionsAoe4("Age of Empires IV")).toBe(true);
-    expect(mentionsAoe4("age of empires iv")).toBe(true);
-    expect(mentionsAoe4("AoE4 ranked")).toBe(true);
-    expect(mentionsAoe4("AoE IV")).toBe(true);
-    expect(mentionsAoe4("AOE 4")).toBe(true);
-  });
-
-  it("no confunde otro juego con el del torneo", () => {
-    expect(mentionsAoe4("Age of Empires II")).toBe(true); // comparte nombre de saga
-    expect(mentionsAoe4("League of Legends")).toBe(false);
-    expect(mentionsAoe4("Just Chatting")).toBe(false);
-    expect(mentionsAoe4(null)).toBe(false);
-  });
-});
-
 describe("classifyStreamSample", () => {
-  it("Twitch y Kick exigen la categoría del juego", () => {
+  it("basta con estar en directo: no exige categoría ni título", () => {
     expect(
       classifyStreamSample({
         platform: "twitch",
         live: true,
-        gameName: "Age of Empires IV",
+        gameName: "Grand Theft Auto VI",
         title: "lo que sea",
       }),
     ).toBe("live_aoe4");
@@ -67,49 +50,19 @@ describe("classifyStreamSample", () => {
       classifyStreamSample({
         platform: "kick",
         live: true,
-        gameName: "Age of Empires IV",
+        gameName: null,
+        title: null,
       }),
     ).toBe("live_aoe4");
 
-    // En Twitch/Kick el título no basta: la categoría es el dato que publica la
-    // plataforma, y una charla sobre AoE4 no es una partida emitida.
-    expect(
-      classifyStreamSample({
-        platform: "twitch",
-        live: true,
-        gameName: "Just Chatting",
-        title: "Age of Empires IV",
-      }),
-    ).toBe("live_other");
-  });
-
-  it("en directo sin señal del juego es live_other, no offline", () => {
-    expect(
-      classifyStreamSample({ platform: "twitch", live: true, gameName: "Just Chatting" }),
-    ).toBe("live_other");
-    expect(
-      classifyStreamSample({ platform: "kick", live: true, gameName: null, title: null }),
-    ).toBe("live_other");
-  });
-
-  it("YouTube usa el título porque no publica categoría de juego", () => {
     expect(
       classifyStreamSample({
         platform: "youtube",
         live: true,
         gameName: "Gaming",
-        title: "Liga Hispana AoE4 - jornada 3",
+        title: "charla sin el nombre del juego",
       }),
     ).toBe("live_aoe4");
-
-    expect(
-      classifyStreamSample({
-        platform: "youtube",
-        live: true,
-        gameName: "Age of Empires IV",
-        title: "charla",
-      }),
-    ).toBe("live_other");
   });
 
   it("un canal apagado es offline aunque se llame como el juego", () => {
@@ -124,7 +77,7 @@ describe("classifyStreamSample", () => {
 });
 
 describe("streamEvidenceStatus", () => {
-  it("gana la mejor señal: una muestra de AoE4 basta", () => {
+  it("cualquier muestra en directo da live_aoe4, aunque sea histórica live_other", () => {
     expect(
       streamEvidenceStatus([
         muestra({ status: "offline", live: false }),
@@ -132,10 +85,12 @@ describe("streamEvidenceStatus", () => {
         muestra(),
       ]),
     ).toBe("live_aoe4");
+    expect(streamEvidenceStatus([muestra({ status: "live_other", live: true })])).toBe(
+      "live_aoe4",
+    );
   });
 
-  it("sin ninguna de AoE4 distingue haber visto el canal de no haberlo visto", () => {
-    expect(streamEvidenceStatus([muestra({ status: "live_other" })])).toBe("live_other");
+  it("solo sin ninguna muestra en directo queda offline o unknown", () => {
     expect(streamEvidenceStatus([muestra({ status: "offline", live: false })])).toBe("offline");
     expect(streamEvidenceStatus([])).toBe("unknown");
   });
@@ -162,6 +117,17 @@ describe("hasLiveAoe4Evidence", () => {
     expect(hasLiveAoe4Evidence(dentro, ventana)).toBe(true);
     expect(hasLiveAoe4Evidence(antes, ventana)).toBe(false);
     expect(hasLiveAoe4Evidence(null, ventana)).toBe(false);
+  });
+
+  it("una muestra histórica live_other con live: true cuenta como directo", () => {
+    const historica: MatchStreamEvidence = {
+      status: "live_other",
+      lastCheckedAt: "2026-10-05T18:03:00.000Z",
+      samples: [muestra({ status: "live_other", live: true, gameName: "Grand Theft Auto VI" })],
+      coverage: null,
+    };
+
+    expect(hasLiveAoe4Evidence(historica, ventana)).toBe(true);
   });
 
   it("con la partida en curso la ventana no tiene fin", () => {
@@ -198,16 +164,17 @@ describe("resolveStreamVerified", () => {
     expect(resolveStreamVerified({ status: "unknown", lastCheckedAt: null, samples: [], coverage: null }, fin)).toBeNull();
   });
 
-  it("true con evidencia de AoE4 y false si se miró y no la hubo", () => {
+  it("true con cualquier muestra en directo y false si se miró y no la hubo", () => {
     expect(
       resolveStreamVerified({ status: "live_aoe4", lastCheckedAt: null, samples: [muestra()], coverage: null }, fin),
     ).toBe(true);
+    // Evidencia histórica: live_other con live: true es un directo válido.
     expect(
       resolveStreamVerified(
-        { status: "live_other", lastCheckedAt: null, samples: [muestra({ status: "live_other" })], coverage: null },
+        { status: "live_other", lastCheckedAt: null, samples: [muestra({ status: "live_other", live: true })], coverage: null },
         fin,
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       resolveStreamVerified(
         { status: "offline", lastCheckedAt: null, samples: [muestra({ status: "offline", live: false })], coverage: null },
@@ -227,7 +194,7 @@ describe("appendStreamEvidenceSample", () => {
     expect(evidence.lastCheckedAt).toBe("2026-10-05T18:05:00.000Z");
   });
 
-  it("al pasar del tope descarta primero lo que no es live_aoe4", () => {
+  it("al pasar del tope descarta primero las muestras sin directo", () => {
     let evidence: MatchStreamEvidence | null = null;
 
     // 30 muestras apagadas antes de una positiva: la positiva no puede caerse.
@@ -269,6 +236,36 @@ describe("readMatchStreamEvidence", () => {
 
     expect(evidence?.samples).toHaveLength(1);
     expect(evidence?.status).toBe("live_aoe4");
+  });
+
+  it("normaliza a live_aoe4 una muestra histórica live_other con live: true", () => {
+    const evidence = readMatchStreamEvidence({
+      status: "live_other",
+      lastCheckedAt: "2026-10-05T18:03:00.000Z",
+      samples: [
+        {
+          at: "2026-10-05T18:03:00.000Z",
+          platform: "twitch",
+          live: true,
+          gameName: "Grand Theft Auto VI",
+          title: "stream",
+          status: "live_other",
+        },
+      ],
+      coverage: {
+        cursor: "2026-10-05T18:20:00.000Z",
+        uncoveredMs: 0,
+        longestGapMs: 0,
+        live: { twitch: true, youtube: false, kick: false },
+        sawLive: true,
+        sawGameSignal: false,
+        samples: 5,
+      },
+    });
+
+    expect(evidence?.status).toBe("live_aoe4");
+    expect(evidence?.samples[0]?.status).toBe("live_aoe4");
+    expect(evidence?.coverage?.sawLive).toBe(true);
   });
 
   const COBERTURA = {

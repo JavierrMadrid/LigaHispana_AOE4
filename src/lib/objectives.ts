@@ -281,9 +281,12 @@ export type ObjectiveView = {
  * objetivos con subobjetivos (120 objetivos, familia `maestro`) y la del campo
  * `pointsPerUnit`, que un snapshot v4 no lleva. La v6 es la del catálogo de 122
  * objetivos con las familias de hazañas (`avance-relampago` y `tira-y-afloja`), que
- * un snapshot v5 no lleva.
+ * un snapshot v5 no lleva. La v7 no cambia la forma, pero invalida los snapshots
+ * anteriores porque `imbatible` y `ansioso` pasan a publicar la racha actual como
+ * progreso mientras no están conseguidos; un snapshot v6 guardaba la racha más larga
+ * y mostraría el valor viejo hasta el siguiente recálculo.
  */
-export const OBJECTIVES_SNAPSHOT_VERSION = 6;
+export const OBJECTIVES_SNAPSHOT_VERSION = 7;
 
 /**
  * La vista de objetivos tal y como se guarda: `ObjectiveView` más la marca de forma
@@ -1138,7 +1141,8 @@ export type PlayerAggregate = {
   /**
    * Racha **actual** del torneo, firmada (positiva = victorias seguidas,
    * negativa = derrotas), o `null` sin ninguna clasificatoria. Es distinta de
-   * `streak` (la más larga del torneo): ver `currentTournamentStreak`.
+   * `streak` (la más larga del torneo): ver `currentTournamentStreak`. La columna
+   * "Racha" de la clasificación y el avance de `imbatible` salen de aquí.
    */
   currentStreak: number | null;
   /** Victorias cortas (`< 10 min`) y largas (`> 20 min`). */
@@ -1148,10 +1152,16 @@ export type PlayerAggregate = {
    * Racha **más larga** de partidas clasificatorias seguidas con `APM_THRESHOLD`
    * o más, y cuándo terminó esa racha (para el desempate 3). Una partida sin
    * summary **rompe** la racha: no se sabe si cumplía el umbral, así que no puede
-   * contarse como parte de ella.
+   * contarse como parte de ella. Es lo que decide si `ansioso` está conseguido.
    */
   apmStreak: number;
   apmStreakEndsAt: number;
+  /**
+   * Racha **actual** de partidas seguidas con `APM_THRESHOLD` o más al final del
+   * recorrido cronológico: 0 si la última partida bajó del umbral o no tenía
+   * summary. Es el avance de `ansioso` mientras no está conseguido.
+   */
+  currentApmStreak: number;
   /**
    * Las cuatro hazañas del summary: partidas clasificatorias en las que se llegó a
    * cada edad por debajo del umbral y partidas largas con pocas pérdidas de
@@ -1242,6 +1252,7 @@ export function emptyObjectiveAggregate(meta: PlayerMeta): PlayerAggregate {
     longWins: 0,
     apmStreak: 0,
     apmStreakEndsAt: 0,
+    currentApmStreak: 0,
     fastFeudal: 0,
     fastCastle: 0,
     fastImperial: 0,
@@ -1260,8 +1271,9 @@ export function emptyObjectiveAggregate(meta: PlayerMeta): PlayerAggregate {
  * Positiva = victorias seguidas, negativa = derrotas seguidas, `null` sin
  * ninguna partida. Mira solo el tramo que **termina en la última partida**, así
  * que es distinta de `PlayerAggregate.streak`, que es la racha de victorias
- * **más larga** del torneo (`bienhadado`/`imbatible`). Es la que publica la
- * columna "Racha" de la clasificación.
+ * **más larga** del torneo (decisiva en `bienhadado` y para conservar el premio
+ * de `imbatible`). Es la que publica la columna "Racha" de la clasificación y el
+ * avance actual de `imbatible`.
  *
  * Es pura y se prueba aparte (`tests/unit/lib/objectives.test.ts`); la usa
  * `loadObjectivePlayers` sobre las filas ya ordenadas.
@@ -1285,11 +1297,14 @@ export function currentTournamentStreak(rows: readonly { result: string }[]): nu
 }
 
 /**
- * Racha **más larga** de partidas seguidas con `APM_THRESHOLD` o más, y cuándo
- * terminó, a partir de las partidas ya ordenadas cronológicamente.
+ * Racha **más larga** y racha **actual** de partidas seguidas con `APM_THRESHOLD`
+ * o más, y cuándo terminó la más larga, a partir de las partidas ya ordenadas
+ * cronológicamente.
  *
  * Una partida **sin summary** (`apm === null`) corta la racha: no se sabe si
  * cumplía el umbral, así que darla por buena o por mala sería inventarse el dato.
+ * `current` es la racha del tramo que termina en la última partida: 0 si la última
+ * partida rompió la racha (APM bajo o sin summary).
  *
  * Es pura y se prueba aparte, igual que `currentTournamentStreak`, y la aplica
  * `loadObjectivePlayers` sobre las filas ya ordenadas: la racha es lo único que
@@ -1297,7 +1312,7 @@ export function currentTournamentStreak(rows: readonly { result: string }[]): nu
  */
 export function apmRunStreak(
   rows: readonly { apm: number | null; finishedAtMs: number }[],
-): { streak: number; endsAt: number } {
+): { streak: number; endsAt: number; current: number } {
   let run = 0;
   let best = 0;
   let endsAt = 0;
@@ -1315,7 +1330,7 @@ export function apmRunStreak(
     }
   }
 
-  return { streak: best, endsAt };
+  return { streak: best, endsAt, current: run };
 }
 
 /** Las hazañas del summary que cumple una partida, una a una. */
@@ -1581,6 +1596,7 @@ function aggregateObjectivePlayers(
     const apm = apmRunStreak(ordered);
     aggregate.apmStreak = apm.streak;
     aggregate.apmStreakEndsAt = apm.endsAt;
+    aggregate.currentApmStreak = apm.current;
 
     players.push(aggregate);
   }
@@ -1836,36 +1852,56 @@ function candidatesFor(
   }
 
   if (definition.id === "imbatible") {
-    return players
-      .filter((player) => player.streak >= 1)
-      .map((player) =>
+    // El premio se decide por la racha más larga (una vez conseguido no se pierde),
+    // pero mientras no está conseguido el valor/ranking es la racha actual: al
+    // perder, vuelve a 0. Conseguido, el valor queda en el umbral para que la
+    // tarjeta siga mostrando "Conseguido" y el avance completo.
+    return players.flatMap((player) => {
+      const achieved = player.streak >= IMBATIBLE_STREAK;
+      const currentWins =
+        player.currentStreak !== null && player.currentStreak > 0
+          ? player.currentStreak
+          : 0;
+
+      if (player.streak < 1 && currentWins < 1) {
+        return [];
+      }
+
+      return [
         candidate(
           player,
           "racha",
-          player.streak,
+          achieved ? IMBATIBLE_STREAK : currentWins,
           player.matches,
-          player.streak >= IMBATIBLE_STREAK,
-          player.streakEndsAt,
+          achieved,
+          achieved ? player.streakEndsAt : player.lastWinAt,
         ),
-      );
+      ];
+    });
   }
 
   if (definition.id === ANSIOSO_ID) {
-    // Como `imbatible`, pero con la racha de APM y sin mirar el resultado: el valor
-    // que se pinta es la racha más larga de partidas con el ritmo por encima del
-    // umbral, y quien llega a `ANSIOSO_STREAK` la cobra.
-    return players
-      .filter((player) => player.apmStreak >= 1)
-      .map((player) =>
+    // Igual que `imbatible` con la racha de APM y sin mirar el resultado: la racha
+    // más larga decide si se cobra (y no se pierde), y la racha actual es el valor
+    // mientras no está conseguido. Una partida con APM bajo o sin summary la pone a 0.
+    return players.flatMap((player) => {
+      if (player.apmStreak < 1 && player.currentApmStreak < 1) {
+        return [];
+      }
+
+      const achieved = player.apmStreak >= ANSIOSO_STREAK;
+
+      return [
         candidate(
           player,
           "racha",
-          player.apmStreak,
+          achieved ? ANSIOSO_STREAK : player.currentApmStreak,
           player.matches,
-          player.apmStreak >= ANSIOSO_STREAK,
-          player.apmStreakEndsAt,
+          achieved,
+          achieved ? player.apmStreakEndsAt : player.lastMatchAt,
         ),
-      );
+      ];
+    });
   }
 
   if (
