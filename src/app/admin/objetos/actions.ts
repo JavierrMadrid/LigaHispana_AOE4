@@ -3,31 +3,36 @@
 import { revalidatePath } from "next/cache";
 
 import type { ObjectActionState } from "@/app/admin/objetos/state";
+import { ObjectKind } from "@/generated/prisma/enums";
 import { requireAdmin } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { logDatabaseFailure } from "@/lib/db-errors";
 import {
   applyObjectBlocks,
   fulfillObject,
+  grantObjectAwardManually,
   throwObject,
   type ThrowObjectResult,
 } from "@/lib/object-awards";
 import {
+  notifyNewObjectHolders,
   resendObjectNotice,
   sendResultNotice,
   sendTargetNotice,
 } from "@/lib/discord/object-notices";
 import { invalidatePublicCache } from "@/lib/public";
 import {
+  announceNewObjectAwards,
   announceObjectFulfillment,
   announceObjectThrow,
   formatReturnProbability,
 } from "@/lib/object-announcements";
+import { OBJECT_CATALOG } from "@/lib/objects";
 import { recomputeScores } from "@/lib/scoring";
 
 /**
- * Server Actions de los objetos utilizables (issue 134): lanzar el objeto y dar la
- * desventaja por cumplida.
+ * Server Actions de los objetos utilizables (issue 134): lanzar el objeto, dar la
+ * desventaja por cumplida y el alta manual excepcional por rendición.
  *
  * Viven bajo `src/app/admin/**` por el mismo motivo que las de actuaciones: el
  * `matcher` del Proxy cubre `/admin/:path*` y una Server Action fuera de esa ruta se
@@ -68,6 +73,15 @@ function errorState(message: string): ObjectActionState {
 
 function successState(message: string): ObjectActionState {
   return { ok: true, message };
+}
+
+/** El tipo de objeto del formulario, o `null` si el valor no es del catálogo. */
+function readObjectKind(value: string): ObjectKind | null {
+  return value === ObjectKind.RELIQUIA ||
+    value === ObjectKind.MONEDA ||
+    value === ObjectKind.MONUMENTO
+    ? value
+    : null;
 }
 
 /**
@@ -277,6 +291,77 @@ export async function fulfillObjectAction(
 
   return successState(
     `La desventaja se ha dado por cumplida: la partida vuelve a puntuar y la siguiente también.${recomputeNote(recomputed)}`,
+  );
+}
+
+/**
+ * Entrega a mano un objeto por la **rendición del rival** (excepción de edición).
+ *
+ * Solo para Reliquia pagana y Monumento: lee `kind` y `matchId`, valida la entrada y
+ * llama a `grantObjectAwardManually()`, que comprueba el modo, el tipo, la partida
+ * (aprobado, victoria por rendición, clasificatoria de la edición actual) y la
+ * unicidad `(tipo, día UTC)`. Sus errores en español se devuelven tal cual.
+ *
+ * Si el premio se crea, hace lo mismo que una pasada del worker: marca las ventanas
+ * (`applyObjectBlocks()`), recalcula (`recomputeScores()`) y manda el aviso al canal
+ * `#objetos` y el privado al nuevo portador. Los avisos son tolerantes: un fallo de
+ * Discord no deshace el alta ya escrita. Después revalida las vistas públicas.
+ */
+export async function grantObjectAwardAction(
+  _prevState: ObjectActionState,
+  formData: FormData,
+): Promise<ObjectActionState> {
+  await requireAdmin();
+
+  const kindField = readField(formData, "kind");
+  const matchId = readField(formData, "matchId");
+
+  if (kindField === "") {
+    return errorState("Selecciona el objeto que se va a otorgar.");
+  }
+
+  if (matchId === "") {
+    return errorState("Selecciona la partida ganada por rendición.");
+  }
+
+  const kind = readObjectKind(kindField);
+
+  if (kind === null) {
+    return errorState("El objeto indicado no existe en el catálogo.");
+  }
+
+  let award: Awaited<ReturnType<typeof grantObjectAwardManually>>;
+
+  try {
+    award = await grantObjectAwardManually({ kind, matchId });
+  } catch (error) {
+    return errorState(error instanceof Error ? error.message : String(error));
+  }
+
+  const recomputed = await recomputeAfterObjectChange();
+
+  try {
+    await announceNewObjectAwards([
+      { kind: award.kind, winnerId: award.winnerId, penaltyId: award.penaltyId },
+    ]);
+  } catch (error) {
+    console.warn(
+      `[admin/objetos] No se ha podido avisar el premio nuevo: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  try {
+    await notifyNewObjectHolders([award]);
+  } catch (error) {
+    console.warn(
+      `[admin/objetos] No se ha podido mandar el privado del premio: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  revalidateObjectViews();
+
+  return successState(
+    `Se ha otorgado a mano «${OBJECT_CATALOG[award.kind].name}» por la rendición del rival.${recomputeNote(recomputed)}`,
   );
 }
 

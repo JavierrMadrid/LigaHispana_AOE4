@@ -52,13 +52,20 @@ import { ObjectKind } from "@/generated/prisma/enums";
  * lado sin tener que acertar el literal exacto; cuando se confirme, se aprieta el
  * mapeo y se ajustan sus tests.
  *
- * ## La rendición no da objeto
+ * ## La rendición no da objeto (salvo la excepción manual)
  *
- * Una `"Surrender"` **no otorga ningún objeto**: solo lo dan los tres motivos del
- * catálogo. La regla que repartía reliquia o monumento por retirada temprana se
- * retiró porque el resumen de AoE4World no trae el estado de la victoria sagrada ni
- * el de la maravilla, así que no se puede saber cuánto faltaba para completarlas. Si
- * algún día hay una forma calculable, se recuperará aquí.
+ * Una `"Surrender"` **no otorga ningún objeto de forma automática**: solo lo dan los
+ * tres motivos del catálogo. La regla que repartía reliquia o monumento por retirada
+ * temprana se retiró porque el resumen de AoE4World no trae el estado de la victoria
+ * sagrada ni el de la maravilla, así que no se puede saber cuánto faltaba para
+ * completarlas.
+ *
+ * La **excepción revisada a mano** vive en `grantObjectAwardManually()`
+ * (`object-awards.ts`), no aquí: solo para **Reliquia pagana** y **Monumento**,
+ * cuando el rival se rinde con 5 minutos o menos para la victoria por maravilla o 3
+ * minutos o menos para la victoria sagrada. Un admin revisa el VOD y entrega el
+ * objeto a mano; `isSurrenderWinReason()` reconoce el motivo para listar las
+ * partidas candidatas.
  */
 
 /** Una desventaja del catálogo: el id que se guarda y su texto. */
@@ -86,6 +93,20 @@ export const OBJECT_KINDS = [
   ObjectKind.MONEDA,
   ObjectKind.MONUMENTO,
 ] as const;
+
+/**
+ * Los únicos objetos que admiten el **alta manual por rendición**: la Moneda no se
+ * ve afectada por la excepción y solo la entrega el worker.
+ */
+export const MANUAL_GRANT_KINDS = [ObjectKind.RELIQUIA, ObjectKind.MONUMENTO] as const;
+
+/** Tipo de objeto que acepta `grantObjectAwardManually()`. */
+export type ManualGrantKind = (typeof MANUAL_GRANT_KINDS)[number];
+
+/** ¿El tipo de objeto admite el alta manual por rendición? */
+export function isManualGrantKind(kind: ObjectKind): kind is ManualGrantKind {
+  return kind === ObjectKind.RELIQUIA || kind === ObjectKind.MONUMENTO;
+}
 
 /**
  * El catálogo del POC.
@@ -229,10 +250,12 @@ const WIN_REASON_TOKENS: readonly (readonly [ObjectKind, readonly string[]])[] =
  * tolerante que exigir la cadena exacta y no puede confundir dos motivos entre sí
  * porque los tokens de los tres objetos no se solapan.
  *
- * Una **rendición** (`"Surrender"`) **no da objeto**: la regla de la retirada
- * temprana se retiró porque el resumen no permite saber cuánto faltaba para la
- * victoria sagrada o la maravilla. `null` significa "no hay resumen, no traía motivo
- * o el motivo no reparte objeto", no "sin motivo".
+ * Una **rendición** (`"Surrender"`) **no da objeto automáticamente**: la regla de la
+ * retirada temprana se retiró porque el resumen no permite saber cuánto faltaba
+ * para la victoria sagrada o la maravilla. La excepción manual de Reliquia y
+ * Monumento vive en `grantObjectAwardManually()` y no pasa por aquí. `null`
+ * significa "no hay resumen, no traía motivo o el motivo no reparte objeto", no "sin
+ * motivo".
  */
 export function objectKindForWinReason(
   winReason: string | null,
@@ -265,6 +288,29 @@ function normalizeWinReason(winReason: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
+}
+
+/** Los tokens de la **rendición** del rival, para la excepción manual. */
+const SURRENDER_WIN_REASON_TOKENS: readonly string[] = ["surrender", "rendicion"];
+
+/**
+ * ¿El motivo de la victoria es una **rendición** del rival?
+ *
+ * Mismo criterio tolerante que `objectKindForWinReason()`: tokens en minúsculas y
+ * sin acentos. Reconoce `"Surrender"`, `"rendición"` y `"rendicion"`. `null` es
+ * `false`: sin motivo no se puede afirmar que fuera rendición.
+ *
+ * No reparte objeto por sí sola: la usa el alta manual excepcional de Reliquia y
+ * Monumento para aceptar y listar las partidas candidatas.
+ */
+export function isSurrenderWinReason(winReason: string | null): boolean {
+  if (winReason === null) {
+    return false;
+  }
+
+  const normalized = normalizeWinReason(winReason);
+
+  return SURRENDER_WIN_REASON_TOKENS.some((token) => normalized.includes(token));
 }
 
 /**

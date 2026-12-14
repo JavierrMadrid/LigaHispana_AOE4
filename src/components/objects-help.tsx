@@ -76,7 +76,16 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               Cada día UTC reparte como mucho un objeto de cada tipo, y lo gana la
               primera victoria del día que cumpla su condición: sagrada o religiosa,
               conquista o eliminación, o maravilla. Una rendición del rival no da
-              objeto.
+              objeto de forma automática: el resumen de la partida no dice cuánto
+              faltaba para la victoria sagrada ni para la maravilla.
+            </p>
+            <p className="objects-help-footnote">
+              La Reliquia pagana y el Monumento tienen una excepción revisada a mano: si
+              el rival se rinde con 5 minutos o menos para la maravilla o 3 minutos o
+              menos para la victoria sagrada, se pide a la organización por el canal del
+              evento en Discord o por privado; un admin revisa el VOD del directo, que
+              tiene que seguir disponible, y entrega el objeto a mano. La Moneda no la
+              tiene.
             </p>
           </section>
 

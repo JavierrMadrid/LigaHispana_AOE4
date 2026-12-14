@@ -1327,6 +1327,14 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
   a propósito.
 - **Respaldo manual.** `/admin/objetos` conserva el cumplimiento manual para esos casos
   (y para corregir). Su aviso sale al canal `#objetos` igual que el automático.
+- **Alta manual por rendición.** Excepción revisada a mano solo para `RELIQUIA` y
+  `MONUMENTO`: si el rival se rinde con 5 minutos o menos para la maravilla o 3
+  minutos o menos para la victoria sagrada, el jugador lo pide por el canal del evento
+  en Discord o por privado, un admin revisa el VOD (que debe seguir disponible en la
+  plataforma) y lo otorga desde `/admin/objetos` (`grantObjectAwardAction`, con
+  `kind` y `matchId`). No es automático y `MONEDA` no se ve afectada. Deja el premio
+  con `heldSince = startedAt`, avisa por `#objetos` y por privado, bloquea y recalcula
+  como el worker; si ese `(tipo, día UTC)` ya está otorgado, el servicio lo rechaza.
 - **Dónde mirar**: `objectsFulfilled` y `objectsBlocked` en el resumen de `npm run sync`
   y en `Setting["sync.lastRun"]`, y los avisos `[sync] Objetos: … desventaja(s)
   cumplida(s) con el summary` y `… privado(s) de premio enviado(s)`. Un fallo de

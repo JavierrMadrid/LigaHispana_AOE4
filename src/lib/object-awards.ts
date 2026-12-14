@@ -1,17 +1,21 @@
 import "server-only";
 
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import type {
+import {
   ObjectKind,
-  ObjectNoticeKind,
-  ObjectNoticeStatus,
+  type ObjectNoticeKind,
+  type ObjectNoticeStatus,
 } from "@/generated/prisma/enums";
 import type { LadderCutoffsTable } from "@/lib/alerts/division-cutoffs";
 import { readDivisionCutoffs } from "@/lib/alerts/settings";
 import { db } from "@/lib/db";
+import { uniqueViolationOn } from "@/lib/db-errors";
 import { readEditionConfig, type EditionConfigClient } from "@/lib/edition";
-import { aoe4WorldProfileUrl } from "@/lib/format";
+import { aoe4WorldGameUrl, aoe4WorldProfileUrl } from "@/lib/format";
 import {
+  isManualGrantKind,
+  isSurrenderWinReason,
+  MANUAL_GRANT_KINDS,
   OBJECT_CATALOG,
   objectDay,
   objectLost,
@@ -23,11 +27,12 @@ import {
   throwReturnProbability,
   type AwardMatch,
   type KindApplication,
+  type ManualGrantKind,
   type ObjectThrowRecord,
 } from "@/lib/objects";
 import { penaltyVerdict, scanPenaltyMatches } from "@/lib/object-penalties";
 import { readObjectFacts } from "@/lib/aoe4world/summary-objects";
-import { rankedMatchSql } from "@/lib/ranked-match";
+import { countsAsRanked, rankedMatchSql } from "@/lib/ranked-match";
 import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
 
 /**
@@ -55,6 +60,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * |---|---|
  * | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`: la puerta de todo lo demás |
  * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo y día UTC) con el portador y la desventaja sorteados |
+ * | `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de Reliquia o Monumento sobre una partida ganada por `Surrender` |
  * | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen dentro de la ventana abierta |
  * | `autoFulfillObjectAwards()` | Cierra solo, con los hechos del summary, el premio pendiente cuya primera partida posterior cumple la desventaja |
  * | `disableObjectsMode()` | Cierra los premios pendientes y desbloquea todas las partidas marcadas: el efecto de apagar el modo |
@@ -63,6 +69,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * | `listObjectAwardsForAdmin()` | Devuelve los premios recientes con todo lo que la UI necesita para pintarlos |
  * | `listAwardMatchesForAdmin()` | Las partidas del portador que pueden cumplir la desventaja |
  * | `listObjectThrowTargetsForAdmin()` | Los aprobados a los que se puede lanzar, con su puesto |
+ * | `listManualGrantCandidatesForAdmin()` | Las partidas ganadas por rendición que admiten alta manual, con la disponibilidad de cada tipo ese día |
  *
  * ## El modo es configurable, y la puerta está aquí
  *
@@ -264,6 +271,334 @@ export async function syncDailyObjectAwards(
   });
 
   return { created: awards.length, awards };
+}
+
+export type GrantObjectAwardManuallyInput = {
+  /** Solo `RELIQUIA` o `MONUMENTO`: `MONEDA` no admite alta manual. */
+  kind: ObjectKind;
+  /** `Match.id` de la victoria ganada por rendición. */
+  matchId: string;
+};
+
+export type GrantObjectAwardManuallyOptions = {
+  client?: ObjectAwardsClient;
+  /** Tirada en `[0, 1)` para `pickPenalty()`. Por defecto, `Math.random`. */
+  random?: () => number;
+  /** Reloj que descarta partidas todavía no empezadas. Por defecto, ahora. */
+  now?: Date;
+};
+
+/**
+ * Alta manual excepcional de un objeto por **rendición del rival**.
+ *
+ * Es la única vía por la que una `"Surrender"` da objeto, y solo para `RELIQUIA` y
+ * `MONUMENTO`: el admin revisa el VOD y decide si el rival se rindió a 3 minutos o
+ * menos de la victoria sagrada o a 5 minutos o menos de la maravilla. El tiempo no
+ * se valida aquí porque el resumen de AoE4World no trae ese estado; lo que sí se
+ * valida es que la partida exista, sea de un aprobado, sea una victoria por rendición
+ * y sea clasificatoria de la edición actual (con `countsAsRanked()` y el ruleset
+ * vigente).
+ *
+ * Deriva todo de la partida: `day` es la medianoche UTC de `startedAt`, el ganador
+ * es el jugador de la fila y `heldSince` es el `startedAt`—no la medianoche ni el
+ * instante del alta— para que la propia victoria que da el objeto siga puntuando y la
+ * exclusión empiece en la partida siguiente. Respeta la unicidad `(kind, day)` con
+ * una lectura previa y con el `P2002` de la carrera.
+ */
+export async function grantObjectAwardManually(
+  input: GrantObjectAwardManuallyInput,
+  options: GrantObjectAwardManuallyOptions = {},
+): Promise<Prisma.ObjectAwardModel> {
+  const client = options.client ?? db;
+  const random = options.random ?? Math.random;
+  const now = options.now ?? new Date();
+  const { kind, matchId } = input;
+
+  if (!(await isObjectsModeEnabled(client))) {
+    throw new Error("El modo de objetos está desactivado en esta edición.");
+  }
+
+  if (!isManualGrantKind(kind)) {
+    throw new Error(
+      kind === ObjectKind.MONEDA
+        ? "La Moneda del Rey falsificada no se puede otorgar a mano: la excepción por rendición solo existe para la Reliquia pagana y el Monumento."
+        : "Solo se pueden otorgar a mano la Reliquia pagana y el Monumento.",
+    );
+  }
+
+  const match = await client.match.findUnique({
+    where: { id: matchId },
+    select: {
+      id: true,
+      playerId: true,
+      result: true,
+      winReason: true,
+      startedAt: true,
+      finishedAt: true,
+      mode: true,
+      revertedAt: true,
+      excludedByAwardId: true,
+      streamExcludedAt: true,
+      rawJson: true,
+      player: {
+        select: { status: true, profileId: true, registeredAt: true },
+      },
+    },
+  });
+
+  if (match === null) {
+    throw new Error("La partida no existe.");
+  }
+
+  if (match.player.status !== "APPROVED") {
+    throw new Error("El jugador de la partida no está aprobado.");
+  }
+
+  if (match.result !== "WIN") {
+    throw new Error("La partida no es una victoria del jugador.");
+  }
+
+  if (!isSurrenderWinReason(match.winReason)) {
+    throw new Error(
+      "La partida no se ganó por rendición: la excepción manual solo se aplica a victorias por rendición del rival.",
+    );
+  }
+
+  if (match.startedAt.getTime() > now.getTime()) {
+    throw new Error("La partida todavía no ha empezado: no se puede otorgar el objeto.");
+  }
+
+  const [ruleset, cutoffs] = await Promise.all([
+    readRuleset(client),
+    readDivisionCutoffs(client),
+  ]);
+
+  const countsAsCurrentEdition =
+    ruleset.modes.length > 0 &&
+    match.mode !== null &&
+    ruleset.modes.includes(match.mode) &&
+    countsAsRanked(
+      {
+        mode: match.mode,
+        result: match.result,
+        startedAt: match.startedAt,
+        finishedAt: match.finishedAt,
+        revertedAt: match.revertedAt,
+        excludedByAwardId: match.excludedByAwardId,
+        streamExcludedAt: match.streamExcludedAt,
+        rawJson: match.rawJson,
+      },
+      ruleset.window,
+      match.player.registeredAt,
+      { profileId: match.player.profileId, cutoffs },
+    );
+
+  if (!countsAsCurrentEdition) {
+    throw new Error("La partida no es clasificatoria de la edición actual.");
+  }
+
+  const day = objectDay(match.startedAt);
+  const duplicateMessage = `Ya se ha otorgado «${OBJECT_CATALOG[kind].name}» ese día UTC: solo hay un objeto de cada tipo por día.`;
+
+  const existing = await client.objectAward.findUnique({
+    where: { kind_day: { kind, day } },
+    select: { id: true },
+  });
+
+  if (existing !== null) {
+    throw new Error(duplicateMessage);
+  }
+
+  try {
+    return await client.objectAward.create({
+      data: {
+        kind,
+        day,
+        penaltyId: pickPenalty(kind, random).id,
+        winnerId: match.playerId,
+        winnerMatchId: match.id,
+        holderId: match.playerId,
+        heldSince: match.startedAt,
+      },
+    });
+  } catch (error) {
+    // Carrera entre dos altas del mismo (tipo, día): el índice único decide y se
+    // responde con el mismo mensaje que la lectura previa.
+    if (uniqueViolationOn(error, "kind") || uniqueViolationOn(error, "day")) {
+      throw new Error(duplicateMessage);
+    }
+
+    throw error;
+  }
+}
+
+/** Disponibilidad de un tipo de objeto para el día UTC de una partida candidata. */
+export type ManualGrantAvailability = {
+  /** `true` si `(tipo, día UTC)` todavía no tiene premio. */
+  available: boolean;
+  /** `ObjectAward.id` del premio que ya ocupa ese tipo y día, o `null`. */
+  existingAwardId: string | null;
+};
+
+/** Disponibilidad de los dos tipos que admiten alta manual, indexada por `kind`. */
+export type ManualGrantCandidateAvailability = {
+  [kind in ManualGrantKind]: ManualGrantAvailability;
+};
+
+/**
+ * Una partida ganada por rendición que el panel ofrece para el alta manual.
+ *
+ * El formulario manda `matchId` y `kind`. `availability` dice, para cada tipo que
+ * admite la excepción, si su día UTC está libre o ya lo ocupa un premio: el panel
+ * debe ofrecer solo los tipos disponibles y puede deshabilitar los ocupados.
+ */
+export type ManualGrantCandidateView = {
+  /** `Match.id`: es lo que viaja a `grantObjectAwardManually()`. */
+  matchId: string;
+  gameId: string;
+  playerId: string;
+  playerName: string;
+  profileId: number;
+  /** Enlace al perfil en AoE4World, ya montado. */
+  profileUrl: string;
+  /** Enlace a la partida en AoE4World, ya montado. */
+  matchUrl: string;
+  startedAt: Date;
+  /** Medianoche UTC del día de la partida: la clave de unicidad del premio. */
+  day: Date;
+  availability: ManualGrantCandidateAvailability;
+};
+
+/** Una fila cruda de la consulta de candidatas al alta manual. */
+type ManualGrantCandidateRow = {
+  id: string;
+  gameId: string;
+  playerId: string;
+  profileId: number;
+  playerName: string;
+  startedAtMs: number;
+  winReason: string | null;
+};
+
+/**
+ * Las victorias por rendición que pueden recibir un alta manual, en una consulta.
+ *
+ * Reutiliza `rankedMatchSql()` —la misma regla que puntúa y que usa
+ * `awardCandidatesQuery()`— con la fila de `Player` delante, y añade solo lo propio
+ * de la excepción: jugador aprobado, victoria y `winReason` informado. El motivo de
+ * rendición se filtra en memoria con `isSurrenderWinReason()` para compartir el
+ * mismo criterio tolerante del servicio.
+ */
+function manualGrantCandidatesQuery(
+  ruleset: ScoringRuleset,
+  cutoffs: LadderCutoffsTable | null,
+): Prisma.Sql {
+  return Prisma.sql`
+    select m."id" as "id",
+           m."gameId" as "gameId",
+           p."id" as "playerId",
+           p."profileId" as "profileId",
+           p."name" as "playerName",
+           (extract(epoch from m."startedAt" at time zone 'UTC') * 1000)::double precision as "startedAtMs",
+           m."winReason" as "winReason"
+    from "Match" m
+    join "Player" p on p."id" = m."playerId"
+    where p."status" = 'APPROVED'
+      and m."result" = 'WIN'
+      and m."winReason" is not null
+      and ${rankedMatchSql(Prisma.sql`m`, Prisma.sql`p`, ruleset.modes, ruleset.window, cutoffs)}
+    order by m."startedAt" desc, m."gameId" desc, p."id" desc
+  `;
+}
+
+export type ListManualGrantCandidatesOptions = ObjectAwardsOptions & {
+  /** Reloj que descarta partidas todavía no empezadas. Por defecto, ahora. */
+  now?: Date;
+};
+
+/**
+ * Las partidas que el panel ofrece para el **alta manual por rendición**.
+ *
+ * Son las victorias de jugadores aprobados con motivo de rendición
+ * (`isSurrenderWinReason()`) que son clasificatorias de la edición actual según
+ * `rankedMatchSql()`: misma ventana, modos, corte de inscripción y equipos
+ * equilibrados. Van ordenadas de más reciente a más antigua. Para cada una se adjunta
+ * la disponibilidad de `RELIQUIA` y `MONUMENTO` ese día UTC; `MONEDA` no se lista
+ * porque no admite la excepción.
+ *
+ * Si el ruleset no tiene modos, devuelve vacío sin lanzar. Un fallo de la base se
+ * propaga.
+ */
+export async function listManualGrantCandidatesForAdmin(
+  options: ListManualGrantCandidatesOptions = {},
+): Promise<ManualGrantCandidateView[]> {
+  const client = options.client ?? db;
+  const now = options.now ?? new Date();
+  const ruleset = await readRuleset(client);
+
+  if (ruleset.modes.length === 0) {
+    return [];
+  }
+
+  const cutoffs = await readDivisionCutoffs(client);
+  const rows = await client.$queryRaw<ManualGrantCandidateRow[]>(
+    manualGrantCandidatesQuery(ruleset, cutoffs),
+  );
+
+  const candidates = rows
+    .filter((row) => row.startedAtMs <= now.getTime() && isSurrenderWinReason(row.winReason))
+    .map((row) => {
+      const startedAt = new Date(row.startedAtMs);
+      const day = objectDay(startedAt);
+
+      return { row, startedAt, day };
+    });
+
+  if (candidates.length === 0) {
+    return [];
+  }
+
+  const daysByKey = new Map<number, Date>();
+
+  for (const candidate of candidates) {
+    daysByKey.set(candidate.day.getTime(), candidate.day);
+  }
+
+  const existing = await client.objectAward.findMany({
+    where: {
+      kind: { in: [...MANUAL_GRANT_KINDS] },
+      day: { in: [...daysByKey.values()] },
+    },
+    select: { id: true, kind: true, day: true },
+  });
+
+  const takenByKey = new Map<string, string>();
+
+  for (const award of existing) {
+    takenByKey.set(`${award.kind}:${award.day.getTime()}`, award.id);
+  }
+
+  const availabilityFor = (kind: ManualGrantKind, day: Date): ManualGrantAvailability => {
+    const existingAwardId = takenByKey.get(`${kind}:${day.getTime()}`) ?? null;
+
+    return { available: existingAwardId === null, existingAwardId };
+  };
+
+  return candidates.map(({ row, startedAt, day }) => ({
+    matchId: row.id,
+    gameId: row.gameId,
+    playerId: row.playerId,
+    playerName: row.playerName,
+    profileId: row.profileId,
+    profileUrl: aoe4WorldProfileUrl(row.profileId),
+    matchUrl: aoe4WorldGameUrl(row.profileId, row.gameId),
+    startedAt,
+    day,
+    availability: {
+      [ObjectKind.RELIQUIA]: availabilityFor(ObjectKind.RELIQUIA, day),
+      [ObjectKind.MONUMENTO]: availabilityFor(ObjectKind.MONUMENTO, day),
+    },
+  }));
 }
 
 /** Una ventana abierta, ya sin los campos nulos que no pueden serlo. */

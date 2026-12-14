@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import { ObjectKind } from "@/generated/prisma/enums";
 import {
+  MANUAL_GRANT_KINDS,
   OBJECT_CATALOG,
   OBJECT_KINDS,
+  isManualGrantKind,
   isMatchBlocked,
   isSacredWinReason,
+  isSurrenderWinReason,
   objectDay,
   objectKindForWinReason,
   objectLost,
@@ -191,6 +194,38 @@ describe("objectKindForWinReason", () => {
     ]);
 
     expect(awards).toEqual([]);
+  });
+});
+
+describe("isSurrenderWinReason", () => {
+  it("reconoce la rendición en inglés y en español sin distinguir mayúsculas ni acentos", () => {
+    for (const reason of [
+      "Surrender",
+      "surrender",
+      "  SURRENDER  ",
+      "Rendición",
+      "rendicion",
+      "RENDICIÓN",
+    ]) {
+      expect(isSurrenderWinReason(reason)).toBe(true);
+    }
+  });
+
+  it("no la confunde con otros motivos, y null no es rendición", () => {
+    for (const reason of ["Conquest", "Wonder", "Sacred Victory", "Military Victory", "", "   "]) {
+      expect(isSurrenderWinReason(reason)).toBe(false);
+    }
+
+    expect(isSurrenderWinReason(null)).toBe(false);
+  });
+});
+
+describe("isManualGrantKind", () => {
+  it("solo admite Reliquia y Monumento; la Moneda no se ve afectada", () => {
+    expect([...MANUAL_GRANT_KINDS]).toEqual([ObjectKind.RELIQUIA, ObjectKind.MONUMENTO]);
+    expect(isManualGrantKind(ObjectKind.RELIQUIA)).toBe(true);
+    expect(isManualGrantKind(ObjectKind.MONUMENTO)).toBe(true);
+    expect(isManualGrantKind(ObjectKind.MONEDA)).toBe(false);
   });
 });
 

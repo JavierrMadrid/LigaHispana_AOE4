@@ -8,7 +8,7 @@
  * importarlos también los componentes de cliente que pinten el formulario.
  */
 
-/** Lo que devuelven las dos acciones; `ok` distingue el aviso del error. */
+/** Lo que devuelven las acciones; `ok` distingue el aviso del error. */
 export type ObjectActionState = {
   ok: boolean;
   message: string;
@@ -31,3 +31,11 @@ export const INITIAL_FULFILL_OBJECT_STATE: ObjectActionState = { ok: true, messa
  * cumplir: el aviso de uno no puede quedar pegado al otro.
  */
 export const INITIAL_RESEND_OBJECT_STATE: ObjectActionState = { ok: true, message: "" };
+
+/**
+ * Estado del formulario de **alta manual por rendición**.
+ *
+ * Es la excepción revisada a mano para Reliquia y Monumento, con su propio mensaje
+ * para no mezclarse con los de lanzar o cumplir.
+ */
+export const INITIAL_GRANT_OBJECT_STATE: ObjectActionState = { ok: true, message: "" };

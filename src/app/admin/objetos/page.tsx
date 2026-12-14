@@ -16,16 +16,24 @@ import {
 import {
   isObjectsModeEnabled,
   listAwardMatchesForAdmin,
+  listManualGrantCandidatesForAdmin,
   listObjectAwardsForAdmin,
   listObjectThrowTargetsForAdmin,
+  type ManualGrantCandidateView,
   type ObjectAwardAdminView,
   type ObjectAwardMatchView,
   type ObjectAwardNoticeView,
   type ObjectAwardPlayerView,
   type ObjectThrowTargetView,
 } from "@/lib/object-awards";
-import { sameKindBlocked, sameTargetBlocked } from "@/lib/objects";
+import {
+  MANUAL_GRANT_KINDS,
+  OBJECT_CATALOG,
+  sameKindBlocked,
+  sameTargetBlocked,
+} from "@/lib/objects";
 import { FulfillForm, type FulfillMatchOption } from "./fulfill-form";
+import { GrantForm, type GrantCandidateOption, type GrantKindOption } from "./grant-form";
 import { ResendForm } from "./resend-form";
 import { ThrowForm, type ThrowTargetOption } from "./throw-form";
 
@@ -48,11 +56,12 @@ export const metadata: Metadata = {
  * reenvío al lado. Es el dato que explica por qué alguien no se enteró de su
  * objeto, y por eso no se esconde en el historial.
  *
- * Dos bloques con el modo encendido: **Pendientes ahora**, una tarjeta por objeto que
- * todavía no se ha cerrado, con su desventaja, sus lanzamientos y las acciones que
- * sigan disponibles —un objeto perdido por una devolución ya no se puede lanzar—; e
- * **Historial**, los ya cerrados, compactos y con la partida que cumplió la desventaja
- * si la hay.
+ * Con el modo encendido hay tres bloques: **Pendientes ahora**, una tarjeta por objeto
+ * que todavía no se ha cerrado, con su desventaja, sus lanzamientos y las acciones que
+ * sigan disponibles —un objeto perdido por una devolución ya no se puede lanzar—;
+ * **Alta manual por rendición**, la excepción revisada a mano, que entrega una Reliquia
+ * o un Monumento sobre una victoria por rendición tras revisar el VOD; e **Historial**,
+ * los ya cerrados, compactos y con la partida que cumplió la desventaja si la hay.
  *
  * Con el modo apagado la página es solo histórico: un aviso en la cabecera, ningún
  * formulario y, si un fallo dejara algún pendiente, su tarjeta se pinta sin acciones.
@@ -63,8 +72,9 @@ export const metadata: Metadata = {
  * absoluta en el `title`, como en el resto del panel. El día del premio va en UTC
  * porque es el día con el que se creó y con el que se comparan las reglas.
  *
- * Los formularios —lanzar, cumplir y reenviar el privado— son componentes de
- * cliente y publican su éxito en la banda de `ActionFeedbackProvider`: al revalidar,
+ * Los formularios —lanzar, cumplir, reenviar el privado y el alta manual por
+ * rendición— son componentes de cliente y publican su éxito en la banda de
+ * `ActionFeedbackProvider`: al revalidar,
  * el objeto puede dejar de estar pendiente y su tarjeta desaparecer, y el mensaje del
  * servicio tiene que sobrevivir a ese refresco. Los errores se quedan dentro del
  * formulario, salvo el del reenvío, que va a la misma banda porque su tarjeta no
@@ -77,7 +87,10 @@ export const metadata: Metadata = {
 export default async function AdminObjectsPage() {
   await requireAdmin();
 
-  const data = await readObjects();
+  const [data, grantCandidates] = await Promise.all([
+    readObjects(),
+    readGrantCandidates(),
+  ]);
   const now = new Date();
 
   return (
@@ -123,6 +136,9 @@ export default async function AdminObjectsPage() {
               matchesByAward={data.matchesByAward}
               now={now}
             />
+            {data.objectsEnabled ? (
+              <ManualGrantSection candidates={grantCandidates} />
+            ) : null}
             <HistorySection awards={data.awards} />
           </>
         )}
@@ -175,6 +191,23 @@ async function readObjects(): Promise<ObjectsRead | null> {
     };
   } catch (error) {
     logDatabaseFailure("admin/objetos", error);
+
+    return null;
+  }
+}
+
+/**
+ * Las partidas ganadas por rendición que admiten el alta manual.
+ *
+ * Se lee aparte de `readObjects()` a propósito: si esta consulta falla, los
+ * pendientes y el historial siguen operando y la sección explica que no se han
+ * podido leer. `null` es el fallo; la lista vacía es «no hay candidatas».
+ */
+async function readGrantCandidates(): Promise<ManualGrantCandidateView[] | null> {
+  try {
+    return await listManualGrantCandidatesForAdmin();
+  } catch (error) {
+    logDatabaseFailure("admin/objetos/alta-manual", error);
 
     return null;
   }
@@ -697,6 +730,90 @@ function holderNoticeMessage(
   }
 
   return `Discord no aceptó el mensaje${notice.reason === null ? "" : `: ${notice.reason}`}.`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Alta manual por rendición                                                  */
+/* -------------------------------------------------------------------------- */
+
+const GRANT_KINDS: readonly GrantKindOption[] = MANUAL_GRANT_KINDS.map((kind) => ({
+  kind,
+  label: OBJECT_CATALOG[kind].name,
+}));
+
+/**
+ * Bloque de alta manual de un objeto por rendición del rival.
+ *
+ * Solo se monta con el modo encendido. El tiempo (5 minutos para la maravilla,
+ * 3 para la victoria sagrada) no se puede comprobar solo porque el resumen de
+ * AoE4World no lo trae: lo revisa un admin en el VOD, y esto es la vía para
+ * entregar el objeto. Con la lectura fallida se avisa en la sección en vez de
+ * pintar un vacío que se leería como «no hay partidas por rendición».
+ */
+function ManualGrantSection({
+  candidates,
+}: {
+  candidates: ManualGrantCandidateView[] | null;
+}) {
+  const options: GrantCandidateOption[] =
+    candidates === null
+      ? []
+      : candidates.map((candidate) => ({
+          matchId: candidate.matchId,
+          playerName: candidate.playerName,
+          startedAtLabel: formatAbsoluteTime(candidate.startedAt),
+          dayLabel: formatUtcDay(candidate.day),
+          matchUrl: candidate.matchUrl,
+          availability: {
+            RELIQUIA: candidate.availability.RELIQUIA.available,
+            MONUMENTO: candidate.availability.MONUMENTO.available,
+          },
+        }));
+
+  return (
+    <section aria-labelledby="objetos-alta-manual" className="flex flex-col gap-3">
+      <div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2
+            id="objetos-alta-manual"
+            className="font-sans text-[1.1875rem] font-[650] leading-[1.3] text-foreground"
+          >
+            Alta manual por rendición
+          </h2>
+          <p className="text-sm text-muted tabular-nums">
+            {candidates === null
+              ? "Sin lectura"
+              : candidates.length === 1
+                ? "1 partida candidata"
+                : `${candidates.length} partidas candidatas`}
+          </p>
+        </div>
+        <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted">
+          Excepción revisada a mano a que una rendición no dé objeto: solo para la
+          Reliquia pagana y el Monumento, cuando el rival se rinde con 5 minutos o menos
+          para la victoria por maravilla o 3 minutos o menos para la victoria sagrada y
+          el VOD del directo sigue disponible. La Moneda del Rey falsificada no admite
+          esta excepción.
+        </p>
+      </div>
+
+      {candidates === null ? (
+        <Callout tone="warning" title="No se han podido leer las partidas candidatas">
+          La base de datos no ha respondido. El alta manual no está disponible hasta que
+          vuelva a leerse la lista; los pendientes y el historial se muestran con lo que
+          sí se pudo leer.
+        </Callout>
+      ) : options.length === 0 ? (
+        <EmptyState
+          variant="flat"
+          title="Ninguna partida ganada por rendición"
+          body="En esta edición no hay victorias por rendición de jugadores aprobados que cuenten para la clasificación. Cuando se juegue alguna, aparecerá aquí para revisar su VOD y otorgar el objeto a mano."
+        />
+      ) : (
+        <GrantForm kinds={GRANT_KINDS} candidates={options} />
+      )}
+    </section>
+  );
 }
 
 /* -------------------------------------------------------------------------- */
