@@ -8,12 +8,15 @@ import {
   OBJECT_OPTION,
   TARGET_OPTION,
   awardChoices,
+  awardUnavailableText,
   draftCancelledText,
   draftConfirmationComponents,
   draftConfirmationText,
   draftFailureText,
   draftResultText,
   holderNoticeText,
+  missingObjectText,
+  missingTargetText,
   noLosableAwardsText,
   noticeKindToResend,
   objectDraftCustomId,
@@ -23,6 +26,7 @@ import {
   staleDraftText,
   targetChoices,
   targetNoticeText,
+  targetUnavailableText,
 } from "@/lib/discord/object-command";
 import { objectDay } from "@/lib/objects";
 
@@ -179,6 +183,78 @@ describe("awardChoices", () => {
     expect(awardChoices([], null)).toEqual([]);
   });
 
+  it("desambigua dos premios con el mismo tipo y desventaja con el día UTC", () => {
+    const copias = [
+      {
+        awardId: "a1",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-2tc",
+        day: new Date("2026-12-09T00:00:00.000Z"),
+      },
+      {
+        awardId: "a2",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-2tc",
+        day: new Date("2026-12-10T00:00:00.000Z"),
+      },
+    ];
+
+    expect(awardChoices(copias, null)).toEqual([
+      {
+        name: "Moneda del Rey falsificada — No se puede hacer 2TC. · 2026-12-09",
+        value: "a1",
+      },
+      {
+        name: "Moneda del Rey falsificada — No se puede hacer 2TC. · 2026-12-10",
+        value: "a2",
+      },
+    ]);
+  });
+
+  it("si el día coincide o falta, desempata con un prefijo estable del id", () => {
+    const copias = [
+      {
+        awardId: "0f3b8c4e-aaaa",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-2tc",
+        day: new Date("2026-12-10T00:00:00.000Z"),
+      },
+      {
+        awardId: "9a7c6b5d-bbbb",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-2tc",
+        day: new Date("2026-12-10T00:00:00.000Z"),
+      },
+      {
+        awardId: "11223344-cccc",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-2tc",
+      },
+    ];
+
+    expect(awardChoices(copias, null).map((choice) => choice.name)).toEqual([
+      "Moneda del Rey falsificada — No se puede hacer 2TC. · 0f3b8c4e",
+      "Moneda del Rey falsificada — No se puede hacer 2TC. · 11223344",
+      "Moneda del Rey falsificada — No se puede hacer 2TC. · 9a7c6b5d",
+    ]);
+  });
+
+  it("distingue varios objetos de distinto tipo y del mismo tipo con distinta desventaja", () => {
+    const varios = [
+      { awardId: "a1", kind: "MONEDA" as const, penaltyId: "sin-2tc" },
+      { awardId: "a2", kind: "MONEDA" as const, penaltyId: "sin-barcos-pesqueros" },
+      { awardId: "a3", kind: "MONUMENTO" as const, penaltyId: "sin-fuertes" },
+    ];
+
+    const nombres = awardChoices(varios, null).map((choice) => choice.name);
+
+    expect(nombres).toEqual([
+      "Moneda del Rey falsificada — No se puede hacer 2TC.",
+      "Moneda del Rey falsificada — No se pueden crear barcos pesqueros.",
+      "Monumento — No se pueden construir fuertes.",
+    ]);
+  });
+
   it("no devuelve más de 25", () => {
     const muchos = Array.from({ length: 40 }, (_, index) => ({
       awardId: `a${index}`,
@@ -238,20 +314,22 @@ describe("targetChoices", () => {
     ).toHaveLength(1);
   });
 
-  it("descarta a quien ya recibió este objeto hoy", () => {
+  it("anota y deja al final a quien ya recibió este objeto hoy", () => {
     const conLanzamiento = {
       ...sinBloqueos,
       throws: [{ toId: "p2", at: new Date("2026-12-10T10:00:00.000Z"), returned: false }],
     };
+    const opciones = targetChoices({
+      holderId: "p9",
+      candidates: jugadores,
+      query: null,
+      blockers: conLanzamiento,
+    });
 
-    expect(
-      targetChoices({
-        holderId: "p9",
-        candidates: jugadores,
-        query: null,
-        blockers: conLanzamiento,
-      }).map((choice) => choice.value),
-    ).toEqual(["p3", "p4", "p1"]);
+    expect(opciones.map((choice) => choice.value)).toEqual(["p3", "p4", "p1", "p2"]);
+    expect(opciones.find((choice) => choice.value === "p2")?.name).toBe(
+      "Zeta · #4 — no puede: ya le lanzaste este objeto hoy",
+    );
   });
 
   it("el mismo objeto lanzado ayer ya no bloquea a nadie", () => {
@@ -270,7 +348,7 @@ describe("targetChoices", () => {
     ).toHaveLength(jugadores.length);
   });
 
-  it("descarta a quien ya tiene un objeto del mismo tipo pendiente", () => {
+  it("anota a quien ya tiene un objeto del mismo tipo abierto", () => {
     // Issue 225: dos del mismo tipo a la vez, ni pendientes ni recibidos hoy.
     const aplicaciones = {
       ...sinBloqueos,
@@ -278,33 +356,45 @@ describe("targetChoices", () => {
         { kind: "MONEDA" as const, holderId: "p4", at: new Date("2026-12-08T10:00:00.000Z"), pending: true },
       ],
     };
+    const opciones = targetChoices({
+      holderId: "p9",
+      candidates: jugadores,
+      query: null,
+      blockers: aplicaciones,
+    });
 
-    expect(
-      targetChoices({
-        holderId: "p9",
-        candidates: jugadores,
-        query: null,
-        blockers: aplicaciones,
-      }).map((choice) => choice.value),
-    ).toEqual(["p3", "p2", "p1"]);
+    expect(opciones.map((choice) => choice.value)).toEqual(["p3", "p2", "p1", "p4"]);
+    expect(opciones.find((choice) => choice.value === "p4")?.name).toBe(
+      "Beta · #2 — no puede: ya tiene un objeto de este tipo",
+    );
   });
 
-  it("descarta a quien recibió hoy otro objeto del mismo tipo", () => {
+  it("anota a quien recibió hoy otro objeto del mismo tipo", () => {
     const recibidoHoy = {
       ...sinBloqueos,
       applications: [
         { kind: "MONEDA" as const, holderId: "p1", at: AHORA, pending: false },
       ],
     };
+    const opciones = targetChoices({
+      holderId: "p9",
+      candidates: jugadores,
+      query: null,
+      blockers: recibidoHoy,
+    });
 
+    expect(opciones.find((choice) => choice.value === "p1")?.name).toBe(
+      "Sin puesto · sin clasificar — no puede: ya recibió uno de este tipo hoy",
+    );
+    // Buscar por el motivo también encuentra al bloqueado.
     expect(
       targetChoices({
         holderId: "p9",
         candidates: jugadores,
-        query: null,
+        query: "recibio",
         blockers: recibidoHoy,
       }).map((choice) => choice.value),
-    ).not.toContain("p1");
+    ).toEqual(["p1"]);
   });
 
   it("sin objeto elegido no aplica bloqueos, pero sigue quitando al portador", () => {
@@ -316,6 +406,57 @@ describe("targetChoices", () => {
         blockers: null,
       }).map((choice) => choice.value),
     ).toEqual(["p4", "p2", "p1"]);
+  });
+
+  it("recorta el nombre antes del sufijo para no perder el motivo", () => {
+    const largos = [
+      { playerId: "p1", name: "Nombre muy largo ".repeat(8), rank: 3 },
+    ];
+    const opciones = targetChoices({
+      holderId: "p9",
+      candidates: largos,
+      query: null,
+      blockers: {
+        ...sinBloqueos,
+        throws: [{ toId: "p1", at: AHORA }],
+      },
+    });
+
+    expect(opciones[0]?.name.length).toBeLessThanOrEqual(100);
+    expect(opciones[0]?.name.endsWith(" — no puede: ya le lanzaste este objeto hoy")).toBe(true);
+  });
+
+  it("los bloqueados no empujan fuera del tope a los disponibles", () => {
+    const muchos = Array.from({ length: 30 }, (_, index) => ({
+      playerId: `p${index}`,
+      name: `Jugador ${index}`,
+      rank: index + 1,
+    }));
+    const bloqueados = {
+      ...sinBloqueos,
+      applications: Array.from({ length: 30 }, (_, index) => ({
+        kind: "MONEDA" as const,
+        holderId: `p${index}`,
+        at: new Date("2026-12-08T10:00:00.000Z"),
+        pending: true,
+      })),
+    };
+    const soloUnLibre = muchos.map((candidate, index) => ({
+      ...candidate,
+      playerId: index === 29 ? "libre" : candidate.playerId,
+    }));
+    const opciones = targetChoices({
+      holderId: "holder",
+      candidates: soloUnLibre,
+      query: null,
+      blockers: {
+        ...bloqueados,
+        applications: bloqueados.applications.slice(0, 29),
+      },
+    });
+
+    expect(opciones).toHaveLength(AUTOCOMPLETE_MAX_CHOICES);
+    expect(opciones.some((choice) => choice.value === "libre")).toBe(true);
   });
 
   it("no devuelve más de 25", () => {
@@ -469,10 +610,34 @@ describe("textos", () => {
       noLosableAwardsText(),
       staleDraftText(),
       draftCancelledText(),
+      awardUnavailableText(),
+      missingObjectText(),
+      missingTargetText(),
+      targetUnavailableText(),
       draftFailureText("el objeto ya no está pendiente."),
     ]) {
       expect(texto.length).toBeGreaterThan(10);
       expect(texto).not.toMatch(/[a-z0-9]{20,}/i);
     }
+  });
+
+  it("si falta la opción objeto lo pide y recuerda registrar el comando", () => {
+    const texto = missingObjectText();
+
+    expect(texto).toContain("Falta elegir el objeto");
+    expect(texto).toContain("objeto");
+    expect(texto).toContain("npm run discord:commands");
+    expect(missingTargetText()).toContain("Falta elegir el objetivo");
+  });
+
+  it("el fallo con el motivo nuevo del lanzamiento se muestra tal cual", () => {
+    const texto = draftFailureText(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene un objeto de ese tipo abierto.",
+    );
+
+    expect(texto).toContain(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene un objeto de ese tipo abierto.",
+    );
+    expect(texto).toContain("puedes reintentarlo con los botones");
   });
 });

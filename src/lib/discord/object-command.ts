@@ -1,10 +1,10 @@
 import type { ObjectKind, ObjectNoticeKind } from "@/generated/prisma/enums";
 import {
+  diagnoseThrowBlock,
   OBJECT_CATALOG,
   objectPenaltyText,
-  sameKindBlocked,
-  sameTargetBlocked,
   type KindApplication,
+  type ObjectThrowBlockReason,
   type ObjectThrowRecord,
 } from "@/lib/objects";
 
@@ -212,6 +212,8 @@ export type AwardChoiceInput = {
   awardId: string;
   kind: ObjectKind;
   penaltyId: string;
+  /** Día UTC del premio; desempata dos premios con el mismo tipo y desventaja. */
+  day?: Date | null;
 };
 
 /** Un jugador candidato a la opción `objetivo`, con su puesto si lo tiene. */
@@ -259,18 +261,71 @@ function awardChoiceName(award: AwardChoiceInput): string {
 }
 
 /**
+ * Desempata dos premios que comparten tipo y desventaja: primero el día UTC del
+ * premio (`AAAA-MM-DD`) y, si no lo hay o no basta, los primeros 8 caracteres del
+ * id del premio. Así el rótulo es estable entre cargas y dice cuál se lanza.
+ */
+function awardChoiceDisambiguator(award: AwardChoiceInput, duplicatedDay: boolean): string {
+  const day = award.day;
+  const dayKey =
+    day instanceof Date && !Number.isNaN(day.getTime())
+      ? day.toISOString().slice(0, 10)
+      : null;
+
+  if (dayKey !== null && !duplicatedDay) {
+    return dayKey;
+  }
+
+  return award.awardId.slice(0, 8);
+}
+
+/**
  * Las opciones de `objeto`: los premios que el portador puede lanzar.
  *
  * El servicio le pasa solo los premios **pendientes y no perdidos**; aquí se filtra
  * por el texto escrito y se ordena por el catálogo (el orden de los tres objetos),
- * que es estable y no depende del plan de la consulta.
+ * que es estable y no depende del plan de la consulta. Si dos premios producen el
+ * mismo rótulo (mismo tipo y desventaja), se añade el día UTC y, si coincide o
+ * falta, un prefijo estable del id del premio.
  */
 export function awardChoices(
   awards: readonly AwardChoiceInput[],
   query: string | null,
 ): ObjectCommandChoice[] {
-  return awards
-    .map((award) => ({ award, name: awardChoiceName(award) }))
+  const bases = awards.map((award) => ({ award, base: awardChoiceName(award) }));
+  const byBase = new Map<string, AwardChoiceInput[]>();
+
+  for (const { award, base } of bases) {
+    const group = byBase.get(base) ?? [];
+
+    group.push(award);
+    byBase.set(base, group);
+  }
+
+  return bases
+    .map(({ award, base }) => {
+      const group = byBase.get(base) ?? [];
+
+      if (group.length <= 1) {
+        return { award, name: base };
+      }
+
+      const dayKey =
+        award.day instanceof Date && !Number.isNaN(award.day.getTime())
+          ? award.day.toISOString().slice(0, 10)
+          : null;
+      const sameDayCount = group.filter((item) => {
+        const itemKey =
+          item.day instanceof Date && !Number.isNaN(item.day.getTime())
+            ? item.day.toISOString().slice(0, 10)
+            : null;
+
+        return itemKey !== null && itemKey === dayKey;
+      }).length;
+      const label = `${base} · ${awardChoiceDisambiguator(award, sameDayCount > 1)}`;
+
+      return { award, name: clipChoiceName(label) };
+    })
     .filter(({ name }) => matchesQuery(query, [name]))
     .sort(
       (a, b) =>
@@ -290,21 +345,36 @@ function compareIds(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** Sufijo corto del autocompletado que explica por qué un objetivo está bloqueado. */
+function targetBlockSuffix(reason: ObjectThrowBlockReason): string {
+  switch (reason) {
+    case "same-object-today":
+      return "ya le lanzaste este objeto hoy";
+    case "same-kind-open":
+      return "ya tiene un objeto de este tipo";
+    case "same-kind-received-today":
+      return "ya recibió uno de este tipo hoy";
+  }
+}
+
 /**
  * Las opciones de `objetivo`: los participantes a los que el lanzamiento pasaría las
- * reglas que ya existen.
+ * reglas que ya existen, y los bloqueados **anotados** con el motivo.
  *
- * Se descartan el propio portador, quien ya recibió **este** objeto hoy
- * (`sameTargetBlocked()`) y quien ya tiene un objeto de **este tipo** pendiente o
- * recibido hoy (`sameKindBlocked()`, issue 225). Es el mismo criterio que aplica
- * `throwObject()` al confirmar; la validación definitiva sigue siendo la suya.
+ * Se descarta el propio portador. Quien ya recibió **este** objeto hoy, quien ya
+ * tiene un objeto de **este tipo** abierto o recibido hoy (`sameKindBlocked()`, issue
+ * 225) sigue apareciendo en el desplegable con un sufijo que explica el bloqueo; al
+ * elegirlo, el comando responde el motivo exacto sin crear borrador. Es el mismo
+ * criterio que aplica `throwObject()` al confirmar.
  *
  * `blockers` puede ser `null` cuando todavía no se sabe qué objeto se va a lanzar
  * (la opción `objetivo` enfocada antes de elegir el objeto): entonces solo se
  * descarta al propio portador. La lista sigue sirviendo para escribir el nombre.
  *
- * El orden es el del desplegable del panel: puesto ascendente y, sin puesto, al
- * final; dentro del empate, por nombre y por id, para que la lista sea estable.
+ * El orden es el del desplegable del panel —puesto ascendente y, sin puesto, al
+ * final— pero los disponibles van antes que los bloqueados para que un motivo no
+ * empuje fuera del tope de 25 a quien sí puede recibir el objeto; dentro del empate,
+ * por nombre y por id, para que la lista sea estable.
  */
 export function targetChoices(input: {
   holderId: string;
@@ -321,27 +391,54 @@ export function targetChoices(input: {
 
   return input.candidates
     .filter((candidate) => candidate.playerId !== input.holderId)
-    .filter(
-      (candidate) =>
-        blockers === null || !sameTargetBlocked(blockers.throws, candidate.playerId, blockers.day),
-    )
-    .filter(
-      (candidate) =>
-        blockers === null ||
-        !sameKindBlocked(blockers.applications, blockers.kind, candidate.playerId, blockers.day),
-    )
-    .map((candidate) => ({ candidate, name: targetChoiceName(candidate) }))
+    .map((candidate) => {
+      const block =
+        blockers === null
+          ? null
+          : diagnoseThrowBlock({
+              kind: blockers.kind,
+              throws: blockers.throws,
+              applications: blockers.applications,
+              toId: candidate.playerId,
+              day: blockers.day,
+            });
+
+      return {
+        candidate,
+        blocked: block !== null,
+        name: targetChoiceName(candidate, block?.reason ?? null),
+      };
+    })
     .filter(({ name }) => matchesQuery(input.query, [name]))
-    .sort((a, b) => compareTargets(a.candidate, b.candidate))
+    .sort((a, b) => {
+      if (a.blocked !== b.blocked) {
+        return a.blocked ? 1 : -1;
+      }
+
+      return compareTargets(a.candidate, b.candidate);
+    })
     .slice(0, AUTOCOMPLETE_MAX_CHOICES)
-    .map(({ candidate }) => ({ name: targetChoiceName(candidate), value: candidate.playerId }));
+    .map(({ candidate, name }) => ({ name, value: candidate.playerId }));
 }
 
-/** «Nombre · #3» o «Nombre · sin clasificar». */
-function targetChoiceName(target: TargetChoiceInput): string {
-  return clipChoiceName(
-    target.rank === null ? `${target.name} · sin clasificar` : `${target.name} · #${target.rank}`,
-  );
+/** «Nombre · #3» o «Nombre · sin clasificar», con el motivo si está bloqueado. */
+function targetChoiceName(
+  target: TargetChoiceInput,
+  blockReason: ObjectThrowBlockReason | null,
+): string {
+  const base =
+    target.rank === null ? `${target.name} · sin clasificar` : `${target.name} · #${target.rank}`;
+
+  if (blockReason === null) {
+    return clipChoiceName(base);
+  }
+
+  const suffix = ` — no puede: ${targetBlockSuffix(blockReason)}`;
+  const maxBase = CHOICE_NAME_LIMIT - suffix.length;
+  const clippedBase =
+    base.length <= maxBase ? base : `${base.slice(0, Math.max(0, maxBase - 1))}…`;
+
+  return `${clippedBase}${suffix}`;
 }
 
 /** Puesto ascendente, los sin puesto al final, y después nombre e id. */
@@ -421,6 +518,20 @@ export function noLosableAwardsText(): string {
     "Los objetos se ganan con victorias del día y se anuncian en el canal de objetos; " +
     "un objeto devuelto en un lanzamiento anterior ya no se puede volver a lanzar."
   );
+}
+
+/** Texto efímero cuando falta la opción `objeto`. */
+export function missingObjectText(): string {
+  return (
+    "Falta elegir el objeto. Usa la opción `objeto` y elige uno de los objetos pendientes que tienes " +
+    "en tu poder. Si el comando no muestra la opción `objeto`, la organización tiene que registrarlo " +
+    "de nuevo con `npm run discord:commands`."
+  );
+}
+
+/** Texto efímero cuando falta la opción `objetivo`. */
+export function missingTargetText(): string {
+  return "Falta elegir el objetivo. Usa la opción `objetivo` y elige a un participante aprobado.";
 }
 
 /** Texto efímero cuando el `awardId` del autocompletado ya no vale. */

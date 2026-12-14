@@ -735,3 +735,72 @@ export function sameKindBlocked(
       (item.pending || objectDay(item.at).getTime() === targetDay),
   );
 }
+
+/**
+ * El motivo por el que un lanzamiento está bloqueado para un receptor.
+ *
+ * - `same-object-today`: ya recibió **este mismo** objeto hoy (regla Y).
+ * - `same-kind-open`: ya tiene un objeto **de este tipo** abierto, aunque sea de otro
+ *   día (pendiente, ganado sin lanzar o con desventaja activa).
+ * - `same-kind-received-today`: ya recibió un objeto de este tipo hoy mediante un
+ *   lanzamiento aceptado, aunque ya lo haya cumplido.
+ */
+export type ObjectThrowBlockReason =
+  | "same-object-today"
+  | "same-kind-open"
+  | "same-kind-received-today";
+
+/** Diagnóstico de un bloqueo: motivo estable y texto en español listo para enseñar. */
+export type ObjectThrowBlock = {
+  reason: ObjectThrowBlockReason;
+  text: string;
+};
+
+export type DiagnoseThrowBlockInput = {
+  kind: ObjectKind;
+  throws: readonly ObjectThrowRecord[];
+  applications: readonly KindApplication[];
+  toId: string;
+  day: Date;
+  /** Nombre del receptor para el mensaje; si falta se usa «ese jugador». */
+  targetName?: string | null;
+};
+
+/**
+ * Diagnostica por qué no se puede lanzar un objeto a un receptor, o `null` si se
+ * puede. Es la misma comprobación que aplican `throwObject()`, el autocompletado y la
+ * validación previa del comando, pero con el motivo concreto para explicarlo.
+ */
+export function diagnoseThrowBlock(
+  input: DiagnoseThrowBlockInput,
+): ObjectThrowBlock | null {
+  const target = input.targetName?.trim() || "ese jugador";
+  const name = OBJECT_CATALOG[input.kind].name;
+
+  if (sameTargetBlocked(input.throws, input.toId, input.day)) {
+    return {
+      reason: "same-object-today",
+      text: `No puedes lanzarle «${name}» a ${target}: ya le lanzaste este mismo objeto hoy.`,
+    };
+  }
+
+  if (!sameKindBlocked(input.applications, input.kind, input.toId, input.day)) {
+    return null;
+  }
+
+  const hasOpen = input.applications.some(
+    (item) => item.kind === input.kind && item.holderId === input.toId && item.pending,
+  );
+
+  if (hasOpen) {
+    return {
+      reason: "same-kind-open",
+      text: `No puedes lanzarle «${name}» a ${target}: ya tiene un objeto de ese tipo abierto.`,
+    };
+  }
+
+  return {
+    reason: "same-kind-received-today",
+    text: `No puedes lanzarle «${name}» a ${target}: ya recibió un objeto de ese tipo hoy.`,
+  };
+}

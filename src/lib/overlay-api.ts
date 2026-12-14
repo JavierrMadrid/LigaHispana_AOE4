@@ -5,7 +5,12 @@ import { ObjectKind, ObjectiveProgressKind, PlayerStatus } from "@/generated/pri
 import { CIVILIZATION_DIRECTORY, civilizationFile, objectiveCivilization } from "@/lib/civs";
 import { db } from "@/lib/db";
 import { divisionFromRankLevel, subdivisionNumber } from "@/lib/divisions";
-import { readObjectBadges, type ObjectBadge, type ObjectBadgeRole } from "@/lib/object-badges";
+import {
+  readObjectBadges,
+  type ObjectBadge,
+  type ObjectBadgeOrigin,
+  type ObjectBadgeRole,
+} from "@/lib/object-badges";
 import { objectiveMaxProgress } from "@/lib/objective-progress";
 import {
   IMPARABLE_ID,
@@ -258,6 +263,11 @@ export type OverlayObjetoActivo = {
   /** `lanzable` si todavía puede tirarlo; `desventaja` si lo porta pendiente. */
   rol: "lanzable" | "desventaja";
   /**
+   * De dónde le viene al portador actual: `ganado` si es el ganador original (lo
+   * tenga sin lanzar o se le haya devuelto) y `recibido` si se lo lanzaron.
+   */
+  origen: OverlayObjetoOrigen;
+  /**
    * Texto de la desventaja del catálogo, como en `/objetos`.
    *
    * `""` si el id guardado ya no está en el catálogo y también si el premio todavía
@@ -267,10 +277,19 @@ export type OverlayObjetoActivo = {
   desventaja: string;
 };
 
+/** El origen del objeto respecto a su portador actual, en los nombres del contrato. */
+export type OverlayObjetoOrigen = "ganado" | "recibido";
+
 /** Los dos papeles, del tipo interno al nombre del contrato. */
 const OVERLAY_OBJETO_ROL: Record<ObjectBadgeRole, OverlayObjetoActivo["rol"]> = {
   throwable: "lanzable",
   disadvantage: "desventaja",
+};
+
+/** Los dos orígenes, del tipo interno al nombre del contrato. */
+const OVERLAY_OBJETO_ORIGEN: Record<ObjectBadgeOrigin, OverlayObjetoOrigen> = {
+  won: "ganado",
+  received: "recibido",
 };
 
 /**
@@ -288,6 +307,7 @@ export function overlayObjetosActivos(
   return objects.map((badge) => ({
     objeto: OVERLAY_OBJETO_ID[badge.kind],
     rol: OVERLAY_OBJETO_ROL[badge.role],
+    origen: OVERLAY_OBJETO_ORIGEN[badge.origin],
     desventaja: overlayPenaltyText(badge.kind, badge.penaltyId),
   }));
 }

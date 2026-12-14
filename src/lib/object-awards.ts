@@ -13,6 +13,7 @@ import { uniqueViolationOn } from "@/lib/db-errors";
 import { readEditionConfig, type EditionConfigClient } from "@/lib/edition";
 import { aoe4WorldGameUrl, aoe4WorldProfileUrl } from "@/lib/format";
 import {
+  diagnoseThrowBlock,
   isManualGrantKind,
   isSurrenderWinReason,
   MANUAL_GRANT_KINDS,
@@ -23,8 +24,6 @@ import {
   objectPenaltyText,
   pickDailyAwards,
   pickPenalty,
-  sameKindBlocked,
-  sameTargetBlocked,
   throwReturnProbability,
   type AwardMatch,
   type KindApplication,
@@ -784,7 +783,8 @@ export type ObjectThrowBlockers = {
  * Es la lectura que comparten `throwObject()` y el autocompletado del comando: la
  * definición de "quién puede recibirlo" tiene que ser una sola, o el desplegable
  * ofrecería nombres que el lanzamiento rechaza. No decide nada: devuelve los datos y
- * las reglas puras (`sameTargetBlocked()` y `sameKindBlocked()`) son las que filtran.
+ * las reglas puras (`diagnoseThrowBlock()`, que apoya en `sameTargetBlocked()` y
+ * `sameKindBlocked()`) son las que filtran y explican el motivo.
  */
 export async function readObjectThrowBlockers(
   client: ObjectAwardsClient,
@@ -909,7 +909,10 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
     throw new Error("El objeto no se puede lanzar a quien ya lo tiene.");
   }
 
-  const target = await client.player.findUnique({ where: { id: toId }, select: { id: true } });
+  const target = await client.player.findUnique({
+    where: { id: toId },
+    select: { id: true, name: true },
+  });
 
   if (target === null) {
     throw new Error("El jugador de destino no existe.");
@@ -923,14 +926,20 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
     );
   }
 
-  if (sameTargetBlocked(throws, toId, now)) {
-    throw new Error("Ese jugador ya ha recibido este objeto hoy.");
-  }
+  // Regla Y y regla de un objeto de cada tipo aplicado (issue 225): ni dos
+  // pendientes del mismo tipo sobre el mismo jugador, ni dos que le hayan llegado
+  // el mismo día UTC. El diagnóstico distingue el motivo para que el bot lo explique.
+  const block = diagnoseThrowBlock({
+    kind: award.kind,
+    throws,
+    applications,
+    toId,
+    day: now,
+    targetName: target.name,
+  });
 
-  // Regla de un objeto de cada tipo aplicado (issue 225): ni dos pendientes del mismo
-  // tipo sobre el mismo jugador, ni dos que le hayan llegado el mismo día UTC.
-  if (sameKindBlocked(applications, award.kind, toId, now)) {
-    throw new Error("Ese jugador ya tiene un objeto de ese tipo hoy.");
+  if (block !== null) {
+    throw new Error(block.text);
   }
 
   const ruleset = await readRuleset(client);

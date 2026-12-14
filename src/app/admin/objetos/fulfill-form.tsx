@@ -24,35 +24,15 @@ type FulfillFormProps = {
 };
 
 /**
- * Formulario para dar la desventaja por cumplida sobre una partida concreta.
- *
- * Es la **corrección manual** del cumplimiento automático (issue 284): el worker
- * cierra solo el objeto con la primera partida que respete la condición según el
- * resumen, y esto existe para cuando no hay resumen, es ilegible o hay que revisar
- * el cierre.
- *
- * La lista solo trae partidas del portador empezadas después de recibir el
- * objeto, que son las que el servicio acepta; la etiqueta de cada una lleva
- * fecha, rival, mapa, resultado, si la partida cuenta y el veredicto de la
- * desventaja. El aviso de debajo del desplegable es la consecuencia exacta del
- * cierre: la partida elegida y las posteriores vuelven a cobrar los puntos de
- * victoria; las anteriores siguen contando, pero sin ellos.
- *
- * El fallo se pinta tal cual llega bajo el botón; el éxito va a la banda del
- * panel, porque al revalidar la tarjeta deja de estar pendiente y desaparece.
+ * Cierre manual de la desventaja sobre una partida concreta, como corrección
+ * del cumplimiento automático. El éxito va a la banda del panel porque al
+ * revalidar la tarjeta deja de estar pendiente.
  */
 export function FulfillForm({ awardId, objectName, matches }: FulfillFormProps) {
   const report = useActionFeedback();
   const [state, formAction] = useActionState(runAction, INITIAL_FULFILL_OBJECT_STATE);
   const selectId = useId();
-  const hintId = `${selectId}-hint`;
 
-  /**
-   * Al cumplirse, el objeto deja de estar pendiente y su tarjeta desaparece del
-   * listado en el mismo refresco que trae la respuesta. El éxito va a la banda
-   * que sobrevive al refresco; el error se queda bajo el botón, que es donde se
-   * está mirando cuando falla.
-   */
   async function runAction(
     previous: ObjectActionState,
     formData: FormData,
@@ -69,27 +49,21 @@ export function FulfillForm({ awardId, objectName, matches }: FulfillFormProps) 
   return (
     <form
       action={formAction}
-      aria-label={`Dar por cumplida a mano la desventaja de ${objectName} (respaldo)`}
-      className="mt-3 flex flex-col gap-3"
+      aria-label={`Dar por cumplida la desventaja de ${objectName}`}
+      className="flex flex-col gap-2"
     >
       <input type="hidden" name="awardId" value={awardId} />
 
-      <p className="max-w-[60ch] text-xs leading-relaxed text-muted">
-        Normalmente la cumple el sistema solo, con el resumen de la partida. Esto es la
-        corrección manual.
-      </p>
-
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={selectId} className="text-sm text-muted">
-          Partida con la que se cumple
-        </label>
+      <label htmlFor={selectId} className="text-xs text-muted">
+        Partida
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
         <select
           id={selectId}
           name="matchId"
           defaultValue=""
           required
-          aria-describedby={hintId}
-          className="h-11 w-full rounded-sm border border-line bg-background px-3 text-foreground"
+          className="h-11 min-w-0 flex-1 rounded-sm border border-line bg-background px-3 text-sm text-foreground"
         >
           <option value="" disabled>
             Elige la partida
@@ -104,26 +78,16 @@ export function FulfillForm({ awardId, objectName, matches }: FulfillFormProps) 
             </option>
           ))}
         </select>
-        <p id={hintId} className="max-w-[60ch] text-xs leading-relaxed text-muted">
-          Solo aparecen las partidas del portador empezadas después de que empezara la
-          desventaja. La partida que elijas vuelve a cobrar los puntos de victoria, y
-          las siguientes también. Las anteriores siguen contando para objetivos y
-          clasificación, pero sin esos puntos.
-        </p>
+        <SubmitButton idleLabel="Dar por cumplida" pendingLabel="Guardando…" />
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <SubmitButton idleLabel="Dar por cumplida a mano" pendingLabel="Guardando…" />
-        <p
-          role="status"
-          aria-live="polite"
-          className={`max-w-[60ch] text-sm leading-relaxed ${
-            state.ok ? "text-muted" : "text-loss"
-          }`}
-        >
-          {state.ok ? "" : state.message}
-        </p>
-      </div>
+      <p
+        role="status"
+        aria-live="polite"
+        className={`text-sm leading-relaxed ${state.ok ? "text-muted" : "text-loss"}`}
+      >
+        {state.ok ? "" : state.message}
+      </p>
     </form>
   );
 }

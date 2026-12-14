@@ -63,10 +63,11 @@ info:
 
     Cada fila de la clasificación lleva además `objetos`: los objetos que ese jugador porta ahora.
     `rol` vale `lanzable` (es el ganador original y todavía puede lanzarlo) o `desventaja` (lo
-    porta para cumplirla, porque se lo lanzaron o porque se le devolvió). `objeto` es el id en
-    minúsculas, el mismo que `objeto.id` de `/objetos`, y `desventaja` es el **texto** del
-    catálogo (las retiradas conservan su texto), con `""` si el id guardado ya no existe o si el
-    premio aún no tiene desventaja asignada.
+    porta para cumplirla, porque se lo lanzaron o porque se le devolvió). `origen` vale `ganado`
+    (el portador actual es el ganador original) o `recibido` (se lo lanzaron): es independiente
+    del rol. `objeto` es el id en minúsculas, el mismo que `objeto.id` de `/objetos`, y
+    `desventaja` es el **texto** del catálogo (las retiradas conservan su texto), con `""` si el
+    id guardado ya no existe o si el premio aún no tiene desventaja asignada.
     Solo se publica lo activo y en manos del jugador; un jugador tiene como mucho uno de cada tipo.
 
     `rango` es anulable: `null` cuando el jugador no tiene ELO, división o subrango conocido.
@@ -96,7 +97,7 @@ info:
     publica: el objeto nunca llegó a afectarle.
 
     Todas las respuestas, también las de error, llevan `Cache-Control: no-store`.
-  version: 1.5.0
+  version: 1.6.0
   contact:
     name: Equipo de la Liga Hispana
 servers:
@@ -358,6 +359,7 @@ paths:
                   objetos:
                     - objeto: moneda
                       rol: lanzable
+                      origen: ganado
                       desventaja: No se puede hacer 2TC.
                 - id: '2194511'
                   posicion: 3
@@ -703,10 +705,11 @@ components:
       description: |
         Un objeto que el jugador porta ahora, ya en los nombres de esta API. Solo se publica lo activo
         (`exitedAt` a `null`) y lo que está en manos del jugador; un objeto que ya lanzó
-        no le queda a él. La desventaja viaja como id, no como texto.
+        no le queda a él. La desventaja viaja como texto, no como id.
       required:
         - objeto
         - rol
+        - origen
         - desventaja
       properties:
         objeto:
@@ -726,6 +729,16 @@ components:
             - lanzable
             - desventaja
           example: lanzable
+        origen:
+          type: string
+          description: |
+            De dónde le viene el objeto al portador actual: `ganado` si es el ganador original
+            (lo tenga sin lanzar o se le haya devuelto) y `recibido` si se lo lanzaron. Es
+            independiente de `rol`: un `ganado` puede ser `lanzable` o `desventaja` (devuelto).
+          enum:
+            - ganado
+            - recibido
+          example: ganado
         desventaja:
           type: string
           description: |

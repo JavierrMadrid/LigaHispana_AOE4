@@ -494,8 +494,8 @@ function RankingRow({
  * Los objetos activos de una fila del ranking, entre el alias y los puntos.
  *
  * El glifo es decorativo y el sentido va en el texto accesible: el nombre del
- * objeto, el papel y, en una desventaja, lo que impide. La desventaja se pinta en
- * el rojo deportivo y el lanzable en el tono secundario; la frase lo dice con
+ * objeto, el origen, el estado y, en una desventaja, lo que impide. El color va
+ * por origen: verde si lo ganó y rojo si lo recibió; la frase lo dice con
  * palabras, así que el color solo refuerza. Sin objetos no se pinta nada.
  */
 function RankingObjectBadges({
@@ -512,15 +512,18 @@ function RankingObjectBadges({
       {objetos.map((item) => {
         const Glifo = OBJETO_GLYPH[item.objeto] ?? Diamond;
         const nombre = OBJETO_NOMBRE[item.objeto] ?? item.objeto;
+        const origen = item.origen === "ganado" ? "ganado" : "recibido";
         const desventaja = item.rol === "desventaja";
         const texto = desventaja
-          ? `${nombre}: desventaja activa.${item.desventaja ? ` ${item.desventaja}` : ""}`
-          : `${nombre}: puede lanzarse`;
+          ? `${nombre}: ${origen}, desventaja activa.${item.desventaja ? ` ${item.desventaja}` : ""}`
+          : `${nombre}: ${origen}, pendiente de lanzar`;
+        const tono = item.origen === "ganado" ? "text-win" : "text-loss";
 
         return (
           <span
             key={item.objeto}
-            className={`flex items-center ${desventaja ? "text-loss" : "text-muted"}`}
+            className={`flex items-center ${tono}`}
+            data-origen={item.origen}
             title={texto}
           >
             <Glifo size={13} aria-hidden="true" />

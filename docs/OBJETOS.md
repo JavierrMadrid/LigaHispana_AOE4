@@ -441,30 +441,44 @@ base y las respuestas en
 [`src/lib/discord/object-command-service.ts`](../src/lib/discord/object-command-service.ts).
 El endpoint es el de siempre, `POST /api/discord/interactions`.
 
-1. **`/lanzar-objeto`** con dos opciones obligatorias y autocompletadas: `objeto` (los
-   premios **abiertos y no perdidos** del portador —ganados sin lanzar o con desventaja
-   activa—, con su desventaja) y `objetivo` (los aprobados que pasarían las reglas de
-   la sección anterior, sin el propio portador; muestra nombre y puesto).
-2. El bot contesta **en efímero** con el objeto, la desventaja, el objetivo y el aviso
-   de que el lanzamiento es definitivo y puede devolverse: si no se devuelve, el
-   objetivo tiene que cumplir la desventaja; si se devuelve, se queda en el lanzador y
-   el objeto se pierde. Dos botones: «Confirmar lanzamiento» (`po:c:<token>`) y
-   «Cancelar» (`po:x:<token>`).
-3. El botón de **confirmar** reclama el borrador con una escritura condicional —dos
+1. **`/lanzar-objeto`** con dos opciones obligatorias y autocompletadas:
+   - `objeto`: los premios **abiertos y no perdidos** del portador —ganados sin lanzar
+     o con desventaja activa—, con tipo y desventaja (`Tipo — desventaja`). Si dos
+     premios comparten rótulo se añade el día UTC (` · AAAA-MM-DD`) o, si coincide o
+     falta, los primeros 8 caracteres del id del premio.
+   - `objetivo`: los aprobados, sin el propio portador; muestra nombre y puesto
+     (`Nombre · #3` o `Nombre · sin clasificar`). Quien no puede recibir el objeto
+     **sigue apareciendo al final con el motivo** (`— no puede: ya tiene un objeto de
+     este tipo`, `— ya recibió uno de este tipo hoy` o `— ya le lanzaste este objeto
+     hoy`) en vez de ocultarse.
+2. Antes de crear el borrador se comprueban los bloqueos del receptor con
+   `readObjectThrowBlockers()` y `diagnoseThrowBlock()`: si ya recibió este mismo objeto
+   hoy, ya tiene un objeto de este tipo abierto (aunque sea de otro día) o ya recibió
+   hoy uno de este tipo, el bot contesta **en el acto** con el motivo exacto y sin
+   crear `ObjectDraft`. Si falta elegir `objeto` u `objetivo`, el bot lo dice y, si no
+   aparece la opción `objeto` porque el comando está registrado con una versión
+   antigua, recuerda registrarlo con `npm run discord:commands`.
+3. Si pasa las validaciones, el bot contesta **en efímero** con el objeto, la
+   desventaja, el objetivo y el aviso de que el lanzamiento es definitivo y puede
+   devolverse: si no se devuelve, el objetivo tiene que cumplir la desventaja; si se
+   devuelve, se queda en el lanzador y el objeto se pierde. Dos botones: «Confirmar
+   lanzamiento» (`po:c:<token>`) y «Cancelar» (`po:x:<token>`).
+4. El botón de **confirmar** reclama el borrador con una escritura condicional —dos
    pulsaciones no lanzan dos veces— y ejecuta, en este orden: `throwObject()`,
    `applyObjectBlocks()` (marca la desventaja activa del receptor, o la del lanzador
    si la devolución le acaba de empezar), `recomputeScores()`,
    invalidación de la caché pública, aviso al canal, privados y edición del mensaje.
    Discord recibe `type 6` (diferida) y el resultado llega por el webhook de la
    interacción, porque todo eso no cabe en los tres segundos del límite.
-4. El botón de **cancelar** resuelve el borrador y deja el mensaje con «Lanzamiento
+5. El botón de **cancelar** resuelve el borrador y deja el mensaje con «Lanzamiento
    cancelado».
 
 - **El borrador** (`ObjectDraft`) vive **15 minutos** y guarda el premio, el portador,
   el objetivo y la cuenta que lo pidió. Caduca o se resuelve, y solo esa cuenta puede
   pulsar sus botones. El `token` no se expone nunca.
 - **Si el lanzamiento falla** (una regla, el objeto perdido, el modo apagado) el
-  mensaje dice el motivo y el borrador **vuelve a quedar vivo** para reintentar: no se
+  mensaje dice el motivo exacto que devuelve `throwObject()` —incluido el bloqueo
+  concreto del receptor— y el borrador **vuelve a quedar vivo** para reintentar: no se
   lanza nada y el objeto sigue como estaba.
 - **La partida en juego no se toca**: la ventana es `startedAt > heldSince`, así que
   la que ya estaba en curso cuando se lanzó no se excluye y la siguiente que empiece

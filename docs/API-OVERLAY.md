@@ -1,7 +1,7 @@
 # API para el overlay
 
 Contrato de lectura que consume el overlay del stream. El esquema formal, para generadores y
-validadores, está en [`openapi-overlay.yaml`](./openapi-overlay.yaml) (OpenAPI 3.2.1, versión 1.5.0).
+validadores, está en [`openapi-overlay.yaml`](./openapi-overlay.yaml) (OpenAPI 3.2.1, versión 1.6.0).
 Este documento es la versión humana: qué hay, qué significa cada campo y qué se puede esperar.
 
 ## Base
@@ -89,7 +89,7 @@ sesión: no están en el `matcher` del Proxy.
 | `victorias` / `derrotas` | `wins` y `matches - wins` | |
 | `racha` | `PlayerScore.streak` | Firmada: ver abajo. `null` sin partidas. Nunca 0. |
 | `eventos_objetivos` | `ObjectiveProgressEvent` | Último evento por objetivo. `{}` en los vecinos. |
-| `objetos` | `ObjectAward` activo | Objetos que **porta**: objeto, papel y desventaja. `[]` en las filas sin objeto. |
+| `objetos` | `ObjectAward` activo | Objetos que **porta**: objeto, papel, origen y desventaja. `[]` en las filas sin objeto. |
 
 ### `objetos`
 
@@ -101,12 +101,20 @@ Los nombres son los de esta API, no los del tipo interno que comparte con la web
 |---|---|---|
 | `objeto` | `ObjectAward.kind` | `reliquia`, `moneda` o `monumento`: el mismo id que `objeto.id` de `/objetos`. |
 | `rol` | `holderId`, `winnerId` y los `ObjectThrow` | `lanzable` o `desventaja`, ver abajo. |
+| `origen` | `holderId` y `winnerId` | `ganado` o `recibido`, ver abajo. |
 | `desventaja` | `ObjectAward.penaltyId` + catálogo | **Texto** de la desventaja, como en [`/objetos`](#objetos-1). `""` si el id guardado no está en el catálogo ni entre las desventajas retiradas, o si el premio todavía no tiene desventaja asignada. |
 
 | `rol` | Cuándo |
 |---|---|
 | `lanzable` | El portador es el **ganador original** y no lo ha lanzado nunca: todavía puede tirarlo. |
 | `desventaja` | Lo porta para cumplirlo: se lo lanzaron, o lo lanzó y **se le devolvió** (el objeto se pierde y la desventaja se queda con él). |
+
+| `origen` | Cuándo |
+|---|---|
+| `ganado` | El portador actual es el **ganador original** del premio (lo tenga sin lanzar o se le haya devuelto). |
+| `recibido` | Se lo lanzaron a él: el portador actual no es el ganador original. |
+
+El origen es independiente del rol: un objeto `ganado` puede ser `lanzable` (sin lanzar) o `desventaja` (devuelto), y un `recibido` siempre es `desventaja`.
 
 - Solo se publica lo **activo** (`exitedAt` a `null`) y lo que está en manos del jugador
   (`holderId`): un objeto que ya lanzó no le queda a él.
@@ -117,8 +125,8 @@ Los nombres son los de esta API, no los del tipo interno que comparte con la web
 
 ```json
 "objetos": [
-  { "objeto": "moneda", "rol": "lanzable", "desventaja": "No se puede hacer 2TC." },
-  { "objeto": "reliquia", "rol": "desventaja", "desventaja": "" }
+  { "objeto": "moneda", "rol": "lanzable", "origen": "ganado", "desventaja": "No se puede hacer 2TC." },
+  { "objeto": "reliquia", "rol": "desventaja", "origen": "recibido", "desventaja": "" }
 ]
 ```
 
@@ -219,7 +227,7 @@ competiciones, perder el liderazgo sí genera `perdido`.
         "repeticion": 9
       }
     },
-    "objetos": [{ "objeto": "moneda", "rol": "desventaja", "desventaja": "No se puede hacer 2TC." }]
+    "objetos": [{ "objeto": "moneda", "rol": "desventaja", "origen": "recibido", "desventaja": "No se puede hacer 2TC." }]
   },
   {
     "id": "2194511",

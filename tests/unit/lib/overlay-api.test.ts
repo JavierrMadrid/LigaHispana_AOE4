@@ -820,8 +820,8 @@ describe("overlayStanding", () => {
     ];
 
     expect(overlayStanding(fila(), lookup, {}, objects).objetos).toEqual([
-      { objeto: "moneda", rol: "lanzable", desventaja: "No se puede hacer 2TC." },
-      { objeto: "reliquia", rol: "desventaja", desventaja: "" },
+      { objeto: "moneda", rol: "lanzable", origen: "ganado", desventaja: "No se puede hacer 2TC." },
+      { objeto: "reliquia", rol: "desventaja", origen: "recibido", desventaja: "" },
     ]);
   });
 
@@ -841,16 +841,23 @@ describe("overlayObjetosActivos", () => {
       {
         objeto: "reliquia",
         rol: "desventaja",
+        origen: "recibido",
         desventaja: "No se puede ganar por victoria sagrada.",
       },
       {
         objeto: "monumento",
         rol: "lanzable",
+        origen: "ganado",
         desventaja: "Debes ganar la partida a partir del minuto 25.",
       },
     ]);
     // Ni el id de la desventaja ni ningún otro campo del premio salen al contrato.
-    expect(Object.keys(objetos[0] ?? {}).sort()).toEqual(["desventaja", "objeto", "rol"]);
+    expect(Object.keys(objetos[0] ?? {}).sort()).toEqual([
+      "desventaja",
+      "objeto",
+      "origen",
+      "rol",
+    ]);
   });
 
   it("un premio sin desventaja o con un id retirado publica cadena vacía", () => {
@@ -860,9 +867,19 @@ describe("overlayObjetosActivos", () => {
         { kind: ObjectKind.MONEDA, role: "disadvantage", origin: "received", penaltyId: "desventaja-retirada" },
       ]),
     ).toEqual([
-      { objeto: "moneda", rol: "lanzable", desventaja: "" },
-      { objeto: "moneda", rol: "desventaja", desventaja: "" },
+      { objeto: "moneda", rol: "lanzable", origen: "ganado", desventaja: "" },
+      { objeto: "moneda", rol: "desventaja", origen: "recibido", desventaja: "" },
     ]);
+  });
+
+  it("distingue el origen ganado o recibido con independencia del papel", () => {
+    expect(
+      overlayObjetosActivos([
+        { kind: ObjectKind.RELIQUIA, role: "disadvantage", origin: "won", penaltyId: "sin-victoria-sagrada" },
+        { kind: ObjectKind.MONUMENTO, role: "disadvantage", origin: "received", penaltyId: "sin-fuertes" },
+        { kind: ObjectKind.MONEDA, role: "throwable", origin: "won", penaltyId: "sin-2tc" },
+      ]).map((objeto) => objeto.origen),
+    ).toEqual(["ganado", "recibido", "ganado"]);
   });
 });
 

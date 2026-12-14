@@ -292,16 +292,13 @@ export default async function RulesPage() {
                 y para la clasificación.
               </p>
               <p>
-                En la clasificación, el icono del objeto junto al nombre distingue si
-                lo tienes{" "}
-                <strong className="font-semibold text-foreground">
-                  por haberlo ganado
-                </strong>{" "}
-                o{" "}
-                <strong className="font-semibold text-foreground">
-                  porque te lo han enviado
-                </strong>
-                , además de marcar en rojo la desventaja activa.
+                En la clasificación, el icono del objeto junto al nombre es{" "}
+                <strong className="font-semibold text-foreground">verde</strong> si
+                lo has ganado y{" "}
+                <strong className="font-semibold text-foreground">rojo</strong> si
+                te lo han enviado. El detalle del icono, al pasar el cursor o para
+                lectores de pantalla, indica si está pendiente de lanzar o si la
+                desventaja está activa y cuál es.
               </p>
               <p>
                 Cada participante puede ganar como mucho un objeto de cada tipo por{" "}

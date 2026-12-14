@@ -1390,11 +1390,23 @@ conserva el mismo lanzamiento como respaldo.
   `recomputeScores()`. La desventaja activa nueva (la del receptor si no se devuelve, o
   la del lanzador si se devuelve y no la tenía) tiene que estar escrita antes del
   recálculo.
+- **Objeto y objetivo claros.** La opción `objeto` muestra siempre tipo y desventaja
+  y, si dos premios comparten rótulo, añade el día UTC o un prefijo estable del id. La
+  opción `objetivo` **no oculta** a los bloqueados: los deja al final con el motivo
+  (`— no puede: ya tiene un objeto de este tipo`, `— ya recibió uno de este tipo hoy` o
+  `— ya le lanzaste este objeto hoy`).
+- **Bloqueo antes del borrador.** Al ejecutar el comando se comprueban los bloqueos del
+  receptor con `readObjectThrowBlockers()` y `diagnoseThrowBlock()`; si está bloqueado,
+  el bot contesta en el acto con el motivo exacto (texto efímero) sin crear
+  `ObjectDraft`. Si falta elegir `objeto` u `objetivo`, el bot pide elegirlo; si el
+  cliente no muestra la opción `objeto`, el comando está registrado con una versión
+  antigua: hay que volver a ejecutar `npm run discord:commands` y esperar la
+  propagación.
 - **La frescura** no espera a la pasada del worker: la confirmación vacía la caché
   pública del isolate y revalida `/`, el layout público y `/admin/objetos`; el overlay
   lee directo y sondea cada 30 s.
-- **Si falla**, el mensaje dice el motivo y el borrador vuelve a quedar vivo; el objeto
-  no se toca.
+- **Si falla**, el mensaje dice el motivo exacto (incluido el bloqueo concreto de
+  `throwObject()`) y el borrador vuelve a quedar vivo; el objeto no se toca.
 
 ### Privados de los objetos
 
@@ -1437,7 +1449,9 @@ Por orden, y el 1 **antes** de desplegar el código:
 Lo que no se puede automatizar, porque es la interacción real con Discord:
 
 1. En el **servidor**, `/lanzar-objeto` con un portador que tenga objeto: aparecen las
-   dos opciones con autocompletado y la `objeto` enseña tipo y desventaja.
+   dos opciones con autocompletado, la `objeto` enseña tipo y desventaja (con día UTC o
+   prefijo del id si hay dos iguales) y la `objetivo` anota a los bloqueados con el
+   motivo al final. Si falta la opción `objeto`, ejecutar `npm run discord:commands`.
 2. En el **privado del bot**, el mismo comando: aparece y funciona igual.
 3. Elegir un objetivo y confirmar que la respuesta efímera lleva el aviso de
    definitivo, la desventaja y los dos botones.
@@ -1457,9 +1471,12 @@ Lo que no se puede automatizar, porque es la interacción real con Discord:
 10. Pulsar el botón desde **otra cuenta** (reenviando el privado): dice que no es suyo.
 11. Con un objeto **perdido** (devuelto antes), comprobar que no aparece en el
     autocompletado; forzando el valor, la confirmación contesta el motivo.
-12. Lanzar el mismo objeto desde el **panel** (respaldo) y comprobar que llegan los
+12. Con un objetivo **bloqueado** (ya tiene un objeto de ese tipo abierto o recibido
+    hoy, o ya recibió este objeto hoy), elegirlo en `objetivo`: el bot responde en el
+    acto con el motivo exacto y no aparece el borrador ni los botones.
+13. Lanzar el mismo objeto desde el **panel** (respaldo) y comprobar que llegan los
     mismos dos privados que por el comando y que `ObjectNotice` queda igual.
-13. Reenviar un privado desde el panel y comprobar que llega otro mensaje y que
+14. Reenviar un privado desde el panel y comprobar que llega otro mensaje y que
     `ObjectNotice` se actualiza.
 
 ## Resumen de partida
