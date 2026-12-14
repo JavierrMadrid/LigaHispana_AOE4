@@ -60,9 +60,10 @@ cierre, sino una ventana que se juega y se cobra. Cómo se suma a la puntuación
 
 ### Objetos
 
-Un **objeto** es una carga que se gana con ciertas victorias del día y que reparte una **desventaja** a
-quien lo porta hasta que la cumple. Es un ajuste de edición: solo existe si el modo de objetos está
-encendido, y solo se puede encender antes de que empiece el torneo (ver
+Un **objeto** es una carga que se gana con ciertas victorias del día y que se guarda para lanzarla:
+**ganarlo no aplica la desventaja**. La **desventaja** la cumple quien lo recibe cuando el objeto se
+lanza, hasta que la cumple. Es un ajuste de edición: solo existe si el modo de objetos está encendido,
+y solo se puede encender antes de que empiece el torneo (ver
 [`OBJETOS.md`](./OBJETOS.md#modo-configurable)).
 
 | Objeto | Se gana con la primera victoria del día UTC de cada jugador que sea... |
@@ -99,10 +100,12 @@ condición.
 | Monumento | `victoria-minuto-25` | Ganar antes del minuto 25 | Se gana con 25 minutos o más de partida |
 | Monumento | `sin-murallas` | Construir murallas o palizadas | No se construye ninguna, aunque luego se derribe |
 
-Mientras la desventaja está pendiente, las victorias del portador **no suman los 2 puntos del objetivo
-Victorias ni el bono de un evento**, pero la partida **sí cuenta** para el resto de objetivos, para su
-balance de victorias y derrotas, para su racha y para los desempates. La partida que ya estaba en juego
-cuando le llegó el objeto no se ve afectada; la siguiente que empiece, sí.
+Mientras un jugador tiene la **desventaja activa** (la recibió al lanzarle un objeto o se le devolvió),
+sus victorias **no suman los 2 puntos del objetivo Victorias ni el bono de un evento**, pero la partida
+**sí cuenta** para el resto de objetivos, para su balance de victorias y derrotas, para su racha y
+para los desempates. Un objeto ganado y sin lanzar no aplica desventaja: sus partidas puntúan con
+normalidad. La partida que ya estaba en juego cuando le llegó la desventaja no se ve afectada; la
+siguiente que empiece, sí.
 
 El portador **lanza** el objeto a otro participante con el comando `/lanzar-objeto` de Discord (el panel
 permite el mismo lanzamiento como respaldo). El lanzamiento es definitivo y puede devolverse. La
@@ -117,13 +120,14 @@ a alguien **peor clasificado** (un puesto mayor) sube la probabilidad; lanzar a 
 La probabilidad nunca es `0` ni `1`: si falta el puesto de alguno de los dos o no hay clasificados, es
 `0,01`.
 
-Si **se devuelve**, la desventaja se queda en el lanzador y el objeto **se pierde**: no vuelve a su mano
-y no se puede relanzar. El objetivo no llega a recibirlo. Si **no se devuelve**, el objetivo pasa a ser
-el portador y la desventaja viaja con el objeto.
+Si **se devuelve**, la desventaja la cumple el lanzador —si no la tenía activa, empieza en ese
+instante; si ya la tenía, conserva su comienzo— y el objeto **se pierde**: no vuelve a su mano y no se
+puede relanzar. El objetivo no llega a recibirlo. Si **no se devuelve**, el objetivo pasa a ser el
+portador y debe cumplir la desventaja desde el instante del lanzamiento; el lanzador deja de tenerla.
 
-Al ganarlo, el portador recibe un privado con la desventaja y el comando para lanzarlo. Si el
-lanzamiento no se devuelve, el objetivo recibe otro con la desventaja y el aviso de que la partida ya
-en juego no se ve afectada y la siguiente sí.
+Al ganarlo, el ganador recibe un privado con la desventaja, el aviso de que ganar no la aplica y el
+comando para lanzarlo. Si el lanzamiento no se devuelve, el objetivo recibe otro con la desventaja y el
+aviso de que la partida ya en juego no se ve afectada y la siguiente sí.
 
 La desventaja se da por **cumplida** con la primera **victoria** posterior que la respete, según el
 resumen de la partida; desde esa partida el portador vuelve a cobrar los puntos de victoria. Una derrota

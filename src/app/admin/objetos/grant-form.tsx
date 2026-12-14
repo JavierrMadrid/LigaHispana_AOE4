@@ -98,8 +98,9 @@ export function GrantForm({ kinds, candidates }: GrantFormProps) {
     >
       <p className="max-w-[70ch] text-xs leading-relaxed text-muted">
         Revisa el VOD antes de otorgarlo: el tiempo no se valida solo. El alta crea
-        el objeto de ese tipo para ese jugador en el día UTC de la partida, le asigna
-        una desventaja al ganador, avisa en Discord y recalcula la clasificación.
+        el objeto de ese tipo para ese jugador en el día UTC de la partida, le sortea
+        una desventaja sin aplicarla todavía, avisa en Discord y recalcula la
+        clasificación.
       </p>
 
       <div className="grid gap-4 md:grid-cols-2">

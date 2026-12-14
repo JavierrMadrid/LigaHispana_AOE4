@@ -238,8 +238,8 @@ export async function throwObjectAction(
 
   const probability = formatReturnProbability(result.probability);
   const outcome = result.returned
-    ? `El lanzamiento se ha devuelto: la desventaja se queda con el portador y el objeto se pierde (probabilidad aplicada: ${probability}).`
-    : `El lanzamiento ha sido aceptado: el objeto pasa a manos del jugador de destino (probabilidad aplicada: ${probability}).`;
+    ? `El lanzamiento se ha devuelto: la desventaja la cumple el lanzador y el objeto se pierde (probabilidad aplicada: ${probability}).`
+    : `El lanzamiento ha sido aceptado: el objeto pasa a manos del jugador de destino, que tiene que cumplir la desventaja (probabilidad aplicada: ${probability}).`;
 
   const recomputed = await recomputeAfterObjectChange();
 

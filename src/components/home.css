@@ -1296,17 +1296,41 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 3px;
+  gap: 5px;
 }
 .home-object {
+  position: relative;
   display: inline-flex;
   align-items: center;
   color: var(--muted);
 }
 /* El tono del glifo lo fija ObjectIcon con una utilidad; el selector con atributo
-   gana por especificidad sin tocar el componente compartido. */
+   gana por especificidad sin tocar el componente compartido. Dorado = ganado y
+   lanzable; rojo = desventaja activa. */
+.home-object[data-role="throwable"] .home-object-icon {
+  color: var(--accent);
+}
 .home-object[data-role="disadvantage"] .home-object-icon {
   color: var(--loss);
+}
+/* Origen sobre la esquina del glifo: punto dorado si se ganó, anillo si se
+   recibió. La forma y no solo el color lo distinguen. */
+.home-object::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+.home-object[data-origin="won"]::after {
+  background: var(--accent);
+}
+.home-object[data-origin="received"]::after {
+  border: 1.5px solid var(--muted);
 }
 .home-object-icon {
   width: 14px;
@@ -2156,11 +2180,16 @@
     width: 14px;
   }
   .home-objects {
-    gap: 2px;
+    gap: 4px;
   }
   .home-object-icon {
     width: 13px;
     height: 13px;
+  }
+  .home-object::after {
+    width: 5px;
+    height: 5px;
+    right: -2px;
   }
   .home-player .home-channel-links {
     gap: 7px;

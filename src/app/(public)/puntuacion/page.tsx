@@ -280,13 +280,15 @@ export default async function ScoringPage() {
             </p>
 
             <p className="scoring-note">
-              Mientras un jugador porta una desventaja sin cumplir, sus victorias no
-              suman{" "}
+              Mientras un jugador tiene una desventaja activa (recibida al lanzarle un
+              objeto o devuelta), sus victorias no suman{" "}
               {pointsPerWin !== null
                 ? `los ${pointsPerWin} ${pointsPerWin === 1 ? "punto" : "puntos"} del objetivo Victorias`
                 : "los puntos del objetivo Victorias"}{" "}
               ni el bono de eventos, pero la partida cuenta para el resto de objetivos
-              y para la clasificación. La desventaja se cumple solo ganando.{" "}
+              y para la clasificación. Un objeto ganado y sin lanzar no aplica
+              desventaja: sus partidas puntúan con normalidad. La desventaja se cumple
+              solo ganando.{" "}
               <Link href="/reglas#objetos">Reglas de los objetos</Link>.
             </p>
 

@@ -45,19 +45,33 @@ const FIRST_ROWS_ACTIVITY = [
 // Objetos activos de las dos primeras filas de la demo: una con uno y otra con los
 // tres del catálogo, una desventaja incluida, para revisar el icono junto al nombre.
 const FIRST_ROWS_OBJECTS: readonly (readonly ObjectBadge[])[] = [
-  [{ kind: ObjectKind.MONEDA, role: "disadvantage", penaltyId: "sin-2tc" }],
+  [
+    {
+      kind: ObjectKind.MONEDA,
+      role: "disadvantage",
+      origin: "received",
+      penaltyId: "sin-2tc",
+    },
+  ],
   [
     {
       kind: ObjectKind.RELIQUIA,
       role: "throwable",
+      origin: "won",
       penaltyId: "sin-recoger-reliquias",
     },
     {
       kind: ObjectKind.MONEDA,
       role: "disadvantage",
+      origin: "received",
       penaltyId: "sin-militares-5min",
     },
-    { kind: ObjectKind.MONUMENTO, role: "throwable", penaltyId: "sin-fuertes" },
+    {
+      kind: ObjectKind.MONUMENTO,
+      role: "throwable",
+      origin: "won",
+      penaltyId: "sin-fuertes",
+    },
   ],
 ];
 

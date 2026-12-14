@@ -12,6 +12,7 @@ import {
   objectDay,
   objectKindForWinReason,
   objectLost,
+  objectOrigin,
   objectPenaltyText,
   objectsModeActivationBlocked,
   pickDailyAwards,
@@ -270,8 +271,6 @@ describe("pickDailyAwards", () => {
         day: at("2026-11-04T00:00:00.000Z"),
         winnerId: "ana",
         winnerMatchId: "m-primera",
-        // `heldSince` es el inicio de la partida, no la medianoche del día.
-        heldSince: at("2026-11-04T09:00:00.000Z"),
       },
     ]);
   });
@@ -301,14 +300,12 @@ describe("pickDailyAwards", () => {
         day: at("2026-11-04T00:00:00.000Z"),
         winnerId: "ana",
         winnerMatchId: "ana-primera",
-        heldSince: at("2026-11-04T09:00:00.000Z"),
       },
       {
         kind: ObjectKind.MONEDA,
         day: at("2026-11-04T00:00:00.000Z"),
         winnerId: "bea",
         winnerMatchId: "bea-unica",
-        heldSince: at("2026-11-04T12:00:00.000Z"),
       },
     ]);
   });
@@ -464,6 +461,15 @@ describe("pickDailyAwards", () => {
     ]);
 
     expect(awards).toEqual([]);
+  });
+
+  it("el premio diario no fija heldSince: ganar no activa la desventaja", () => {
+    const [award] = pickDailyAwards([
+      match({ id: "m", playerId: "ana", startedAt: at("2026-11-04T09:00:00.000Z") }),
+    ]);
+
+    expect(award).toBeDefined();
+    expect(award).not.toHaveProperty("heldSince");
   });
 
   it("no propone un (tipo, día, jugador) que ya existe, pero sí el de otro jugador del mismo tipo y día", () => {
@@ -694,7 +700,7 @@ describe("isMatchBlocked", () => {
     expect(isMatchBlocked(at("2026-11-05T10:00:00.000Z"), { heldSince, exitedAt })).toBe(false);
   });
 
-  it("sin portador no bloquea nada", () => {
+  it("un objeto ganado sin lanzar (sin desventaja activa) no bloquea sus partidas", () => {
     expect(
       isMatchBlocked(at("2026-11-06T10:00:00.000Z"), { heldSince: null, exitedAt: null }),
     ).toBe(false);
@@ -735,6 +741,14 @@ describe("sameTargetBlocked", () => {
 
     expect(sameTargetBlocked(ultimoSegundo, "p-2", at("2026-11-04T00:00:00.000Z"))).toBe(true);
     expect(sameTargetBlocked(ultimoSegundo, "p-2", at("2026-11-05T00:00:00.000Z"))).toBe(false);
+  });
+});
+
+describe("objectOrigin", () => {
+  it("distingue el objeto ganado del recibido y trata al devuelto como ganado", () => {
+    expect(objectOrigin("ana", "ana")).toBe("won");
+    expect(objectOrigin("ana", "bea")).toBe("received");
+    expect(objectOrigin("ana", null)).toBe("won");
   });
 });
 

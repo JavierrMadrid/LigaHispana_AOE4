@@ -83,12 +83,14 @@ cuando la organización da de alta a alguien desde el panel, el bot le manda un 
 botones** para que confirme que quiere participar: el alta no queda firme hasta que la persona confirma
 desde su cuenta (o el superadministrador la aprueba explícitamente sin verificación).
 
-Con el modo de **objetos** encendido, el bot es también la vía para lanzarlos: quien porta un objeto
-recibe un **privado** con la desventaja, ejecuta `/lanzar-objeto` (en el servidor o en el privado del
-bot), elige objeto y objetivo con autocompletado y confirma con un botón; el lanzamiento es definitivo
-y puede devolverse. Quien lo recibe recibe otro privado, y su desventaja se cumple sola con la primera
-victoria que la respete según el resumen del juego. El panel conserva el lanzamiento y el cumplimiento
-manual como respaldo. El detalle está en [`docs/OBJETOS.md`](docs/OBJETOS.md).
+Con el modo de **objetos** encendido, el bot es también la vía para lanzarlos: quien gana un objeto
+recibe un **privado** con la desventaja y el comando para lanzarlo (ganar no la aplica: sus partidas
+puntúan con normalidad), ejecuta `/lanzar-objeto` (en el servidor o en el privado del bot), elige
+objeto y objetivo con autocompletado y confirma con un botón; el lanzamiento es definitivo y puede
+devolverse. Quien lo recibe recibe otro privado y tiene que cumplir la desventaja, que se cumple sola
+con la primera victoria que la respete según el resumen del juego; si se devuelve, la cumple el
+lanzador y el objeto se pierde. El panel conserva el lanzamiento y el cumplimiento manual como
+respaldo. El detalle está en [`docs/OBJETOS.md`](docs/OBJETOS.md).
 
 ## Cómo se compite
 
@@ -205,7 +207,7 @@ Una partida cuyo canal estuvo sin emitir más minutos que el margen, o que en Tw
 Age of Empires IV, deja de puntuar (issue 294); verificar el VOD la devuelve al torneo.
 
 La pestaña **Objetos** (`/admin/objetos`) supervisa los objetos utilizables: cada tarjeta
-enseña el objeto pendiente y el estado del privado de su portador —enviado, sin cuenta de Discord o
+enseña el objeto abierto y el estado del privado de su portador —enviado, sin cuenta de Discord o
 fallido, con reenvío—, y el lanzamiento y el cumplimiento manual quedan como respaldo; la desventaja se
 cumple **sola** con el resumen de la partida. Con el modo encendido incluye además el **alta manual por
 rendición** para la Reliquia pagana y el Monumento, que entrega el objeto sobre una partida ganada por

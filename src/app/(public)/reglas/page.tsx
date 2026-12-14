@@ -272,10 +272,16 @@ export default async function RulesPage() {
             <div className="mt-4 flex flex-col gap-3">
               <p>
                 Un <strong className="font-semibold text-foreground">objeto</strong>{" "}
-                es una carga que se gana con una victoria del día y que reparte una{" "}
+                es una carga que se gana con una victoria del día y se guarda para
+                lanzarla:{" "}
+                <strong className="font-semibold text-foreground">
+                  ganarlo no aplica la desventaja
+                </strong>
+                . El ganador lo puede lanzar a otro participante y, mientras no lo
+                haga, sus partidas puntúan con normalidad. La{" "}
                 <strong className="font-semibold text-foreground">desventaja</strong>{" "}
-                a quien lo porta. Mientras la desventaja está pendiente, las victorias
-                de quien lo porta no suman los{" "}
+                la aplica quien lo recibe al lanzarlo: desde ese momento, sus
+                victorias no suman los{" "}
                 <strong className="font-semibold text-foreground">
                   puntos del objetivo Victorias
                 </strong>{" "}
@@ -284,6 +290,18 @@ export default async function RulesPage() {
                   sí cuenta para el resto de objetivos
                 </strong>{" "}
                 y para la clasificación.
+              </p>
+              <p>
+                En la clasificación, el icono del objeto junto al nombre distingue si
+                lo tienes{" "}
+                <strong className="font-semibold text-foreground">
+                  por haberlo ganado
+                </strong>{" "}
+                o{" "}
+                <strong className="font-semibold text-foreground">
+                  porque te lo han enviado
+                </strong>
+                , además de marcar en rojo la desventaja activa.
               </p>
               <p>
                 Cada participante puede ganar como mucho un objeto de cada tipo por{" "}
@@ -405,7 +423,8 @@ export default async function RulesPage() {
             <h3 className="mt-6 font-semibold text-foreground">Desventajas</h3>
             <p className="mt-2">
               Cada objeto sortea una desventaja de su catálogo al ganarse, y el
-              portador la conoce en un privado de Discord. Solo se cumple{" "}
+              ganador la conoce en un privado de Discord, aunque no le afecta mientras
+              no lance el objeto. Solo se cumple{" "}
               <strong className="font-semibold text-foreground">ganando</strong> una
               partida que respete la condición: una derrota no cierra ninguna
               desventaja, aunque respete la condición.
@@ -632,20 +651,23 @@ export default async function RulesPage() {
                 <strong className="font-semibold text-foreground">
                   Si no se devuelve
                 </strong>
-                , el objetivo pasa a ser el portador: la desventaja viaja con el objeto,
-                el lanzador vuelve a puntuar y el nuevo portador es quien deja de
-                cobrar los puntos de victoria hasta que la cumpla. Puede volver a
-                lanzarlo.
+                , el objetivo pasa a ser el portador y tiene que cumplir la desventaja
+                desde ese instante: sus victorias posteriores no suman los puntos de
+                victoria ni el bono de eventos hasta que la cumpla. El lanzador deja de
+                verse afectado si era él quien la tenía activa; el ganador nunca la tuvo
+                mientras no lanzó el objeto. El nuevo portador puede volver a lanzarlo.
               </p>
               <p>
                 <strong className="font-semibold text-foreground">Si se devuelve</strong>
-                , la desventaja se queda en el lanzador y el objeto se pierde: no vuelve
-                a su mano, no se puede relanzar y el objetivo no llega a recibirlo. El
-                lanzador sigue sin cobrar los puntos de victoria hasta que la cumpla.
+                , la desventaja la cumple el lanzador y el objeto se pierde: no vuelve
+                a su mano, no se puede relanzar y el objetivo no llega a recibirlo. Si
+                el lanzador no tenía una desventaja activa, esta empieza a contar desde
+                el lanzamiento; si ya la tenía, conserva su comienzo. Sus victorias
+                desde ese momento no suman los puntos de victoria hasta que la cumpla.
               </p>
               <p>
                 Un mismo objetivo no puede recibir el mismo objeto dos veces el mismo
-                día UTC, ni tener dos objetos del mismo tipo pendientes, ni recibir uno
+                día UTC, ni tener dos objetos del mismo tipo en su poder, ni recibir uno
                 del mismo tipo ese día.
               </p>
             </div>
@@ -655,16 +677,18 @@ export default async function RulesPage() {
               <p>
                 La desventaja se cumple con la primera{" "}
                 <strong className="font-semibold text-foreground">victoria</strong>{" "}
-                posterior que respete la condición, según el resumen de la partida.
-                Una derrota no la cumple, respete o no la condición. Desde esa
-                victoria el portador vuelve a cobrar los puntos de victoria y el bono
-                de eventos.
+                posterior al lanzamiento —o a la devolución, si te la quedaste al
+                lanzar— que respete la condición, según el resumen de la partida. Una
+                derrota no la cumple, respete o no la condición. Desde esa victoria el
+                portador vuelve a cobrar los puntos de victoria y el bono de eventos.
               </p>
               <p>
-                Las partidas anteriores siguen contando para el resto de objetivos y
-                para la clasificación, pero no pagan esos puntos. La partida que ya
-                tenía en juego al recibir el objeto no se ve afectada; la siguiente
-                que empiece, sí.
+                Las partidas de la ventana con desventaja activa siguen contando para el
+                resto de objetivos y para la clasificación, pero no pagan esos puntos.
+                La partida que ya tenía en juego al recibir la desventaja no se ve
+                afectada; la siguiente que empiece, sí. Un objeto ganado y sin lanzar no
+                aplica ninguna desventaja: todas las partidas del ganador puntúan con
+                normalidad.
               </p>
               <p>
                 Una partida con datos insuficientes no cumple ni incumple: el objeto

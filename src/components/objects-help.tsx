@@ -61,7 +61,8 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
           <p className="objects-help-eyebrow">Objetos de la edición</p>
           <h2 id={titleId}>Cómo funcionan los objetos</h2>
           <p id={leadId} className="objects-help-lead">
-            Una carga que se gana con la victoria del día y llega con una desventaja.
+            Una carga que se gana con la victoria del día y se lanza a otro
+            participante, que es quien cumple la desventaja.
           </p>
         </header>
 
@@ -78,7 +79,8 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               sagrada o religiosa, conquista o eliminación, o maravilla. Varias
               personas pueden ganar el mismo tipo el mismo día. Una rendición del
               rival no da objeto de forma automática: el resumen de la partida no dice
-              cuánto faltaba para la victoria sagrada ni para la maravilla.
+              cuánto faltaba para la victoria sagrada ni para la maravilla. Ganar no
+              aplica la desventaja: el ganador lo guarda para lanzarlo.
             </p>
             <p className="objects-help-footnote">
               La Reliquia pagana y el Monumento tienen una excepción revisada a mano: si
@@ -92,13 +94,13 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
 
           <section className="objects-help-step">
             <h3>
-              <span aria-hidden="true">02</span>Mientras lo lleva
+              <span aria-hidden="true">02</span>Ganarlo no aplica la desventaja
             </h3>
             <p>
-              Al ganarlo, el portador recibe un privado con la desventaja que le ha
-              tocado y el comando para lanzarlo. Mientras no la cumpla, sus victorias no
-              pagan los puntos de victoria ni el bono de eventos, pero sus partidas
-              siguen contando para el resto de objetivos y para la clasificación.
+              Al ganarlo, el ganador recibe un privado con la desventaja que le ha
+              tocado y el comando para lanzarlo. Mientras no lo lance, no tiene ninguna
+              desventaja activa: todas sus partidas puntúan con normalidad, sin dejar de
+              cobrar los puntos de victoria ni el bono de eventos.
             </p>
           </section>
 
@@ -109,8 +111,9 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
             <p>
               El portador lo lanza a otro participante con el comando /lanzar-objeto
               desde Discord, que elige objeto y objetivo con autocompletado y pide
-              confirmación. La organización puede lanzarlo desde el panel como respaldo.
-              El lanzamiento es definitivo y cada lanzamiento es una tirada única.
+              confirmación. Se puede lanzar tanto un objeto recién ganado como uno
+              recibido. La organización puede lanzarlo desde el panel como respaldo. El
+              lanzamiento es definitivo y cada lanzamiento es una tirada única.
             </p>
             <p>
               La tirada puede devolverlo. Cuanto peor clasificado esté el objetivo
@@ -120,15 +123,18 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               una certeza. Si falta el puesto de alguno de los dos, se aplica el 1 %.
             </p>
             <p>
-              Si no se devuelve, el objetivo pasa a ser el portador: la desventaja viaja
-              con el objeto, el lanzador vuelve a puntuar y el nuevo portador deja de
-              cobrar los puntos de victoria hasta que la cumpla. La partida que ya tenga
-              en juego no se ve afectada; la siguiente que empiece, sí.
+              Si no se devuelve, el objetivo pasa a ser el portador y tiene que cumplir
+              la desventaja desde ese instante: sus victorias posteriores dejan de
+              cobrar los puntos de victoria y el bono de eventos hasta que la cumpla. El
+              lanzador deja de verse afectado si tenía la desventaja activa, y el nuevo
+              portador puede volver a lanzarlo. La partida que ya tenga en juego no se
+              ve afectada; la siguiente que empiece, sí.
             </p>
             <p>
-              Si se devuelve, la desventaja se queda con quien lo lanzó y el objeto se
-              pierde: no vuelve a su mano y no se puede relanzar. El objetivo no llega a
-              recibirlo.
+              Si se devuelve, la desventaja la cumple quien lo lanzó y el objeto se
+              pierde: no vuelve a su mano y no se puede relanzar. Si el lanzador no
+              tenía desventaja activa, esta empieza a contar desde el lanzamiento. El
+              objetivo no llega a recibirlo.
             </p>
           </section>
 
@@ -139,12 +145,13 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
             <p>
               El sistema la comprueba con el resumen de la partida y solo se cumple
               ganando: una derrota no la cumple, respete o no la condición. Con la
-              primera victoria que la respete, el portador vuelve a cobrar los puntos de
-              victoria; la organización puede revisarlo o corregirlo a mano.
+              primera victoria posterior al lanzamiento —o a la devolución— que la
+              respete, el portador vuelve a cobrar los puntos de victoria; la
+              organización puede revisarlo o corregirlo a mano.
             </p>
             <p className="objects-help-footnote">
-              Una partida sin resumen suficiente no cumple ni incumple: el objeto sigue
-              pendiente y lo revisa la organización.
+              Una partida sin resumen suficiente no cumple ni incumple: la desventaja
+              sigue activa y la revisa la organización.
             </p>
           </section>
 

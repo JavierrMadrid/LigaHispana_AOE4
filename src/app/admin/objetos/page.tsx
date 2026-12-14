@@ -98,7 +98,7 @@ export default async function AdminObjectsPage() {
       <div className="flex flex-col gap-4">
         <AdminPageHeader
           title="Objetos"
-          description="Objetos que reparten desventaja: el portador los lanza desde Discord y el sistema comprueba el cumplimiento con el resumen de la partida. Aquí quedan el respaldo, el estado de los privados y el histórico."
+          description="Objetos que se lanzan para repartir desventaja: el portador los lanza desde Discord y el sistema comprueba el cumplimiento con el resumen de la partida. Ganar un objeto no aplica la desventaja. Aquí quedan el respaldo, el estado de los privados y el histórico."
         />
 
         {data !== null && !data.objectsEnabled ? (
@@ -257,7 +257,7 @@ function PendingSection({
         </div>
         <p className="mt-1 max-w-[70ch] text-sm leading-relaxed text-muted">
           {enabled
-            ? "El portador lo lanza con el comando de Discord; desde aquí se lanza por él si no puede y se corrige el cumplimiento. Si el objeto ya se ha perdido, solo queda cerrar la desventaja sobre una partida suya posterior."
+            ? "El portador lo lanza con el comando de Discord. Ganarlo no aplica la desventaja: mientras no se lance, las partidas no se bloquean. Desde aquí se lanza por él si no puede y se corrige el cumplimiento. Si el objeto ya se ha perdido, solo queda cerrar la desventaja sobre una partida suya posterior."
             : "El modo está apagado: estas tarjetas no ofrecen lanzar, reenviar privados ni dar por cumplida la desventaja."}
         </p>
       </div>
@@ -266,7 +266,7 @@ function PendingSection({
         <EmptyState
           variant="flat"
           title="Ningún objeto pendiente"
-          body="Los objetos se crean solos cuando alguien logra su primera victoria del día que sea sagrada, de conquista o de maravilla. Cuando lo haga, aparecerá aquí con su desventaja, el estado de su privado y las acciones de respaldo."
+          body="Los objetos se crean solos cuando alguien logra su primera victoria del día que sea sagrada, de conquista o de maravilla. Cuando lo haga, aparecerá aquí como ganado sin lanzar: hasta que lo lance no tiene desventaja activa ni bloquea partidas, y se enseñarán su privado y las acciones de respaldo."
         />
       ) : (
         <ul className="flex flex-col gap-4">
@@ -380,6 +380,18 @@ function PendingAwardCard({
       <div className="px-4 py-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-base font-semibold text-foreground">{award.kindName}</h3>
+          <span className="inline-block whitespace-nowrap rounded-full border border-line-strong px-2 py-0.5 text-xs font-medium text-muted">
+            {award.origin === "won" ? "Ganado" : "Recibido"}
+          </span>
+          {award.disadvantageActive ? (
+            <span className="inline-block whitespace-nowrap rounded-full border border-loss/40 px-2 py-0.5 text-xs font-medium text-loss">
+              Desventaja activa
+            </span>
+          ) : (
+            <span className="inline-block whitespace-nowrap rounded-full border border-line-strong px-2 py-0.5 text-xs font-medium text-muted">
+              Sin lanzar
+            </span>
+          )}
           {award.lost ? (
             <span className="inline-block whitespace-nowrap rounded-full border border-loss/40 px-2 py-0.5 text-xs font-medium text-loss">
               Objeto perdido
@@ -419,20 +431,26 @@ function PendingAwardCard({
           </div>
           <div>
             <dt className="text-xs text-muted">
-              {award.lost ? "Desventaja desde" : "En su poder desde"}
+              {award.disadvantageActive ? "Desventaja desde" : "Estado"}
             </dt>
-            <dd className="mt-0.5 text-sm text-foreground">
-              {award.heldSince === null ? (
-                <span className="text-muted">—</span>
-              ) : (
-                <time
-                  dateTime={award.heldSince.toISOString()}
-                  title={formatAbsoluteTime(award.heldSince)}
-                >
-                  {formatRelativeTime(award.heldSince, now)}
-                </time>
-              )}
-            </dd>
+            {award.disadvantageActive ? (
+              <dd className="mt-0.5 text-sm text-foreground">
+                {award.heldSince === null ? (
+                  <span className="text-muted">—</span>
+                ) : (
+                  <time
+                    dateTime={award.heldSince.toISOString()}
+                    title={formatAbsoluteTime(award.heldSince)}
+                  >
+                    {formatRelativeTime(award.heldSince, now)}
+                  </time>
+                )}
+              </dd>
+            ) : (
+              <dd className="mt-0.5 text-sm text-foreground">
+                Sin lanzar · no bloquea partidas
+              </dd>
+            )}
           </div>
         </dl>
       </div>
@@ -450,21 +468,24 @@ function PendingAwardCard({
 
             {award.lost ? (
               <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-muted">
-                El lanzamiento se devolvió: la desventaja sigue en{" "}
+                El lanzamiento se devolvió: la desventaja la cumple{" "}
                 <span className="text-foreground">
-                  {holder === null ? "el portador" : playerName(holder)}
+                  {holder === null ? "el lanzador" : playerName(holder)}
                 </span>{" "}
-                y el objeto se perdió al salir de su mano. No se puede volver a lanzar;
-                solo queda darla por cumplida en una de sus partidas posteriores.
+                y el objeto se perdió al salir de su mano. Si no tenía desventaja
+                activa, cuenta desde ese lanzamiento. No se puede volver a lanzar; solo
+                queda darla por cumplida en una de sus partidas posteriores.
               </p>
-            ) : (
+            ) : award.canThrow ? (
               <>
                 <p className="mt-1 max-w-[60ch] text-xs leading-relaxed text-muted">
                   Lo normal es que lo lance {holder === null ? "el portador" : playerName(holder)}{" "}
                   con el comando de Discord: este formulario deja el mismo estado y manda
-                  los mismos privados. Nunca a quien ya recibió este objeto hoy ni a quien
-                  ya tenga uno de este tipo. Si la tirada se devuelve, la desventaja se
-                  queda en el portador y el objeto se pierde: no se puede volver a lanzar.
+                  los mismos privados. Si el objeto aún no se ha lanzado, el ganador no
+                  tiene desventaja activa; al lanzarlo, la pasa al destino. Nunca a quien
+                  ya recibió este objeto hoy ni a quien ya tenga uno de este tipo. Si la
+                  tirada se devuelve, la desventaja la cumple el lanzador y el objeto se
+                  pierde: no se puede volver a lanzar.
                 </p>
 
                 {holder === null ? (
@@ -495,36 +516,59 @@ function PendingAwardCard({
                   />
                 )}
               </>
+            ) : (
+              <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-muted">
+                {holder === null
+                  ? "El objeto no tiene portador, así que no hay a quién lanzarlo. Se resolverá en la siguiente pasada del sincronizador."
+                  : "El objeto no está disponible para lanzarse."}
+              </p>
             )}
           </div>
 
           <div className="border-t border-line px-4 py-4 lg:border-t-0">
-            <h4 className="text-sm font-semibold text-foreground">
-              Dar por cumplida a mano (respaldo)
-            </h4>
-            <p className="mt-1 max-w-[60ch] text-xs leading-relaxed text-muted">
-              El sistema la detecta solo con el resumen de la primera partida que respete
-              la condición; esto es la corrección para cuando no hay resumen o hay que
-              revisarla. Se cierra sobre una partida del portador empezada después de
-              recibir el objeto: la elegida y las posteriores vuelven a cobrar los puntos
-              de victoria.
-            </p>
+            {award.canFulfill ? (
+              <>
+                <h4 className="text-sm font-semibold text-foreground">
+                  Dar por cumplida a mano (respaldo)
+                </h4>
+                <p className="mt-1 max-w-[60ch] text-xs leading-relaxed text-muted">
+                  El sistema la detecta solo con el resumen de la primera partida que
+                  respete la condición; esto es la corrección para cuando no hay resumen
+                  o hay que revisarla. Se cierra sobre una partida del portador empezada
+                  después de que empezara la desventaja: la elegida y las posteriores
+                  vuelven a cobrar los puntos de victoria.
+                </p>
 
-            {holder === null ? (
-              <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-muted">
-                Sin portador no hay partidas que puedan cumplir la desventaja.
-              </p>
-            ) : matchOptions.length === 0 ? (
-              <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-muted">
-                El portador no ha jugado ninguna partida desde que recibió el objeto.
-                En cuanto juegue la siguiente, aparecerá aquí para elegirla.
-              </p>
+                {holder === null ? (
+                  <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-muted">
+                    Sin portador no hay partidas que puedan cumplir la desventaja.
+                  </p>
+                ) : matchOptions.length === 0 ? (
+                  <p className="mt-3 max-w-[60ch] text-sm leading-relaxed text-muted">
+                    El portador no ha jugado ninguna partida desde que tiene la
+                    desventaja activa. En cuanto juegue la siguiente, aparecerá aquí
+                    para elegirla.
+                  </p>
+                ) : (
+                  <FulfillForm
+                    awardId={award.id}
+                    objectName={award.kindName}
+                    matches={matchOptions}
+                  />
+                )}
+              </>
             ) : (
-              <FulfillForm
-                awardId={award.id}
-                objectName={award.kindName}
-                matches={matchOptions}
-              />
+              <>
+                <h4 className="text-sm font-semibold text-foreground">
+                  Sin desventaja activa
+                </h4>
+                <p className="mt-1 max-w-[60ch] text-xs leading-relaxed text-muted">
+                  El objeto está ganado sin lanzar: mientras siga así, las partidas de
+                  su portador puntúan con normalidad y no hay desventaja que cumplir. Se
+                  aplica a quien lo recibe al lanzarlo, o al lanzador si la tirada se
+                  devuelve.
+                </p>
+              </>
             )}
           </div>
         </div>
@@ -542,7 +586,9 @@ function PendingAwardCard({
         <h4 className="text-sm font-semibold text-foreground">Lanzamientos</h4>
         {award.throws.length === 0 ? (
           <p className="mt-2 max-w-[60ch] text-sm leading-relaxed text-muted">
-            Sin lanzamientos: el objeto sigue en manos de quien lo ganó.
+            {award.disadvantageActive
+              ? "Sin lanzamientos: el objeto sigue en manos de quien lo ganó."
+              : "Sin lanzamientos: el objeto sigue en manos de quien lo ganó y todavía no aplica desventaja."}
           </p>
         ) : (
           <ul className="mt-2 flex flex-col gap-1.5 text-sm">
@@ -708,7 +754,7 @@ function holderNoticeMessage(
 
   if (notice.status === "SENT") {
     if (notice.kind === "HOLDER") {
-      return "Le llegó el aviso del premio, con la desventaja y el comando para lanzarlo.";
+      return "Le llegó el aviso del premio, con la desventaja, el aviso de que ganar no la aplica y el comando para lanzarlo.";
     }
 
     if (notice.kind === "TARGET") {

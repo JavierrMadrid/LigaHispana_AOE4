@@ -7,9 +7,10 @@ import { objectBadges, type ObjectBadgeSource } from "@/lib/object-badges";
  * El icono de objeto de una fila de la clasificación (issue 243).
  *
  * Se fija el mapeo `ObjectAward` → badge sin base de datos: qué papel tiene el
- * portador (`throwable` mientras no lo haya lanzado, `disadvantage` en cuanto lo
- * porta para cumplirlo), qué filas no se publican (las ya cerradas y las que no
- * tienen portador) y cómo se resuelven varios objetos del mismo jugador.
+ * portador (`throwable` mientras lo tenga ganado sin lanzar, `disadvantage` en cuanto
+ * tenga una desventaja activa), el origen (`won` si lo tiene quien lo ganó,
+ * `received` si se lo lanzaron), qué filas no se publican (las ya cerradas y las que
+ * no tienen portador) y cómo se resuelven varios objetos del mismo jugador.
  *
  * La devolución es el caso que se escapa de una comparación de ids: el lanzamiento
  * devuelto deja al ganador como portador, pero el objeto ya no se puede lanzar.
@@ -28,21 +29,21 @@ function award(overrides: Partial<ObjectBadgeSource> = {}): ObjectBadgeSource {
 }
 
 describe("objectBadges", () => {
-  it("el ganador que todavía no lo ha lanzado lo tiene para tirar", () => {
+  it("el ganador que todavía no lo ha lanzado lo tiene para tirar, con origen ganado", () => {
     expect(objectBadges([award()])).toEqual([
-      { kind: ObjectKind.MONEDA, role: "throwable", penaltyId: "sin-2tc" },
+      { kind: ObjectKind.MONEDA, role: "throwable", origin: "won", penaltyId: "sin-2tc" },
     ]);
   });
 
-  it("el que lo recibe lo porta como desventaja", () => {
+  it("el que lo recibe lo porta como desventaja, con origen recibido", () => {
     expect(objectBadges([award({ holderId: "objetivo" })])).toEqual([
-      { kind: ObjectKind.MONEDA, role: "disadvantage", penaltyId: "sin-2tc" },
+      { kind: ObjectKind.MONEDA, role: "disadvantage", origin: "received", penaltyId: "sin-2tc" },
     ]);
   });
 
-  it("un lanzamiento devuelto deja al lanzador con la desventaja y sin poder relanzar", () => {
+  it("un lanzamiento devuelto deja al lanzador con la desventaja, sin poder relanzar y con origen ganado", () => {
     expect(objectBadges([award({ thrown: true })])).toEqual([
-      { kind: ObjectKind.MONEDA, role: "disadvantage", penaltyId: "sin-2tc" },
+      { kind: ObjectKind.MONEDA, role: "disadvantage", origin: "won", penaltyId: "sin-2tc" },
     ]);
   });
 
@@ -65,14 +66,24 @@ describe("objectBadges", () => {
     ]);
 
     expect(badges).toEqual([
-      { kind: ObjectKind.RELIQUIA, role: "disadvantage", penaltyId: "sin-victoria-sagrada" },
-      { kind: ObjectKind.MONUMENTO, role: "disadvantage", penaltyId: "sin-fuertes" },
+      {
+        kind: ObjectKind.RELIQUIA,
+        role: "disadvantage",
+        origin: "won",
+        penaltyId: "sin-victoria-sagrada",
+      },
+      {
+        kind: ObjectKind.MONUMENTO,
+        role: "disadvantage",
+        origin: "received",
+        penaltyId: "sin-fuertes",
+      },
     ]);
   });
 
   it("conserva una desventaja sin asignar como `null`", () => {
     expect(objectBadges([award({ penaltyId: null })])).toEqual([
-      { kind: ObjectKind.MONEDA, role: "throwable", penaltyId: null },
+      { kind: ObjectKind.MONEDA, role: "throwable", origin: "won", penaltyId: null },
     ]);
   });
 
@@ -80,6 +91,7 @@ describe("objectBadges", () => {
     const desventaja = {
       kind: ObjectKind.MONEDA,
       role: "disadvantage" as const,
+      origin: "won" as const,
       penaltyId: "sin-barcos-pesqueros",
     };
 

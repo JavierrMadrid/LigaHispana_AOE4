@@ -1311,15 +1311,16 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
 
 | Paso | Cuándo | Qué hace |
 |---|---|---|
-| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea los premios que falten por tipo, día UTC y jugador y sortea la desventaja. Recorre toda la ventana de la edición: reparte retroactivamente los premios que falten sin tocar los existentes |
-| `applyObjectBlocks()` | Acto seguido | Marca `Match.excludedByAwardId` en las partidas de la ventana abierta |
-| `autoFulfillObjectAwards()` | Acto seguido, antes de decidir el recálculo | Cierra el premio cuya primera partida posterior cumple la desventaja con los hechos del resumen |
+| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea los premios que falten por tipo, día UTC y jugador (sin desventaja activa: `heldSince = null`) y sortea la desventaja. Recorre toda la ventana de la edición: reparte retroactivamente los premios que falten sin tocar los existentes |
+| `applyObjectBlocks()` | Acto seguido | Marca `Match.excludedByAwardId` en las partidas de la ventana con desventaja activa (`heldSince` informado y `exitedAt` a `null`); un premio ganado sin lanzar no marca nada |
+| `autoFulfillObjectAwards()` | Acto seguido, antes de decidir el recálculo | Cierra el premio con desventaja activa cuya primera partida posterior cumple la desventaja con los hechos del resumen; un ganado sin lanzar no se revisa |
 | Privados del premio | Tras el aviso a `#objetos` | Manda al portador el objeto, la desventaja y el comando, y deja su estado en `ObjectNotice` |
 
 - **El orden importa.** El cumplimiento va **después** de marcar las ventanas (lee las
   partidas excluidas, que son las candidatas) y **después** del resumen de partida
   (necesita los hechos de la misma pasada). Si cierra algo, fuerza el recálculo:
-  desbloquea partidas y la clasificación cambia en esa misma pasada.
+  desbloquea partidas y la clasificación cambia en esa misma pasada. Crear un premio
+  no bloquea ninguna partida mientras no se lance.
 - **Una partida sin resumen detiene la evaluación** de ese objeto, y no se mira ninguna
   posterior: una anterior sin datos podría cumplir la desventaja y cerrar sobre una
   posterior la dejaría excluida para siempre. La partida sin resumen suele ser un 404
@@ -1333,9 +1334,10 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
   en Discord o por privado, un admin revisa el VOD (que debe seguir disponible en la
   plataforma) y lo otorga desde `/admin/objetos` (`grantObjectAwardAction`, con
   `kind` y `matchId`). No es automático y `MONEDA` no se ve afectada. Deja el premio
-  con `heldSince = startedAt`, avisa por `#objetos` y por privado, bloquea y recalcula
-  como el worker; si ese jugador ya tiene ese `(tipo, día UTC)`, el servicio lo
-  rechaza (otro jugador sí puede recibir ese mismo tipo ese día).
+  con `holderId = winnerId` y `heldSince = null` (ganar no aplica la desventaja),
+  avisa por `#objetos` y por privado y recalcula como el worker; `applyObjectBlocks()`
+  no marca nada hasta que se lance. Si ese jugador ya tiene ese `(tipo, día UTC)`, el
+  servicio lo rechaza (otro jugador sí puede recibir ese mismo tipo ese día).
 - **Dónde mirar**: `objectsFulfilled` y `objectsBlocked` en el resumen de `npm run sync`
   y en `Setting["sync.lastRun"]`, y los avisos `[sync] Objetos: … desventaja(s)
   cumplida(s) con el summary` y `… privado(s) de premio enviado(s)`. Un fallo de
@@ -1385,7 +1387,8 @@ conserva el mismo lanzamiento como respaldo.
   consultas del lanzamiento. Los avisos que también van en `waitUntil` (inscripción
   aceptada y actuaciones) usan el mismo *hold*.
 - **El orden que no se puede cambiar**: `throwObject()` → `applyObjectBlocks()` →
-  `recomputeScores()`. La ventana del portador nuevo tiene que estar escrita antes del
+  `recomputeScores()`. La desventaja activa nueva (la del receptor si no se devuelve, o
+  la del lanzador si se devuelve y no la tenía) tiene que estar escrita antes del
   recálculo.
 - **La frescura** no espera a la pasada del worker: la confirmación vacía la caché
   pública del isolate y revalida `/`, el layout público y `/admin/objetos`; el overlay
@@ -1425,7 +1428,7 @@ Por orden, y el 1 **antes** de desplegar el código:
 | 2 | **Registro del comando**: `npm run discord:commands` | Devuelve `lanzar-objeto` |
 | 3 | **Scope del bot**: `applications.commands` en la invitación | El comando aparece en el servidor y en el privado del bot |
 | 4 | **Propagación**: esperar hasta una hora | `/lanzar-objeto` autocompleta `objeto` y `objetivo` |
-| 5 | **Privados**: con un premio pendiente, el portador lo recibe | `ObjectNotice` en `SENT` con su `messageId` |
+| 5 | **Privados**: con un premio nuevo, el portador lo recibe | `ObjectNotice` en `SENT` con su `messageId` |
 | 6 | **Prueba E2E** (checklist de abajo) | Un lanzamiento real cierra el flujo completo |
 | 7 | **Objetos pendientes anteriores al despliegue**: cerrarlos a mano | El panel los enseña y `fulfillObjectAction` los cierra |
 
@@ -1473,7 +1476,7 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
 | Petición | Una por partida a `…/players/{profileId}/games/{gameId}/summary?camelize=true`, con el `User-Agent` del proyecto |
 | Partidas por pasada | **10** (`SUMMARY_MAX_PER_RUN`; `AOE4WORLD_SUMMARY_MAX_PER_RUN`) |
 | Ritmo | **2 s** entre peticiones (`AOE4WORLD_SUMMARY_MIN_INTERVAL_MS`) |
-| Orden | Primero los **portadores de un objeto pendiente**; dentro de cada grupo, de la partida **más nueva a la más vieja**, con el histórico rellenándose por detrás |
+| Orden | Primero los **portadores con una desventaja activa**; dentro de cada grupo, de la partida **más nueva a la más vieja**, con el histórico rellenándose por detrás |
 | Reintento | Un fallo se reintenta pasada **1 h** (`AOE4WORLD_SUMMARY_RETRY_DELAY_MS`) |
 | Ventana de revisión | **24 h** (`AOE4WORLD_SUMMARY_REVIEW_WINDOW_HOURS`): pasada esa edad sin respuesta concluyente, la partida deja de pedirse y se avisa de que quedó **sin revisar** |
 | Columnas | Las siete métricas del resumen (`apm` … `mountedVillagersLost`), `winReason`, `summaryAnomalies`, `summaryObjectFacts` y las dos marcas de control (ver [`MODELO-DATOS.md`](./MODELO-DATOS.md)) |
@@ -1482,9 +1485,10 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   un jugador que no tenga el historial cerrado. El filtro `historyPublic is distinct from false` deja
   pasar el "sin comprobar" y descarta a quien consta que no publica partidas.
 - **La prioridad de los portadores** (issue 284): la consulta marca con un `exists` sobre `ObjectAward`
-  las partidas de quien porta un objeto pendiente **que empezaron después de que le llegara**, y el
-  planificador las pone delante. Sin el resumen de su partida no se puede cerrar la desventaja, y
-  mientras siga abierta sus victorias no cobran los puntos de victoria. Solo
+  las partidas de quien tiene una **desventaja activa** (`heldSince` informado y `exitedAt` a `null`)
+  **que empezaron después de que le llegara**, y el planificador las pone delante. Un objeto ganado
+  sin lanzar (`heldSince` a `null`) no entra en la prioridad. Sin el resumen de su partida no se puede
+  cerrar la desventaja, y mientras siga activa sus victorias no cobran los puntos de victoria. Solo
   **reordena**: el presupuesto y la ventana de revisión siguen siendo los mismos.
 - **Dos marcas, dos significados**: `summaryCheckedAt` es una respuesta **concluyente** (200 o 404) y
   saca la partida de la cola para siempre; `summaryLastAttemptAt` es **cualquier intento** (200, 404,
@@ -1512,7 +1516,7 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   desventajas de objeto** (issue 284): centros urbanos construidos y destruidos, fuertes, murallas,
   unidades de monasterio, barcos pesqueros, unidades de combate y recogidas de reliquia, versionada. Se escribe en el
   mismo `update` que las métricas; en un 404 o en un fallo **no se escribe**, así que una partida sin
-  resumen deja el objeto pendiente en vez de darlo por cumplido. La forma y las reglas están en
+  resumen deja la desventaja activa sin cerrar en vez de darla por cumplida. La forma y las reglas están en
   [`OBJETOS.md`](./OBJETOS.md#cumplimiento-automático).
 - Con `AOE4WORLD_MOCK=1` **no sale a la red**: se sirve una fixture determinista por partida, con la
   misma forma que el resumen de verdad (series incluidas), para que los lectores, los objetivos y las
