@@ -109,9 +109,10 @@ export function ThrowForm({
           ))}
         </select>
         <p id={hintId} className="max-w-[60ch] text-xs leading-relaxed text-muted">
-          La tirada decide si se devuelve: cuanto peor clasificado esté el destino
+          Si el lanzamiento sale adelante, la desventaja la cumple el destino. La
+          tirada decide si se devuelve: cuanto peor clasificado esté el destino
           respecto a {holderName}, más probable es que el objeto vuelva. Si vuelve, la
-          desventaja se queda en {holderName} y el objeto se pierde: no se puede volver
+          desventaja la cumple {holderName} y el objeto se pierde: no se puede volver
           a lanzar.
         </p>
       </div>

@@ -87,10 +87,11 @@ export function HomePlayerChannels({
  * Los objetos activos de un jugador, junto a su nombre.
  *
  * El glifo es decorativo: el sentido lo llevan el `title` y el `sr-only`, que
- * nombran el objeto y separan los dos papeles con palabras, no solo con color. Un
- * objeto lanzable va en el tono secundario; una desventaja activa, en rojo y con
- * la desventaja que arrastra, para que se lea al pasar el puntero. Sin objetos no
- * se pinta nada: ni hueco ni marcador.
+ * nombran el objeto, el origen y el papel con palabras, no solo con color. El
+ * papel separa un objeto lanzable (dorado) de una desventaja activa (rojo); el
+ * origen lo marca un punto sobre el glifo —relleno dorado si se ganó, anillo si
+ * se recibió—, porque un objeto ganado puede estar sin lanzar o devuelto. Sin
+ * objetos no se pinta nada: ni hueco ni marcador.
  */
 function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
   if (!objects.length) return null;
@@ -102,15 +103,17 @@ function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
           badge.role === "disadvantage" && badge.penaltyId
             ? objectPenaltyText(badge.kind, badge.penaltyId)
             : null;
+        const origin = badge.origin === "won" ? "ganado" : "recibido";
         const text =
           badge.role === "throwable"
-            ? `${object.name}: puede lanzarse`
-            : `${object.name}: desventaja activa.${penalty ? ` ${penalty}` : ""}`;
+            ? `${object.name}: ${origin}, puedes lanzarlo`
+            : `${object.name}: ${origin},${badge.origin === "won" ? " devuelto," : ""} desventaja activa.${penalty ? ` ${penalty}` : ""}`;
         return (
           <span
             key={badge.kind}
             className="home-object"
             data-role={badge.role}
+            data-origin={badge.origin}
             title={text}
           >
             <ObjectIcon kind={badge.kind} className="home-object-icon" />

@@ -202,7 +202,7 @@ o no se pudo leer", que no genera alerta.
 
 `summaryObjectFacts` tampoco lo lee ningún objetivo: es la evidencia que consume el cumplimiento
 automático de las desventajas de objeto (`autoFulfillObjectAwards()`), y su `null` —la columna o
-cualquiera de sus listas— significa "no hay datos", que deja el objeto pendiente en vez de darlo por
+cualquiera de sus listas— significa "no hay datos", que deja la desventaja activa sin cerrar en vez de darla por
 cumplido. Está **versionado** para poder cambiar la forma sin malinterpretar lo guardado: una versión
 que el código no entiende se lee como "no hay datos".
 
@@ -624,10 +624,10 @@ pendiente. Es el estado; las reglas están en
 | `day` | `DateTime` | Medianoche **UTC** del día de la partida que lo otorga. Normalizado para que el índice único `(kind, day, winnerId)` sea "un objeto de este tipo por día y persona". |
 | `penaltyId` | `String` | Id de la desventaja del catálogo (`sin-2tc`, `sin-fuertes`…). Se guarda el id y no el texto, como en los objetivos: el texto se resuelve al leer con `objectPenaltyText()`, que además resuelve las **retiradas o renombradas** (`RETIRED_PENALTY_TEXTS`: `sin-fuerte-toda-la-partida` y `sin-guarecer-reliquias`, que dejaron de sortearse y siguen siendo legibles en el histórico). |
 | `winnerId`, `winnerMatchId` | `String` | `Player.id` y `Match.id` de la partida que lo otorga (la primera del día UTC de ese jugador con un motivo que mapee). `winnerId` es el dueño del premio para la unicidad; `holderId` cambia con los lanzamientos. |
-| `holderId` | `String?` | `Player.id` del portador actual. `null` = todavía sin portador. |
-| `heldSince` | `DateTime?` | Cuándo le llegó al portador. `null` = sin portador. La exclusión compara con `>`: una partida empezada en el mismo instante no se excluye. |
-| `exitedAt` | `DateTime?` | Cuándo dejó de estar pendiente. `null` = sigue pendiente y las victorias del portador posteriores a `heldSince` no cobran los puntos de victoria. Se cierra en el `startedAt` de la partida que cumple la desventaja. |
-| `satisfiedByMatchId` | `String?` | `Match.id` de la partida con la que se dio la desventaja por cumplida. `null` mientras siga pendiente o si se cerró sin una partida concreta. |
+| `holderId` | `String?` | `Player.id` del portador actual. Al ganar es `winnerId`; cambia con los lanzamientos; en una devolución vuelve a ser el lanzador. `null` = todavía sin portador. |
+| `heldSince` | `DateTime?` | Cuándo empezó la **desventaja activa**. `null` = sin desventaja activa: el ganador lo tiene sin lanzar (o no hay portador) y sus partidas puntúan con normalidad. Al lanzar sin devolución se fija en el instante del lanzamiento; en una devolución se fija en ese instante si el lanzador no tenía desventaja activa y se conserva si ya la tenía. La exclusión compara con `>`: una partida empezada en el mismo instante no se excluye. |
+| `exitedAt` | `DateTime?` | Cuándo dejó de estar abierto. `null` = sigue abierto; si además `heldSince` está informado, la desventaja está activa y las victorias del portador posteriores a `heldSince` no cobran los puntos de victoria. Se cierra en el `startedAt` de la partida que cumple la desventaja. |
+| `satisfiedByMatchId` | `String?` | `Match.id` de la partida con la que se dio la desventaja activa por cumplida. `null` mientras siga abierto o si se cerró sin una partida concreta. |
 | `createdAt` | `DateTime` | Rastro de proceso, no fecha del torneo: la fecha que manda es `day`. |
 
 Índices: único `(kind, day, winnerId)` (un objeto por tipo, día UTC y persona: la
@@ -640,16 +640,27 @@ de exclusión y el panel).
 `AdminAction.targetId`: el histórico del objeto tiene que sobrevivir al borrado de un
 participante y una baja no puede arrastrar lo que ya pasó.
 
-**La ventana.** `heldSince`/`exitedAt` describen la ventana **actual** del objeto, no
-un histórico: al lanzarlo sin devolución se consolidan las partidas de la ventana
-anterior y se reabre con el nuevo portador. Al devolverse, no se tocan —la desventaja
-sigue en el lanzador— pero el objeto se pierde. Los estados y
-la mecánica completa están en [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker).
+**Estados.** `heldSince = null` con `exitedAt = null` es un objeto **ganado sin lanzar**:
+inactivo, no bloquea partidas y se puede lanzar. La **desventaja activa** es
+`heldSince != null` con `exitedAt = null`: bloquea partidas, se puede cumplir y entra
+en el cumplimiento automático. Si `holderId != winnerId` el objeto fue **recibido** por
+lanzamiento; si `holderId = winnerId` con `heldSince != null` es una devolución (o un
+premio histórico anterior a esta semántica). El `origin` del badge se deriva de
+`holderId === winnerId ? "won" : "received"`.
 
-**La exclusión.** Mientras `exitedAt` es `null`, las victorias del portador con
-`startedAt > heldSince` no cobran los puntos de victoria; si `exitedAt` está
-informado, solo las de `heldSince < startedAt < exitedAt`. Las dos comparaciones son
-estrictas: la partida que le dio el objeto y la que cumple la desventaja **cobran**.
+**La ventana.** `heldSince`/`exitedAt` describen la ventana activa **actual** del
+objeto, no un histórico: al lanzarlo sin devolución se consolidan las partidas de la
+ventana activa anterior (si la había; un ganado sin lanzar no tiene) y se reabre con
+el nuevo portador. Al devolverse, si el lanzador no tenía desventaja activa se fija
+`heldSince = now`; si ya la tenía, se conserva. El objeto se pierde. Los estados y la
+mecánica completa están en [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker).
+
+**La exclusión.** Solo cuando `heldSince` está informado y `exitedAt` es `null`, las
+victorias del portador con `startedAt > heldSince` no cobran los puntos de victoria;
+si `exitedAt` está informado, solo las de `heldSince < startedAt < exitedAt`. Las dos
+comparaciones son estrictas y un premio ganado sin lanzar (`heldSince` a `null`) no
+marca ninguna partida. La partida que le dio el objeto y la que cumple la desventaja
+**cobran**.
 El worker lo materializa en `Match.excludedByAwardId` (`applyObjectBlocks()`) y
 `fulfillObject()` desbloquea las de `startedAt >= exitedAt`. La ventana la cierra el
 **cumplimiento automático** con la primera **victoria** que respeta la desventaja
@@ -682,7 +693,7 @@ después; lo que se anota es el siguiente, no se corrige el anterior.
 | `fromId`, `toId` | `String` | `Player.id` del lanzador y del objetivo del lanzamiento. |
 | `at` | `DateTime` | Instante del lanzamiento. Con su día UTC sostiene la regla Y: un mismo objetivo no recibe el mismo objeto dos veces el mismo día. |
 | `roll` | `Float` | Tirada de la devolución (0-1), tal cual la consumió `returnProbability()`. Se guarda para poder auditar el resultado. |
-| `returned` | `Boolean` | `true` = se devolvió: la desventaja se aplica al lanzador y el objeto se pierde, sin posibilidad de relanzarlo. `false` = el portador pasó a ser el objetivo. |
+| `returned` | `Boolean` | `true` = se devolvió: la desventaja se aplica al lanzador (si no tenía desventaja activa, empieza en ese instante) y el objeto se pierde, sin posibilidad de relanzarlo. `false` = el portador pasó a ser el objetivo con desventaja activa desde el lanzamiento. |
 
 Índices: `(awardId)`, los lanzamientos de un objeto y el `Cascade` desde `ObjectAward`; y
 `(fromId, at)` y `(toId, at)`, el feed de objetos de la API del overlay (`/api/v0/objetos`): los

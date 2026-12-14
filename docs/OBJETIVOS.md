@@ -19,8 +19,8 @@ Hay **dos formas de cobrar**, y es la diferencia de fondo de este catálogo:
 
 Se resuelven sobre las mismas partidas que puntúan, así que el corte de inscripción de cada jugador
 también les aplica: un alta a mitad de torneo no puede ganar un objetivo con partidas anteriores. Una
-victoria con la desventaja de un objeto pendiente cuenta para **todos los objetivos menos
-`victorias`** (ver [Objetos](#los-objetos-no-son-objetivos)). El catálogo está en código
+victoria con la desventaja de un objeto **activa** (recibido o devuelto; no por ganar el objeto) cuenta
+para **todos los objetivos menos `victorias`** (ver [Objetos](#los-objetos-no-son-objetivos)). El catálogo está en código
 (`src/lib/objectives.ts`) y la web lo lee con `getObjectives()`.
 
 En la clasificación, los puntos de un logro se publican como **permanentes** y los de una competición

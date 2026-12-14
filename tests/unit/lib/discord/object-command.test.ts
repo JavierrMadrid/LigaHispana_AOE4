@@ -369,6 +369,8 @@ describe("textos", () => {
     expect(texto).toContain("Desventaja: No se pueden construir fuertes.");
     expect(texto).toContain("definitivo");
     expect(texto).toContain("puede devolverse");
+    expect(texto).toContain("**BeastWizard** tiene que cumplir la desventaja");
+    expect(texto).toContain("si se devuelve, la desventaja se queda contigo");
     expect(texto).toContain(`${OBJECT_DRAFT_TTL_MINUTES} minutos`);
     // La probabilidad no se enseña antes de elegir: es una decisión de producto.
     expect(texto.toLowerCase()).not.toContain("probabilidad");
@@ -392,8 +394,9 @@ describe("textos", () => {
     expect(devuelto).toContain("se pierde");
     expect(devuelto).toContain("No se puede volver a lanzar");
     expect(aceptado).toContain("**BeastWizard**");
-    expect(aceptado).toContain("vuelve a puntuar");
+    expect(aceptado).toContain("tiene que cumplir la desventaja");
     expect(aceptado).not.toContain("se pierde");
+    expect(aceptado).not.toContain("pasa a manos");
   });
 
   it("el privado del premio dice la desventaja y cómo lanzarlo", () => {
@@ -402,7 +405,10 @@ describe("textos", () => {
     expect(texto).toContain("Has ganado «Reliquia pagana»");
     expect(texto).toContain("No se pueden crear unidades del monasterio.");
     expect(texto).toContain("/lanzar-objeto");
-    expect(texto).toContain("no puntúan");
+    expect(texto).toContain("no aplica la desventaja");
+    expect(texto).toContain("puntúan con normalidad");
+    expect(texto).not.toContain("no puntúan");
+    expect(texto).toContain("Si el lanzamiento se devuelve");
   });
 
   it("el privado del objetivo avisa de la partida en juego y de la siguiente", () => {
@@ -426,7 +432,8 @@ describe("textos", () => {
     expect(devuelto).toContain("Tu lanzamiento");
     expect(devuelto).toContain("La desventaja se queda contigo");
     expect(aceptado).toContain("Has lanzado");
-    expect(aceptado).toContain("vuelves a puntuar");
+    expect(aceptado).toContain("**BeastWizard** tiene que cumplir la desventaja.");
+    expect(aceptado).not.toContain("vuelves a puntuar");
   });
 
   it("el fallo del lanzamiento llega con el motivo tal cual y deja reintentar", () => {

@@ -1547,13 +1547,18 @@ model AdminActMatch {
 ///
 /// ## La exclusión de partidas
 ///
-/// Mientras el objeto está pendiente (`exitedAt` a `null`), las partidas del
-/// portador **no puntúan**: las que empezaron después de `heldSince` quedan
-/// excluidas. La marca de que la desventaja se cumplió es `satisfiedByMatchId`, y
-/// `exitedAt` se cierra en el `startedAt` de esa partida: la partida que la cumple
-/// cuenta, las anteriores no, y la siguiente vuelve a puntuar. Si el jugador estaba
-/// en partida cuando el objeto le llegó, `startedAt > heldSince` la deja fuera hasta
-/// la siguiente.
+/// Ganar el objeto **no** aplica la desventaja: nace con `holderId = winnerId` y
+/// `heldSince` a `null`, y las partidas del ganador puntúan con normalidad. La
+/// desventaja se activa al lanzarlo: el receptor pasa a ser el portador con
+/// `heldSince` en el instante del lanzamiento (si el lanzamiento se devuelve y el
+/// lanzador no tenía desventaja activa, se sella `heldSince` entonces). Solo esa
+/// **desventaja activa** (`heldSince` informado y `exitedAt` a `null`) hace que las
+/// partidas del portador **no puntúen**: las que empezaron después de `heldSince`
+/// quedan excluidas. La marca de que la desventaja se cumplió es
+/// `satisfiedByMatchId`, y `exitedAt` se cierra en el `startedAt` de esa partida: la
+/// partida que la cumple cuenta, las anteriores no, y la siguiente vuelve a puntuar.
+/// Si el jugador estaba en partida cuando le llegó la desventaja,
+/// `startedAt > heldSince` la deja fuera hasta la siguiente.
 model ObjectAward {
   id String @id @default(cuid())
 
@@ -1580,17 +1585,19 @@ model ObjectAward {
   // mismo `gameId` tiene una fila por jugador y aquí importa la del vencedor.
   winnerMatchId String
 
-  // `Player.id` del portador actual. `null` = el objeto todavía no tiene portador
-  // (la fila se ha creado pero no se ha entregado).
+  // `Player.id` del portador actual (el ganador si aún no se ha lanzado, o el
+  // receptor del lanzamiento). `null` = sin portador.
   holderId String?
-  // Cuándo le llegó al portador actual. `null` = sin portador. La regla de
-  // exclusión compara con `>`: una partida empezada en el mismo instante no se
-  // excluye, porque el jugador ya estaba dentro cuando le llegó el objeto.
+  // Cuándo empezó la desventaja activa del portador actual. `null` = ganado sin
+  // lanzar: no hay desventaja activa y sus partidas puntúan con normalidad. Se
+  // sella al aceptarse un lanzamiento (o al devolverse si el lanzador no la tenía).
+  // La regla de exclusión compara con `>`: una partida empezada en el mismo
+  // instante no se excluye.
   heldSince DateTime?
-  // Cuándo dejó de estar pendiente. `null` = sigue pendiente y las partidas del
-  // portador posteriores a `heldSince` no puntúan. Se cierra cuando el admin da la
-  // desventaja por cumplida (en el `startedAt` de esa partida) o cuando el objeto
-  // se retira, y desde entonces no afecta a nada.
+  // Cuándo se cerró el premio. `null` = abierto; solo bloquea partidas mientras
+  // tenga desventaja activa (`heldSince` informado). Se cierra cuando la desventaja
+  // se cumple (en el `startedAt` de esa partida) o cuando el objeto se retira, y
+  // desde entonces no afecta a nada.
   exitedAt DateTime?
 
   // `Match.id` de la partida con la que se dio la desventaja por cumplida. `null`

@@ -4,11 +4,12 @@ import { ObjectKind } from "@/generated/prisma/enums";
  * Los **objetos utilizables** del POC de la issue 134: el catálogo y las reglas
  * puras que lo rodean.
  *
- * Un objeto se gana con una victoria del día y reparte una **desventaja** a quien lo
- * porta. Este módulo decide **quién lo gana**, **qué desventaja le toca** y **qué
- * partidas deja sin los puntos de victoria** mientras lo tiene; no escribe nada, no lee la base y no
- * mira el reloj: las fechas y el azar entran por parámetro. La mecánica completa,
- * con las tablas y los ejemplos, está en `docs/OBJETOS.md`.
+ * Un objeto se gana con una victoria del día y se guarda en la mano del ganador para
+ * lanzarlo; ganarlo **no** aplica su desventaja. La desventaja la cumple quien lo
+ * recibe al lanzarlo. Este módulo decide **quién lo gana**, **qué desventaja le toca** y
+ * **qué partidas dejan sin los puntos de victoria** mientras la tiene activa; no escribe
+ * nada, no lee la base y no mira el reloj: las fechas y el azar entran por parámetro. La
+ * mecánica completa, con las tablas y los ejemplos, está en `docs/OBJETOS.md`.
  *
  * ## La mecánica acordada
  *
@@ -16,25 +17,32 @@ import { ObjectKind } from "@/generated/prisma/enums";
  *    que cumpla el motivo de victoria del objeto (una victoria sagrada, de conquista
  *    o de maravilla): como mucho un objeto de cada tipo al día UTC por persona.
  *    Varias personas pueden ganar el mismo tipo el mismo día. `pickDailyAwards()`
- *    hace esa selección sobre partidas ya filtradas como clasificatorias.
- * 2. El portador puede **lanzarlo a otro jugador**. En el POC el lanzamiento se hace
- *    desde el panel de admin, no hay automatismo. Cada objeto se juega una sola vez:
- *    o viaja al objetivo o se pierde, pero no hay segunda tirada.
+ *    hace esa selección sobre partidas ya filtradas como clasificatorias. Ganarlo
+ *    deja al ganador como portador **sin desventaja activa** (`heldSince = null`):
+ *    mientras no lo lance, sus partidas puntúan con normalidad.
+ * 2. El portador puede **lanzarlo a otro jugador** con `/lanzar-objeto` o desde el
+ *    panel. Cada objeto se juega una sola vez: o viaja al objetivo o se pierde, pero no
+ *    hay segunda tirada. Si **no se devuelve**, el objetivo pasa a ser el portador con
+ *    la desventaja activa desde el instante del lanzamiento (`heldSince = now`); el
+ *    lanzador anterior solo conserva su ventana si ya tenía una desventaja activa, y
+ *    entonces se marca hasta el lanzamiento.
  * 3. Si el lanzamiento **se devuelve** (con la probabilidad de
  *    `returnProbability()`), la desventaja se queda en el lanzador y el objeto **se
  *    pierde**: no vuelve a su mano y no se puede volver a lanzar nunca (`objectLost()`).
- *    La desventaja sigue pendiente y se cumple como cualquier otra. Si no se devuelve,
- *    el portador pasa a ser el objetivo, con `heldSince` en el instante del lanzamiento
- *    y `exitedAt` cerrado para el portador anterior.
- * 4. Mientras un objeto está pendiente, **las victorias del portador no suman los
- *    puntos de victoria** ni el bono de eventos (`isMatchBlocked()`), aunque la
- *    partida **sí cuenta** para el resto de objetivos, `wins`, `matches`, `streak`
- *    y los desempates. La desventaja se da por **cumplida** con la primera
- *    **victoria** posterior que la respete —lo decide el worker con los hechos del
- *    summary, `object-penalties.ts`— o a mano el admin como respaldo: esa partida
- *    vuelve a cobrar y `exitedAt` se cierra en su `startedAt`, así que la siguiente
- *    también.
- * 5. Si el jugador estaba **en partida** cuando el objeto le llegó, no le afecta
+ *    Si el lanzador no tenía una desventaja activa (`heldSince = null`), la desventaja
+ *    empieza en el instante de la devolución (`heldSince = now`); si ya tenía una
+ *    (reasignación), conserva su `heldSince`. La desventaja sigue pendiente y se cumple
+ *    como cualquier otra.
+ * 4. Mientras un jugador tiene una **desventaja activa** (`heldSince != null` y
+ *    `exitedAt = null`), **las victorias no suman los puntos de victoria** ni el bono de
+ *    eventos (`isMatchBlocked()`), aunque la partida **sí cuenta** para el resto de
+ *    objetivos, `wins`, `matches`, `streak` y los desempates. Un objeto ganado sin
+ *    lanzar (`heldSince = null`) no bloquea nada. La desventaja se da por **cumplida**
+ *    con la primera **victoria** posterior que la respete —lo decide el worker con los
+ *    hechos del summary, `object-penalties.ts`— o a mano el admin como respaldo: esa
+ *    partida vuelve a cobrar y `exitedAt` se cierra en su `startedAt`, así que la
+ *    siguiente también.
+ * 5. Si el jugador estaba **en partida** cuando la desventaja le llegó, no le afecta
  *    hasta la siguiente: la comparación es `startedAt > heldSince`, estricta.
  *
  * ## Lo que este módulo no decide
@@ -189,9 +197,9 @@ export function objectPenaltyText(kind: ObjectKind, penaltyId: string): string |
  *
  * La edición se considera empezada en `window.from` del ruleset, que es el mismo
  * instante desde el que puntúan las partidas (`editionStarted()` en
- * `ranked-match.ts`). Encenderlo con partidas ya jugadas dejaría a los portadores con
- * una desventaja que nadie pactó al empezar, y el worker la aplicaría sobre partidas
- * de la edición en curso.
+ * `ranked-match.ts`). Encenderlo con partidas ya jugadas dejaría objetos repartidos por
+ * partidas que nadie pactó al empezar, y un lanzamiento podría aplicar la desventaja
+ * sobre partidas de la edición en curso.
  */
 export type ObjectsModeChange = {
   /** Estado guardado antes de este guardado. */
@@ -351,7 +359,7 @@ export type AwardMatch = {
   gameId: string;
   /** `Player.id` del vencedor. */
   playerId: string;
-  /** Inicio de la partida: ordena las candidatas y sella `heldSince`. */
+  /** Inicio de la partida: ordena las candidatas y fija el día UTC del premio. */
   startedAt: Date;
   /** Motivo de la victoria tal cual lo publica AoE4World. */
   winReason: string | null;
@@ -373,14 +381,6 @@ export type DailyAward = {
   winnerId: string;
   /** `Match.id` de la partida que lo otorga. */
   winnerMatchId: string;
-  /**
-   * Cuándo le llega el objeto al portador: el `startedAt` de la partida que lo
-   * otorga. Se sella con el inicio y no con el fin a propósito: esa misma partida
-   * no queda excluida (la comparación de `isMatchBlocked()` es estricta), y la
-   * siguiente sí. Usar la medianoche de `day` excluiría la partida que lo gana si
-   * empezó después de las 00:00 UTC.
-   */
-  heldSince: Date;
 };
 
 /** Opciones de `pickDailyAwards()`. */
@@ -453,7 +453,6 @@ export function pickDailyAwards(
       day,
       winnerId: match.playerId,
       winnerMatchId: match.id,
-      heldSince: match.startedAt,
     }));
 }
 
@@ -560,15 +559,31 @@ export function pickPenalty(kind: ObjectKind, draw: () => number): ObjectPenalty
 }
 
 /**
+ * El **origen** de un objeto en manos de su portador actual, para distinguir si lo
+ * tiene por haberlo ganado o porque se lo han enviado.
+ *
+ * Un objeto devuelto al ganador sigue siendo `won`: el objeto volvió a quien lo ganó.
+ */
+export type ObjectOrigin = "won" | "received";
+
+/** Origen derivado de la fila: `won` si el portador es el ganador, `received` si es otro. */
+export function objectOrigin(winnerId: string, holderId: string | null): ObjectOrigin {
+  return holderId !== null && holderId !== winnerId ? "received" : "won";
+}
+
+/**
  * La parte de `ObjectAward` que decide si una partida queda excluida.
  *
  * Es un tipo de **dominio** y no el de Prisma para poder probar la regla sin base
  * de datos: cualquier fila con estos dos campos vale.
  */
 export type ObjectWindow = {
-  /** Cuándo le llegó el objeto al portador; `null` = todavía no tiene portador. */
+  /**
+   * Cuándo empezó la **desventaja activa**; `null` = no hay desventaja activa (el
+   * ganador lo tiene sin lanzar o el premio no tiene portador).
+   */
   heldSince: Date | null;
-  /** Cuándo dejó de estar pendiente; `null` = sigue pendiente. */
+  /** Cuándo dejó de estar abierta; `null` = sigue abierta. */
   exitedAt: Date | null;
 };
 
@@ -580,8 +595,9 @@ export type ObjectWindow = {
  *
  * | Partida | Regla |
  * |---|---|
- * | `startedAt <= heldSince` | **No** queda marcada: el jugador ya estaba jugando (o la partida es la que le dio el objeto) |
- * | `startedAt > heldSince` y `exitedAt = null` | Marcada: el objeto sigue pendiente |
+ * | `heldSince = null` | **No** queda marcada: el objeto está ganado sin lanzar (o no tiene portador) y no hay desventaja activa |
+ * | `startedAt <= heldSince` | **No** queda marcada: el jugador ya estaba jugando cuando la desventaja le llegó |
+ * | `startedAt > heldSince` y `exitedAt = null` | Marcada: la desventaja sigue activa |
  * | `startedAt > heldSince` y `startedAt < exitedAt` | Marcada: cayó dentro de la ventana |
  * | `startedAt >= exitedAt` | **No** queda marcada: la ventana ya se cerró (la partida que cumple la desventaja cobra) |
  *
@@ -629,11 +645,11 @@ export type ObjectThrowOutcome = {
 /**
  * Si el objeto se ha **perdido** en alguno de sus lanzamientos.
  *
- * Un lanzamiento devuelto aplica la desventaja al propio lanzador, así que el objeto
- * no puede quedarse en su mano: se volvería a aplicar más adelante y se duplicaría la
- * desventaja. Por eso la devolución lo consume para siempre, no solo hasta el día
- * siguiente: mientras siga pendiente no se puede relanzar, y cuando la desventaja se
- * dé por cumplida el premio se cierra como cualquier otro.
+ * Un lanzamiento devuelto aplica la desventaja al propio lanzador (si no la tenía
+ * activa, empieza en la devolución), así que el objeto no puede quedarse en su mano: se
+ * volvería a lanzar y se duplicaría la desventaja. Por eso la devolución lo consume para
+ * siempre, no solo hasta el día siguiente: mientras la desventaja siga activa no se
+ * puede relanzar, y cuando se dé por cumplida el premio se cierra como cualquier otro.
  *
  * Se deriva de `ObjectThrow.returned` porque la tabla es append-only: el estado no se
  * guarda en ninguna columna, se lee de sus lanzamientos.
@@ -667,34 +683,42 @@ export function sameTargetBlocked(
 }
 
 /**
- * Un objeto aplicado a alguien: el que tiene en su poder o el que le llegó ese día.
+ * Un objeto en poder de alguien o que le llegó ese día.
  *
  * No es el `ObjectAward` ni el `ObjectThrow`, sino lo que la regla de "un objeto de
- * cada tipo" necesita: el tipo, a quién afecta, cuándo y si sigue activo.
+ * cada tipo" necesita: el tipo, a quién afecta, cuándo y si sigue abierto en su poder.
  */
 export type KindApplication = {
   kind: ObjectKind;
-  /** A quién se le aplicó: el portador del premio o el destino de un lanzamiento. */
+  /** A quién pertenece: el portador del premio o el destino de un lanzamiento. */
   holderId: string;
-  /** Cuándo se le aplicó: el `heldSince` del premio o el `at` del lanzamiento. */
+  /**
+   * Cuándo le llegó: el `heldSince` del premio, su `day` como respaldo si lo tiene sin
+   * lanzar, o el `at` del lanzamiento.
+   */
   at: Date;
-  /** `true` si sigue pendiente en ese portador; `false` si fue un lanzamiento aceptado. */
+  /**
+   * `true` si el premio sigue abierto en ese portador (aunque lo tenga ganado sin
+   * lanzar); `false` si fue un lanzamiento aceptado.
+   */
   pending: boolean;
 };
 
 /**
- * La regla de **un objeto de cada tipo aplicado a la vez y por día UTC** (issue 225).
+ * La regla de **un objeto de cada tipo en poder de un jugador a la vez y recibido
+ * como mucho una vez por día UTC** (issue 225).
  *
  * Puede haber varios premios del mismo tipo el mismo día (uno por persona), y un
- * premio de un día anterior sigue pendiente y se puede lanzar al día siguiente: sin
- * esta regla el mismo jugador podría acabar con dos objetos del mismo tipo encima.
- * Se bloquea en los dos sentidos que tiene la frase: mientras uno siga **pendiente**
- * en ese jugador, y si ya **le llegó hoy** uno del mismo tipo, aunque ya lo haya
- * cumplido.
+ * premio de un día anterior sigue abierto y se puede lanzar al día siguiente: sin esta
+ * regla el mismo jugador podría acabar con dos objetos del mismo tipo encima. Se
+ * bloquea en los dos sentidos que tiene la frase: mientras uno siga **abierto** en
+ * ese jugador, y si ya **le llegó hoy** uno del mismo tipo, aunque ya lo haya cumplido.
  *
- * Cuenta tanto el premio que tiene en su poder (`pending`) como el lanzamiento
- * aceptado, y **no** cuenta los devueltos: un lanzamiento devuelto nunca llegó al
- * objetivo.
+ * **Ganar no aplica la desventaja**, pero un objeto ganado sin lanzar ya está en manos
+ * del jugador y cuenta como abierto (`pending`): la regla evita que acumule dos
+ * objetos del mismo tipo, no solo dos desventajas activas. Cuenta tanto el premio
+ * abierto (`pending`) como el lanzamiento aceptado, y **no** cuenta los devueltos: un
+ * lanzamiento devuelto nunca llegó al objetivo.
  */
 export function sameKindBlocked(
   applications: readonly KindApplication[],

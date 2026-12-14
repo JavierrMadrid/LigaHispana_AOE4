@@ -500,7 +500,7 @@ export function draftConfirmationText(input: DraftTextInput): string {
     "",
     `Desventaja: ${penaltyLabel(input.kind, input.penaltyId)}`,
     "",
-    "El lanzamiento es **definitivo** y puede devolverse: si se devuelve, la desventaja se queda contigo y el objeto se pierde.",
+    `El lanzamiento es **definitivo** y puede devolverse: si no se devuelve, **${input.toName}** tiene que cumplir la desventaja; si se devuelve, la desventaja se queda contigo y el objeto se pierde.`,
     "",
     `Confirma con el botón de abajo. El borrador caduca en ${input.expiresInMinutes} minutos.`,
   ].join("\n");
@@ -518,8 +518,8 @@ export type ThrowResultTextInput = {
  * El texto con el que se edita el mensaje del borrador al resolverlo.
  *
  * Si se devuelve, el objeto **se pierde** y la desventaja se queda en el lanzador:
- * eso no puede quedar implícito. Si no, el objeto viaja y el aviso dice lo único que
- * el lanzador necesita saber: que sus partidas vuelven a puntuar.
+ * eso no puede quedar implícito. Si no, el aviso dice lo único que el lanzador
+ * necesita saber: que el objetivo tiene que cumplir la desventaja.
  */
 export function draftResultText(input: ThrowResultTextInput): string {
   const from = input.fromName ?? "el portador";
@@ -531,10 +531,7 @@ export function draftResultText(input: ThrowResultTextInput): string {
     );
   }
 
-  return (
-    `«${objectLabel(input.kind)}» pasa a manos de **${input.toName}**. ` +
-    `${from} vuelve a puntuar desde la siguiente partida y el objeto queda pendiente para quien lo recibe.`
-  );
+  return `Has lanzado «${objectLabel(input.kind)}» a **${input.toName}**. **${input.toName}** tiene que cumplir la desventaja.`;
 }
 
 /**
@@ -557,9 +554,11 @@ export type HolderNoticeTextInput = {
 /**
  * «Has ganado el objeto»: qué objeto, qué desventaja y cómo lanzarlo.
  *
- * Añade lo que no es obvio y es lo que más se pregunta: que mientras lo porte sus
- * partidas no puntúan, y que la desventaja se cumple sola con la primera que la
- * respete. No repite el comando completo de la desventaja: eso está en la web.
+ * Añade lo que no es obvio y es lo que más se pregunta: ganar no aplica la desventaja;
+ * mientras lo tenga sin lanzar sus partidas puntúan con normalidad, y la desventaja la
+ * cumple quien lo recibe al lanzarlo con `/lanzar-objeto`. Si el lanzamiento se
+ * devuelve, la cumple él y el objeto se pierde. No repite el comando completo de la
+ * desventaja: eso está en la web.
  */
 export function holderNoticeText(input: HolderNoticeTextInput): string {
   return [
@@ -567,9 +566,9 @@ export function holderNoticeText(input: HolderNoticeTextInput): string {
     "",
     `Desventaja: ${penaltyLabel(input.kind, input.penaltyId)}`,
     "",
-    "Mientras lo portes, tus partidas no puntúan hasta que cumplas la desventaja; se cumple sola con la primera partida que la respete.",
+    "Ganar el objeto no aplica la desventaja: mientras lo tengas sin lanzar, tus partidas puntúan con normalidad. La desventaja la cumple quien recibe el objeto cuando lo lanzas; se cumple sola con la primera partida posterior que la respete.",
     "",
-    "Puedes lanzarlo a otro participante con `/lanzar-objeto` (también desde este privado).",
+    "Puedes lanzarlo a otro participante con `/lanzar-objeto` (también desde este privado). Si el lanzamiento se devuelve, la desventaja la cumples tú y el objeto se pierde.",
   ].join("\n");
 }
 
@@ -595,7 +594,7 @@ export function targetNoticeText(input: TargetNoticeTextInput): string {
     "",
     `Desventaja: ${penaltyLabel(input.kind, input.penaltyId)}`,
     "",
-    "Tus partidas no puntúan hasta que la cumplas. La partida que ya tengas en juego no se ve afectada; la siguiente que empiece, sí.",
+    "Tus victorias no suman los puntos de victoria hasta que la cumplas. La partida que ya tengas en juego no se ve afectada; la siguiente que empiece, sí.",
     "",
     "Puedes lanzarlo a otro participante con `/lanzar-objeto`.",
   ].join("\n");
@@ -611,7 +610,7 @@ export type ResultNoticeTextInput = {
 /**
  * El resultado al lanzador. Es su propio aviso y no el del objetivo: si se devolvió,
  * lo que tiene que saber es que el objeto se perdió y que la desventaja sigue con
- * él; si no, que ya se ha ido y que vuelve a puntuar.
+ * él; si no, que el objetivo tiene que cumplir la desventaja.
  */
 export function resultNoticeText(input: ResultNoticeTextInput): string {
   if (input.returned) {
@@ -625,7 +624,7 @@ export function resultNoticeText(input: ResultNoticeTextInput): string {
   return [
     `Has lanzado «${objectLabel(input.kind)}» a **${input.toName}**.`,
     "",
-    "El objeto ya está en sus manos y tú vuelves a puntuar desde la siguiente partida.",
+    `**${input.toName}** tiene que cumplir la desventaja. Tus partidas puntúan con normalidad.`,
   ].join("\n");
 }
 

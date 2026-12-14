@@ -105,9 +105,9 @@ export function FulfillForm({ awardId, objectName, matches }: FulfillFormProps) 
           ))}
         </select>
         <p id={hintId} className="max-w-[60ch] text-xs leading-relaxed text-muted">
-          Solo aparecen las partidas del portador empezadas después de recibir el
-          objeto. La partida que elijas vuelve a cobrar los puntos de victoria, y las
-          siguientes también. Las anteriores siguen contando para objetivos y
+          Solo aparecen las partidas del portador empezadas después de que empezara la
+          desventaja. La partida que elijas vuelve a cobrar los puntos de victoria, y
+          las siguientes también. Las anteriores siguen contando para objetivos y
           clasificación, pero sin esos puntos.
         </p>
       </div>

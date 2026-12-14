@@ -34,11 +34,12 @@ partidas que no puntúan. El estado `APPROVED` lo aplica cada consulta que publi
 
 ### La desventaja de un objeto no saca la partida de la clasificación
 
-Mientras un participante porta un objeto pendiente, **sus victorias no suman los 2 puntos del objetivo
-Victorias ni el bono de eventos**, pero la partida **sí es clasificatoria** y cuenta para el resto de
-objetivos, para `wins`, `matches`, `streak` y los desempates. La ventana se cierra con la primera
-**victoria** que cumple la desventaja según su resumen —una derrota no cumple ninguna—, y desde esa
-partida vuelve a cobrar los puntos de victoria (ver
+Mientras un participante tiene la **desventaja activa** de un objeto (recibido al lanzarlo o devuelto),
+**sus victorias no suman los 2 puntos del objetivo Victorias ni el bono de eventos**, pero la partida
+**sí es clasificatoria** y cuenta para el resto de objetivos, para `wins`, `matches`, `streak` y los
+desempates. Un objeto ganado y sin lanzar no aplica desventaja: sus victorias cobran con normalidad.
+La ventana se cierra con la primera **victoria** que cumple la desventaja según su resumen —una
+derrota no cumple ninguna—, y desde esa partida vuelve a cobrar los puntos de victoria (ver
 [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas)).
 
 La marca (`Match.excludedByAwardId`) **no** está en la regla de partida clasificatoria: se consulta
@@ -115,7 +116,7 @@ entrar. `registeredAt` es la fecha del envío del alta (no la de la aprobación)
 | Hecho | Puntos |
 |---|---|
 | Victoria clasificatoria | `pointsPerWin` del ruleset (hoy **2**) |
-| Victoria con la desventaja de un objeto pendiente | 0 (cuenta para todo lo demás; ver arriba) |
+| Victoria con una desventaja de objeto activa | 0 (cuenta para todo lo demás; ver arriba) |
 | Derrota clasificatoria | 0 (cuenta para las partidas jugadas y los ratios, no para la suma) |
 | Partida en curso, abandonada, anulada o de equipo desequilibrado | 0 |
 
@@ -131,8 +132,9 @@ paga `ruleset.pointsPerWin` por victoria. `pointsPerWin` es la **única fuente**
 victoria —un `objectives["victorias"]` guardado en `Setting` se ignora—, así que no puede haber dos
 cifras distintas de lo mismo.
 
-La excepción es la desventaja de un objeto pendiente: esa victoria es clasificatoria y cuenta para
-todo lo demás, pero no paga `pointsPerWin` ni el bono de eventos (ver arriba).
+La excepción es una victoria con la desventaja de un objeto **activa** (recibido o devuelto; no por
+ganar el objeto): esa victoria es clasificatoria y cuenta para todo lo demás, pero no paga
+`pointsPerWin` ni el bono de eventos (ver arriba).
 
 Con eso, **todo punto base de un jugador sale de sus objetivos**: `PlayerScore.total` es la suma de
 los objetivos de esa fila más el bono de los eventos puntuales (ver abajo). `Match.points` y
@@ -164,7 +166,7 @@ Un **evento** es una ventana de tiempo dentro de la edición durante la que cada
 paga un extra. No es un objetivo ni una competición: es un multiplicador sobre el punto base.
 
 - **Solo victorias que cobren.** El multiplicador no toca derrotas, objetivos ni partidas que no
-  cuentan, ni una victoria con la desventaja de un objeto pendiente (esa cuenta para los objetivos pero
+  cuentan, ni una victoria con la desventaja de un objeto activa (esa cuenta para los objetivos pero
   no cobra el bono). La partida es la misma que puntúa para todo lo demás: modo del ruleset, resuelta,
   dentro de la ventana, después del corte de inscripción, no anulada, equipo equilibrado y jugador
   aprobado.
