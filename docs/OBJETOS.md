@@ -3,8 +3,8 @@
 Un **objeto** es una carga que se gana con una victoria del día y reparte una
 **desventaja** a quien lo porta hasta que la cumple. Está conectado a la puntuación,
 al worker y al bot. El panel tiene la página **`/admin/objetos`** como
-respaldo para lanzar y cerrar a mano; el camino normal es el comando
-`/lanzar-objeto` de Discord. Aquí están las reglas y el alcance, el
+respaldo para lanzar, cerrar y otorgar a mano la excepción por rendición; el camino
+normal es el comando `/lanzar-objeto` de Discord. Aquí están las reglas y el alcance, el
 catálogo y las funciones puras en [`src/lib/objects.ts`](../src/lib/objects.ts), la
 evaluación de las desventajas en
 [`src/lib/object-penalties.ts`](../src/lib/object-penalties.ts), la persistencia y
@@ -42,7 +42,7 @@ El modo de objetos es un **ajuste de edición**, no del ruleset de puntos: vive 
 | Cuándo se enciende | **Solo antes de que empiece la edición** (`window.from` del ruleset). Con la edición en curso el guardado se rechaza (`objectsModeActivationBlocked()`); el interruptor se enseña bloqueado con el motivo |
 | Al apagarlo | Efecto inmediato: `disableObjectsMode()` cierra los premios pendientes (`exitedAt` = ahora) y desbloquea **todas** las partidas marcadas (`excludedByAwardId` = `null`); si había partidas bloqueadas, se recalcula la clasificación. No se congela ni se reanuda nada |
 | Al encenderlo | **Sin efectos retroactivos**: empieza limpio, sin premios ni bloqueos anteriores. Un objeto que ya estaba cerrado no se reabre |
-| Mientras está apagado | El worker no crea premios (`syncDailyObjectAwards()` devuelve vacío) ni marca partidas (`applyObjectBlocks()` devuelve 0); lanzar y cumplir responden con error. El panel enseña un aviso y no ofrece ninguno de los dos formularios; el histórico se sigue viendo |
+| Mientras está apagado | El worker no crea premios (`syncDailyObjectAwards()` devuelve vacío) ni marca partidas (`applyObjectBlocks()` devuelve 0); lanzar, cumplir y el alta manual responden con error. El panel enseña un aviso y no ofrece esos formularios; el histórico se sigue viendo |
 | Histórico | Se conserva: apagar no borra premios, lanzamientos ni partidas; solo levanta la exclusión |
 
 La comprobación vive en [`src/lib/object-awards.ts`](../src/lib/object-awards.ts), no
@@ -109,10 +109,15 @@ no existe: un premio histórico con esos ids solo se puede cerrar a mano.
   El mapeo es deliberadamente **tolerante**: los literales de la victoria sagrada y la
   maravilla no están confirmados (sí los de `"Surrender"`, `"Conquest"` y
   `"Elimination"`). Un motivo desconocido o `null` no crea nada.
-- **La rendición no da objeto.** Una `"Surrender"` no reparte reliquia ni monumento.
-  La regla de la retirada temprana se retiró porque el resumen no trae el estado de la
+- **La rendición no da objeto automáticamente.** Una `"Surrender"` no reparte
+  reliquia ni monumento por la vía del worker: el resumen no trae el estado de la
   victoria sagrada ni el de la maravilla, así que no se puede saber cuánto faltaba
-  para completarlas. Si se encuentra una forma calculable, se recuperará.
+  para completarlas. La **excepción manual** (`grantObjectAwardManually()`) solo
+  admite **RELIQUIA** y **MONUMENTO**: si el rival se rinde con 5 minutos o menos
+  para la maravilla o 3 minutos o menos para la victoria sagrada, el jugador lo pide
+  por el canal del evento en Discord o por privado y un admin revisa el VOD (que debe
+  seguir disponible en la plataforma de streaming) antes de entregarlo a mano. El
+  tiempo no se valida automáticamente y **MONEDA no se ve afectada**.
 - **Un objeto por tipo y día.** El segundo ganador del día de un tipo ya otorgado no
   crea fila: la regla la sostiene el índice único `(kind, day)`.
 
@@ -166,6 +171,8 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
 |---|---|---|
 | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`; es la puerta de las operaciones que escriben | Servicio, en cada operación |
 | `syncDailyObjectAwards()` | Lee las partidas que puntúan y crea los premios que faltan, uno por tipo y día UTC, con el portador y la desventaja sorteados. Con el modo apagado devuelve vacío | Worker, en cada pasada |
+| `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de `RELIQUIA` o `MONUMENTO` sobre una partida ganada por `Surrender`, con `heldSince = startedAt`. Rechaza el modo apagado, `MONEDA`, partidas no elegibles y el `(kind, day)` ya otorgado | Panel, vía `grantObjectAwardAction()` |
+| `listManualGrantCandidatesForAdmin()` | Las victorias por rendición de aprobados que son clasificatorias de la edición actual, ordenadas de más reciente a más antigua, con la disponibilidad de `RELIQUIA` y `MONUMENTO` ese día UTC | Panel (lectura de la página) |
 | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen en una ventana abierta. Con el modo apagado devuelve 0 | Worker, en cada pasada |
 | `autoFulfillObjectAwards()` | Cierra solo el premio pendiente cuya primera partida posterior cumple la desventaja, con los hechos del resumen. Con el modo apagado no lee nada | Worker, en cada pasada, después de `applyObjectBlocks()` |
 | `disableObjectsMode()` | Cierra los premios pendientes y desbloquea todas las partidas marcadas: el efecto de apagar el modo | `saveEditionConfig`, fuera de la transacción |
@@ -353,6 +360,40 @@ un resumen que llega tarde o un premio histórico con la desventaja retirada. Ma
 partida a mano con el mismo efecto (la partida cuenta y las anteriores no), y su aviso
 sale al canal como el del automático.
 
+### Alta manual por rendición
+
+Es la **única excepción** a que una rendición no dé objeto. Solo se aplica a **Reliquia
+pagana** (`RELIQUIA`) y **Monumento** (`MONUMENTO`); la **Moneda** no se puede
+otorgar a mano. El admin revisa el VOD (que debe seguir disponible en la plataforma de
+streaming) y, si el rival se rindió con **5 minutos o menos** para completar la
+maravilla o **3 minutos o menos** para la victoria sagrada, lo entrega desde
+`/admin/objetos` (`grantObjectAwardAction`, con `kind` y `matchId`).
+
+- **Qué exige el servicio** (`grantObjectAwardManually()`): modo de objetos encendido,
+  tipo `RELIQUIA` o `MONUMENTO`, partida existente de un jugador aprobado, victoria
+  (`result = WIN`) con motivo de rendición (`isSurrenderWinReason()`) y que la
+  partida sea clasificatoria de la edición actual (la misma ventana, modos, corte de
+  inscripción y equipos equilibrados que el worker, vía `rankedMatchSql()` y
+  `countsAsRanked()`). Los fallos lanzan `Error` con el texto en español ya redactado.
+- **Derivación**: `day = objectDay(startedAt)`, `winnerId` y `holderId` = el
+  jugador de la partida, `winnerMatchId = Match.id`, `heldSince = startedAt` y la
+  desventaja se sortea con `pickPenalty()`. Con `heldSince = startedAt`, la propia
+  victoria que da el objeto sigue puntuando y la exclusión empieza en la siguiente.
+- **Unicidad y carrera**: no se crea si ya existe un `ObjectAward` para `(kind, day)`;
+  si dos altas coinciden, el `P2002` de `@@unique([kind, day])` se traduce en el
+  mismo error en español.
+- **Efectos**: la acción marca ventanas (`applyObjectBlocks()`), recalcula
+  (`recomputeScores()`), manda el aviso de premio nuevo (`announceNewObjectAwards()`)
+  y el privado al portador (`notifyNewObjectHolders()`), tolera fallos de Discord y
+  revalida `/admin/objetos`, `/` y el layout `/(public)`, como el resto de acciones.
+- **Candidatas del panel**: `listManualGrantCandidatesForAdmin()` devuelve las
+  victorias por rendición de aprobados que son clasificatorias de la edición actual,
+  de más reciente a más antigua, con `matchId`, `gameId`, jugador (`playerId`,
+  `playerName`, `profileId`, `profileUrl`), `matchUrl`, `startedAt`, `day` y
+  `availability` para `RELIQUIA` y `MONUMENTO` (`{ available, existingAwardId }`).
+  La vista lleva esa disponibilidad para que el formulario solo ofrezca los tipos
+  libres; `MONEDA` no se lista.
+
 ## Operación
 
 ### Lanzar con `/lanzar-objeto`
@@ -390,30 +431,34 @@ El endpoint es el de siempre, `POST /api/discord/interactions`.
   sí. El panel y el overlay lo enseñan en el sondeo siguiente (ver
   [Frescura](#frescura)).
 
-### Lanzar y cumplir desde el panel
+### Lanzar, cumplir y otorgar desde el panel
 
 Las acciones viven en
 [`src/app/admin/objetos/actions.ts`](../src/app/admin/objetos/actions.ts) y las sirve
-la página `/admin/objetos`. Las tres exigen `requireAdmin()`.
+la página `/admin/objetos`. Las cuatro exigen `requireAdmin()`.
 
 | Acción | Campos (`FormData`) | Qué hace |
 |---|---|---|
 | `throwObjectAction` | `awardId`, `toId` | **Respaldo** del comando: llama a `throwObject()`, marca las ventanas, manda los mismos privados que el comando y devuelve el resultado con la probabilidad aplicada |
 | `fulfillObjectAction` | `awardId`, `matchId` | Llama a `fulfillObject()` y da la desventaja por cumplida sobre esa partida (**respaldo** del automático) |
+| `grantObjectAwardAction` | `kind`, `matchId` | **Alta manual excepcional** por rendición: llama a `grantObjectAwardManually()`, marca las ventanas, recalcula y manda el aviso y el privado del premio nuevo |
 | `resendObjectNoticeAction` | `awardId` | Reenvía el último privado del portador actual (premio, lanzamiento o resultado) |
 
 - **Estado**: `{ ok, message }`, con `INITIAL_THROW_OBJECT_STATE`,
-  `INITIAL_FULFILL_OBJECT_STATE` e `INITIAL_RESEND_OBJECT_STATE` en
+  `INITIAL_FULFILL_OBJECT_STATE`, `INITIAL_GRANT_OBJECT_STATE` e
+  `INITIAL_RESEND_OBJECT_STATE` en
   [`src/app/admin/objetos/state.ts`](../src/app/admin/objetos/state.ts): un fichero
   `"use server"` solo puede exportar funciones asíncronas. Los errores del servicio ya
   están redactados en español y se devuelven tal cual. No hay `redirect`.
 - **Después del cambio**: `applyObjectBlocks()` y `recomputeScores()` en su propio
-  `try`/`catch`. Si el recálculo falla, el lanzamiento o el cumplimiento **no** se
-  deshace: el mensaje avisa de que la clasificación se pondrá al día en la siguiente
-  pasada del worker. El lanzamiento del panel lee el portador **anterior** antes de
-  tocarlo, manda el privado del resultado a quien lanzó y, si el objeto viaja, el del
-  lanzamiento recibido al objetivo: el estado de `ObjectNotice` queda igual que por el
-  comando y el reenvío funciona por las dos vías.
+  `try`/`catch`. Si el recálculo falla, el lanzamiento, el cumplimiento o el alta
+  manual **no** se deshacen: el mensaje avisa de que la clasificación se pondrá al día
+  en la siguiente pasada del worker. El lanzamiento del panel lee el portador
+  **anterior** antes de tocarlo, manda el privado del resultado a quien lanzó y, si el
+  objeto viaja, el del lanzamiento recibido al objetivo: el estado de `ObjectNotice`
+  queda igual que por el comando y el reenvío funciona por las dos vías. El alta manual
+  manda el aviso de premio nuevo al canal y el privado `HOLDER` al portador, con la
+  misma tolerancia a fallos de Discord que el worker.
 - **Revalidación**: `/admin/objetos`, `/` y el layout `/(public)`, porque la
   desventaja mueve puntos de la clasificación pública.
 
@@ -438,13 +483,14 @@ aceptable porque las páginas son dinámicas y el overlay no pasa por esa caché
 es un componente de servidor: hace `requireAdmin()`, lee las tres listas y la puerta
 del modo, y pinta la pantalla. La lógica de negocio no está en el cliente; los
 componentes de cliente solo
-llevan el estado de los dos formularios (`useActionState`), el botón (`useFormStatus`) y
+llevan el estado de los formularios (`useActionState`), el botón (`useFormStatus`) y
 la banda de confirmación (`useActionFeedback`), que conserva el éxito cuando la tarjeta
 deja de estar pendiente y desaparece del listado. El error se queda bajo el botón.
 
 | Bloque | Qué enseña |
 |---|---|
 | **Pendientes ahora** | Una tarjeta por objeto pendiente: desventaja, día UTC, ganador, portador y desde cuándo, historial de lanzamientos y los formularios que sigan disponibles (solo con el modo encendido; un objeto perdido no ofrece lanzar) |
+| **Alta manual por rendición** | Las partidas candidatas de `listManualGrantCandidatesForAdmin()`, con jugador, perfil, partida, día UTC y si Reliquia y Monumento están libres ese día; el formulario manda `kind` y `matchId` y solo ofrece los tipos disponibles (solo con el modo encendido) |
 | **Historial** | Los objetos ya cerrados, compactos, con la partida que cumplió la desventaja enlazada a AoE4World |
 
 - **El lanzamiento no se ofrece si no puede funcionar.** Si el objeto **se perdió** al
@@ -466,8 +512,9 @@ deja de estar pendiente y desaparece del listado. El error se queda bajo el bot�
   devolvió, pero no el umbral que se aplicó; la tarjeta enseña la tirada y el
   resultado, y lo dice.
 - **Con el modo apagado** la cabecera avisa de que en esta edición no se crean objetos
-  ni se excluyen partidas y no se ofrecen los dos formularios; el historial se pinta
-  igual. Si un fallo dejara algún pendiente, su tarjeta se enseña sin acciones.
+  ni se excluyen partidas y no se ofrecen los formularios de lanzar, cumplir ni alta
+  manual; el historial se pinta igual. Si un fallo dejara algún pendiente, su tarjeta
+  se enseña sin acciones.
 - **El estado del privado ya viaja en la lectura** (`holderNotice`, con su estado, la
   cuenta y el motivo, y la cuenta del portador en `holder.discordUserId` y
   `holder.discordUsername`) y la acción de reenviar existe
@@ -482,7 +529,7 @@ Van al canal **`#objetos`** (`DISCORD_BOT_TOKEN` + `DISCORD_OBJECTS_CHANNEL_ID`,
 
 | Aviso | Lo lanza | Qué cuenta |
 |---|---|---|
-| Premio nuevo | El worker, justo después de `syncDailyObjectAwards()`, uno por premio creado | Objeto, ganador, motivo y desventaja sorteada |
+| Premio nuevo | El worker, justo después de `syncDailyObjectAwards()`, uno por premio creado, y `grantObjectAwardAction()` en el alta manual | Objeto, ganador, motivo y desventaja sorteada |
 | Lanzamiento | El comando `/lanzar-objeto` al confirmar, y `throwObjectAction()` desde el panel | Objeto, lanzador, objetivo, probabilidad, si se ha devuelto o ha sido aceptado (devuelto = la desventaja se queda y el objeto se pierde) y la desventaja |
 | Desventaja cumplida | `autoFulfillObjectAwards()` desde el worker, y `fulfillObjectAction()` cuando la marca el admin | Objeto, portador y desventaja superada |
 
@@ -504,7 +551,7 @@ textos de `object-command.ts`:
 
 | Privado | Cuándo | Qué cuenta |
 |---|---|---|
-| **Premio** (`HOLDER`) | El worker, **después** del aviso a `#objetos` | Has ganado el objeto, la desventaja, que mientras lo portes tus partidas no puntúan (se cumple sola) y que se lanza con `/lanzar-objeto` |
+| **Premio** (`HOLDER`) | El worker, **después** del aviso a `#objetos`, y `grantObjectAwardAction()` en el alta manual | Has ganado el objeto, la desventaja, que mientras lo portes tus partidas no puntúan (se cumple sola) y que se lanza con `/lanzar-objeto` |
 | **Lanzamiento recibido** (`TARGET`) | Al lanzar —por el comando o desde el panel— si **no** se devuelve | Quién se lo lanzó, la desventaja, que la partida **ya en juego** no se ve afectada y la siguiente que empiece sí, y que se puede volver a lanzar |
 | **Resultado** (`RESULT`) | Al lanzar —por el comando o desde el panel—, al lanzador, se devuelva o no | Si se devolvió: la desventaja se queda contigo y el objeto se pierde. Si no: el objeto ya está en manos del objetivo y tú vuelves a puntuar |
 
@@ -728,7 +775,7 @@ documento operativo; aquí queda el criterio de cada comprobación.
 | **Privados** | Con un premio nuevo, el portador recibe el privado y `ObjectNotice` queda en `SENT`. Si no lo recibe, la fila dice `NO_ACCOUNT` o `FAILED` con el motivo, y el panel permite reenviar |
 | **El caso contrario** | Una partida que incumple deja el premio pendiente y no avanza; una sin resumen lo deja para el admin. No es un fallo |
 | **Premios anteriores al despliegue** | Las partidas resumidas **antes** de esta versión no tienen `summaryObjectFacts` y no se vuelven a pedir (`apm` ya está). Un objeto pendiente de entonces no se cerrará solo: se cierra a mano una vez |
-| **Respaldo** | `/admin/objetos` sigue ofreciendo el lanzamiento y el cumplimiento manual |
+| **Respaldo** | `/admin/objetos` sigue ofreciendo el lanzamiento, el cumplimiento manual y el alta manual por rendición |
 
 ## Límites conocidos
 

@@ -264,6 +264,26 @@ function readPublic<T>(scope: string, load: () => Promise<T>): Promise<PublicRea
 const readPublicRuleset = cache(async (): Promise<ScoringRuleset> => readRuleset());
 
 /**
+ * Los eventos de la edición para poner nombre a los bonos de la clasificación y
+ * de la ficha, degradando a lista vacía si `readEditionEvents()` falla.
+ *
+ * Que no se puedan leer los nombres no puede tumbar la clasificación ni la ficha:
+ * el total del bono sale del desglose guardado y `earnedEventBonus()` cae a un
+ * nombre de respaldo por evento. El fallo se registra sin detalles sensibles.
+ */
+async function readEditionEventsForDisplay(): Promise<EditionEvent[]> {
+  try {
+    const config = await readEditionEvents();
+    return config.events;
+  } catch {
+    console.warn(
+      "[public] no se han podido leer los eventos de la edición; los bonos se publican con nombre de respaldo",
+    );
+    return [];
+  }
+}
+
+/**
  * Las divisiones (`DIVISIONS`, `DivisionId`, `divisionFromRankLevel`) viven en
  * `src/lib/divisions.ts`, que también las usa el motor de objetivos; se
  * reexportan aquí para no romper a la UI que ya las importaba de este archivo.
@@ -305,6 +325,38 @@ export type StandingObjective = {
   points: number;
   /** Repeticiones que ha conseguido: días, victorias o 1 (ver el tipo). */
   count: number;
+};
+
+/**
+ * Un evento puntual que pagó bono a un jugador, ya resuelto para pintar.
+ *
+ * `eventId` es la clave de `breakdown.events.awards` y `EditionEvent.id`; `name` es
+ * el nombre visible del evento en `Setting["edition.events"]` cuando el id sigue
+ * configurado, o un nombre de respaldo si el evento ya no está en la edición.
+ * `wins` son las victorias dentro del evento que lo cobraron, `multiplier` el
+ * multiplicador con el que se jugó y `points` el extra que sumaron (no el punto
+ * base de `victorias`, que se publica aparte en los objetivos).
+ */
+export type StandingEventBonusAward = {
+  eventId: string;
+  name: string;
+  wins: number;
+  points: number;
+  multiplier: number;
+};
+
+/**
+ * El bono de los eventos puntuales de un jugador, publicado como bloque aparte.
+ *
+ * `total` es la suma de los premios (el `points` de `breakdown.events`, que ya
+ * suma al total de la fila) y `awards` el detalle por evento, en el orden del
+ * calendario de `edition.events` o, si el evento ya no está configurado, ordenado
+ * por id. Ausente o mal formado en el desglose se degrada a `total: 0` y lista
+ * vacía.
+ */
+export type StandingEventBonus = {
+  total: number;
+  awards: StandingEventBonusAward[];
 };
 
 /** Una fila de la clasificación general, en el orden en que la web la muestra. */
@@ -362,6 +414,13 @@ export type StandingRow = {
    * van por resta.
    */
   pointsByCompetitions: number;
+  /**
+   * Bono de los eventos puntuales (`breakdown.events`), aparte de los objetivos
+   * porque el objetivo `victorias` sigue mostrando solo su punto base. `points`
+   * ya lo incluye (`PlayerScore.total` = puntos de objetivos + `eventBonus.total`)
+   * y cae en la columna permanente (`pointsByAchievements`).
+   */
+  eventBonus: StandingEventBonus;
   wins: number;
   /** Derrotas (`PlayerScore.matches - wins`). */
   losses: number;
@@ -569,6 +628,117 @@ function earnedObjectivesPoints(breakdown: unknown): number {
   const points = section === null ? undefined : section.points;
 
   return typeof points === "number" && Number.isFinite(points) ? points : 0;
+}
+
+/**
+ * Nombre de respaldo de un evento que ya no está en `Setting["edition.events"]`.
+ *
+ * El desglose guarda el id y el multiplicador, no el nombre, así que una fila
+ * histórica de un evento retirado se sigue pudiendo pintar con un rótulo
+ * honesto. Si el multiplicador tampoco es legible, se queda en «Evento».
+ */
+function fallbackEventBonusName(multiplier: number): string {
+  return multiplier >= 2 ? `Evento x${multiplier}` : "Evento";
+}
+
+/**
+ * El bono de eventos de una fila, leído de `breakdown.events` sin confiar en su
+ * forma.
+ *
+ * Es la parte pura de `StandingRow.eventBonus` y `ParticipantObjectives.eventBonus`,
+ * igual que `earnedObjectives` lo es de los objetivos: el JSON lo escribe el motor
+ * de `scoring.ts` y su forma depende de la versión de reglas que produjo la fila.
+ * Un `events` ausente o mal formado (éste es el caso de las filas anteriores a
+ * los eventos) devuelve `total: 0` y lista vacía; un premio concreto con campos
+ * inservibles se descarta sin tumbar a los demás.
+ *
+ * El total sale de `events.points`, no de sumar los premios, por el mismo motivo
+ * que `earnedObjectivesPoints` lee `objectives.points`: es el número con el que
+ * el motor cerró `PlayerScore.total`, y la suma de la ficha tiene que cuadrar con
+ * él siempre. Los nombres se resuelven contra los eventos configurados y el orden
+ * es estable: primero el del calendario y, detrás, los eventos desconocidos por
+ * id.
+ */
+export function earnedEventBonus(
+  breakdown: unknown,
+  editionEvents: readonly Pick<EditionEvent, "id" | "name">[] = [],
+): StandingEventBonus {
+  const section = isRecord(breakdown) && isRecord(breakdown.events) ? breakdown.events : null;
+
+  if (section === null) {
+    return { total: 0, awards: [] };
+  }
+
+  const total = section.points;
+
+  if (
+    typeof total !== "number" ||
+    !Number.isFinite(total) ||
+    total < 0 ||
+    !isRecord(section.awards)
+  ) {
+    return { total: 0, awards: [] };
+  }
+
+  const names = new Map(editionEvents.map((event) => [event.id, event.name]));
+  const order = new Map(editionEvents.map((event, index) => [event.id, index]));
+  const awards: StandingEventBonusAward[] = [];
+
+  for (const [eventId, raw] of Object.entries(section.awards)) {
+    if (eventId === "" || !isRecord(raw)) {
+      continue;
+    }
+
+    const { wins, points, multiplier } = raw;
+
+    if (
+      typeof wins !== "number" ||
+      !Number.isFinite(wins) ||
+      wins < 0 ||
+      typeof points !== "number" ||
+      !Number.isFinite(points) ||
+      points < 0 ||
+      typeof multiplier !== "number" ||
+      !Number.isFinite(multiplier) ||
+      multiplier < 2
+    ) {
+      continue;
+    }
+
+    const configuredName = names.get(eventId)?.trim();
+
+    awards.push({
+      eventId,
+      name:
+        configuredName !== undefined && configuredName !== ""
+          ? configuredName
+          : fallbackEventBonusName(multiplier),
+      wins,
+      points,
+      multiplier,
+    });
+  }
+
+  awards.sort((a, b) => {
+    const orderA = order.get(a.eventId);
+    const orderB = order.get(b.eventId);
+
+    if (orderA !== undefined && orderB !== undefined) {
+      return orderA - orderB;
+    }
+
+    if (orderA !== undefined) {
+      return -1;
+    }
+
+    if (orderB !== undefined) {
+      return 1;
+    }
+
+    return a.eventId.localeCompare(b.eventId);
+  });
+
+  return { total, awards };
 }
 
 /** El reparto de `StandingRow.points` en sus dos columnas. */
@@ -804,7 +974,13 @@ const STANDING_SELECT = {
   },
 } satisfies Prisma.PlayerScoreSelect;
 
-type StandingSource = Prisma.PlayerScoreGetPayload<{ select: typeof STANDING_SELECT }>;
+/**
+ * La fila de `PlayerScore` que entra en `presentStandings()`.
+ *
+ * Se exporta para poder construir una fila sintética en los tests puros de la
+ * proyección sin tocar la base de datos.
+ */
+export type StandingSource = Prisma.PlayerScoreGetPayload<{ select: typeof STANDING_SELECT }>;
 
 /**
  * Las filas de `PlayerScore` de una versión, en el orden de presentación.
@@ -840,6 +1016,26 @@ async function previousRuleSetVersion(): Promise<number | null> {
   return highest._max.ruleSetVersion;
 }
 
+/**
+ * La versión de reglas que está publicando la clasificación ahora mismo.
+ *
+ * Misma decisión que `loadStandings()` (`resolveStandingsVersion()`): la activa si
+ * tiene filas, y si no, la anterior más alta con filas; sin ninguna, la activa. La
+ * ficha de un participante lee el `PlayerScore` de esta versión para que su bono
+ * de eventos coincida exactamente con la fila publicada de la clasificación. Basta
+ * con saber si la activa tiene alguna fila, no con contarlas todas.
+ */
+async function publishedRuleSetVersion(): Promise<number> {
+  const activeRow = await db.playerScore.findFirst({
+    where: { ruleSetVersion: RULESET_VERSION },
+    select: { playerId: true },
+  });
+  const previous = activeRow === null ? await previousRuleSetVersion() : null;
+
+  return resolveStandingsVersion(RULESET_VERSION, activeRow === null ? 0 : 1, previous)
+    .ruleSetVersion;
+}
+
 async function loadStandings(): Promise<Standings> {
   // La consulta de partidas en curso necesita la lista de familias del ruleset,
   // así que espera a esa lectura; las dos consultas grandes (clasificación y
@@ -847,7 +1043,7 @@ async function loadStandings(): Promise<Standings> {
   // extra a la base de datos.
   const rulesetPromise = readPublicRuleset();
 
-  const [activeRows, liveRows, ruleset] = await Promise.all([
+  const [activeRows, liveRows, ruleset, editionEvents] = await Promise.all([
     readStandingRows(RULESET_VERSION),
     // Mismo criterio que `getLiveMatches`: una partida sin resolver de una
     // familia que puntúa y de un jugador aprobado. Un cruce 2v2 deja dos filas
@@ -866,6 +1062,7 @@ async function loadStandings(): Promise<Standings> {
       }),
     ),
     rulesetPromise,
+    readEditionEventsForDisplay(),
   ]);
 
   // La versión de respaldo solo se busca cuando la activa no tiene filas; con
@@ -892,6 +1089,7 @@ async function loadStandings(): Promise<Standings> {
       ruleset,
       new Set(liveRows.map((row) => row.playerId)),
       objects,
+      editionEvents,
     ),
   };
 }
@@ -969,11 +1167,12 @@ export function resolvePlayerStreams(player: PlayerStreamSource): PlayerStreams 
  * que se quiere enseñar de una fila antigua es qué objetivos posee, con los
  * nombres y glifos del catálogo de ahora.
  */
-function presentStandings(
+export function presentStandings(
   rows: readonly StandingSource[],
   ruleset: ScoringRuleset,
   playing: ReadonlySet<string>,
   objects: ReadonlyMap<string, ObjectBadge[]>,
+  events: readonly Pick<EditionEvent, "id" | "name">[] = [],
 ): StandingRow[] {
   const lookup = objectiveLookup(ruleset);
 
@@ -996,6 +1195,7 @@ function presentStandings(
       points: row.total,
       pointsByAchievements,
       pointsByCompetitions,
+      eventBonus: earnedEventBonus(row.breakdown, events),
       wins: row.wins,
       losses: row.matches - row.wins,
       elo: row.player.elo,
@@ -1148,6 +1348,17 @@ export type ParticipantObjectives = {
    */
   mapPool: string[];
   options: ParticipantObjective[];
+  /**
+   * Bono de los eventos puntuales del participante, leído del `breakdown` de su
+   * fila de `PlayerScore` en la **misma versión de reglas publicada** que la
+   * clasificación (misma forma que `StandingRow.eventBonus`).
+   *
+   * La ficha cuadra el total del torneo sumando los puntos de los objetivos que ya
+   * cobra (`options` con `achieved`) más `eventBonus.total`: el objetivo
+   * `victorias` solo publica su punto base, así que sin este bloque faltaría el
+   * bono. Sin fila o sin bono es `total: 0` y lista vacía.
+   */
+  eventBonus: StandingEventBonus;
 };
 
 /**
@@ -1185,14 +1396,25 @@ export const getParticipantObjectives = cache(
 async function loadParticipantObjectives(
   profileId: number,
 ): Promise<ParticipantObjectives | null> {
-  // La identidad del jugador y la vista de objetivos (snapshot o cómputo) son
-  // independientes entre sí, así que van en paralelo.
-  const [player, view] = await Promise.all([
+  // La identidad del jugador, la vista de objetivos (snapshot o cómputo), los
+  // eventos para nombrar el bono y la versión publicada de la clasificación son
+  // independientes entre sí, así que van en paralelo. Los eventos degradan a lista
+  // vacía si fallan y la ficha sigue saliendo con nombres de respaldo.
+  const [player, view, editionEvents, ruleSetVersion] = await Promise.all([
     db.player.findUnique({
       where: { profileId },
-      select: { profileId: true, name: true, avatarUrl: true, status: true, rankLevel: true },
+      select: {
+        id: true,
+        profileId: true,
+        name: true,
+        avatarUrl: true,
+        status: true,
+        rankLevel: true,
+      },
     }),
     loadObjectiveView(),
+    readEditionEventsForDisplay(),
+    publishedRuleSetVersion(),
   ]);
 
   // Solo los aprobados tienen ficha pública: un `PENDING` o un `REJECTED` no
@@ -1202,8 +1424,16 @@ async function loadParticipantObjectives(
     return null;
   }
 
-  return {
-    player: {
+  // La fila publicada del jugador es la de la versión que resuelve la
+  // clasificación: así `eventBonus.total` es exactamente el bono que ya está
+  // dentro de su `PlayerScore.total` y los objetivos + bono cuadran.
+  const score = await db.playerScore.findUnique({
+    where: { playerId_ruleSetVersion: { playerId: player.id, ruleSetVersion } },
+    select: { breakdown: true },
+  });
+
+  return presentParticipantObjectives(
+    {
       profileId: player.profileId,
       name: player.name,
       avatarUrl: player.avatarUrl,
@@ -1211,8 +1441,29 @@ async function loadParticipantObjectives(
       division: divisionFromRankLevel(player.rankLevel),
       rankLevel: player.rankLevel,
     },
+    view,
+    earnedEventBonus(score?.breakdown, editionEvents),
+  );
+}
+
+/**
+ * Proyecta la identidad, la vista de objetivos y el bono de eventos en la ficha
+ * pública de un participante.
+ *
+ * Es la parte pura de `loadParticipantObjectives()`, exportada para comprobar sin
+ * base de datos que la ficha publica `eventBonus` junto a los objetivos
+ * proyectados y que la suma de los cobrados más el bono puede cuadrar con el total.
+ */
+export function presentParticipantObjectives(
+  player: ParticipantIdentity,
+  view: { mapPool: readonly string[]; options: readonly ObjectiveOption[] },
+  eventBonus: StandingEventBonus = { total: 0, awards: [] },
+): ParticipantObjectives {
+  return {
+    player,
     mapPool: [...view.mapPool],
-    options: view.options.map((option) => participantObjective(option, profileId)),
+    options: view.options.map((option) => participantObjective(option, player.profileId)),
+    eventBonus,
   };
 }
 

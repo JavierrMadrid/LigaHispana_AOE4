@@ -71,10 +71,16 @@ encendido, y solo se puede encender antes de que empiece el torneo (ver
 | **Moneda del Rey falsificada** | conquista (incluida la eliminación) |
 | **Monumento** | maravilla |
 
-Una **rendición** del rival (`Surrender`) **no otorga ningún objeto**. La regla que la repartía por
-retirada temprana se retiró porque el resumen de la partida no permite saber cuánto faltaba para la
-victoria sagrada o la maravilla; si aparece una forma calculable, se recuperará. Hay **un objeto de cada
-tipo por día UTC**.
+Una **rendición** del rival (`Surrender`) **no otorga ningún objeto automáticamente**. Hay una
+**excepción manual** solo para **Reliquia pagana** y **Monumento**: si el rival se rinde cuando faltaban
+**5 minutos o menos** para completar la **victoria por maravilla** (Monumento) o **3 minutos o menos**
+para la **victoria sagrada o religiosa** (Reliquia pagana), el jugador contacta con la organización por
+el **canal del evento en Discord** o por **privado a la organización**; un admin revisa el **VOD del
+directo** —que debe seguir disponible en la plataforma de streaming— y, si se cumplen los tiempos, le
+**entrega el objeto a mano**. **Cualquier admin** puede hacerlo y el tiempo no se valida automáticamente
+(el resumen de AoE4World no trae el estado de la maravilla ni el de la victoria sagrada). La **Moneda
+del Rey falsificada** no se ve afectada: no se otorga por rendición. Hay **un objeto de cada tipo por
+día UTC**.
 
 Cada objeto sortea **una** de las desventajas de su catálogo. Se comprueba con el **resumen de la
 partida** y **solo se cumple ganando**: una derrota no cierra ninguna desventaja, respete o no la

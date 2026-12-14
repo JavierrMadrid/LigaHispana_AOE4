@@ -346,12 +346,60 @@ export default async function RulesPage() {
               </table>
             </div>
 
-            <p className="mt-4">
-              Una{" "}
-              <strong className="font-semibold text-foreground">rendición</strong> del
-              rival no da ningún objeto: el objeto sale solo de la victoria que lo
-              desbloquea.
-            </p>
+            <div className="mt-4 flex flex-col gap-3">
+              <p>
+                Una{" "}
+                <strong className="font-semibold text-foreground">rendición</strong> del
+                rival no da ningún objeto de forma automática: el resumen de la partida
+                no dice cuánto faltaba para la victoria sagrada ni para la maravilla,
+                así que el objeto sale solo de la victoria que lo desbloquea.
+              </p>
+              <p>
+                Hay una{" "}
+                <strong className="font-semibold text-foreground">
+                  excepción revisada a mano
+                </strong>{" "}
+                para la{" "}
+                <strong className="font-semibold text-foreground">
+                  Reliquia pagana
+                </strong>{" "}
+                y el{" "}
+                <strong className="font-semibold text-foreground">Monumento</strong>: si
+                el rival se rinde cuando faltaban{" "}
+                <strong className="font-semibold text-foreground">
+                  5 minutos o menos
+                </strong>{" "}
+                para completar la{" "}
+                <strong className="font-semibold text-foreground">
+                  victoria por maravilla
+                </strong>{" "}
+                o{" "}
+                <strong className="font-semibold text-foreground">
+                  3 minutos o menos
+                </strong>{" "}
+                para la{" "}
+                <strong className="font-semibold text-foreground">
+                  victoria sagrada
+                </strong>
+                , el jugador contacta con la organización por el{" "}
+                <strong className="font-semibold text-foreground">
+                  canal del evento en Discord
+                </strong>{" "}
+                o por un{" "}
+                <strong className="font-semibold text-foreground">privado</strong>. Un
+                admin revisa el{" "}
+                <strong className="font-semibold text-foreground">
+                  VOD del directo
+                </strong>
+                , que tiene que seguir disponible en la plataforma donde se emitió, y,
+                si los tiempos encajan, le entrega el objeto a mano desde el panel. El
+                tiempo no se comprueba solo. La{" "}
+                <strong className="font-semibold text-foreground">
+                  Moneda del Rey falsificada
+                </strong>{" "}
+                no tiene esta excepción.
+              </p>
+            </div>
 
             <h3 className="mt-6 font-semibold text-foreground">Desventajas</h3>
             <p className="mt-2">
