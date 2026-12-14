@@ -808,6 +808,57 @@ export function HomeStandings({
                           ) : (
                             <p>Todavía no posee objetivos especiales.</p>
                           )}
+                          {row.eventBonus.awards.length > 0 ? (
+                            <div className="home-event-bonus">
+                              <h4>
+                                Bono de eventos{" "}
+                                <span>
+                                  (+{number(row.eventBonus.total)} pts)
+                                </span>
+                              </h4>
+                              <ul className="home-event-bonus-list">
+                                {row.eventBonus.awards.map((award) => (
+                                  <li
+                                    key={award.eventId}
+                                    className="home-event-bonus-award"
+                                  >
+                                    <span className="home-event-bonus-name">
+                                      {award.name}
+                                    </span>
+                                    <span
+                                      aria-hidden="true"
+                                      className="home-event-bonus-sep"
+                                    >
+                                      ·
+                                    </span>
+                                    <span className="home-event-bonus-meta">
+                                      x{award.multiplier}
+                                    </span>
+                                    <span
+                                      aria-hidden="true"
+                                      className="home-event-bonus-sep"
+                                    >
+                                      ·
+                                    </span>
+                                    <span className="home-event-bonus-meta">
+                                      {award.wins === 1
+                                        ? "1 victoria"
+                                        : `${award.wins} victorias`}
+                                    </span>
+                                    <span
+                                      aria-hidden="true"
+                                      className="home-event-bonus-sep"
+                                    >
+                                      ·
+                                    </span>
+                                    <span className="home-event-bonus-points">
+                                      +{number(award.points)}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
                         </div>
                       </td>
                     </motion.tr>
