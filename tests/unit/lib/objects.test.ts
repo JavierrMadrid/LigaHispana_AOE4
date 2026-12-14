@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ObjectKind } from "@/generated/prisma/enums";
 import {
+  diagnoseThrowBlock,
   MANUAL_GRANT_KINDS,
   OBJECT_CATALOG,
   OBJECT_KINDS,
@@ -104,6 +105,121 @@ describe("sameKindBlocked", () => {
     expect(
       sameKindBlocked(aplicados, ObjectKind.RELIQUIA, "ana", at("2026-11-04T18:00:00.000Z")),
     ).toBe(false);
+  });
+});
+
+describe("diagnoseThrowBlock", () => {
+  const day = at("2026-11-04T12:00:00.000Z");
+  const aplicado = (
+    kind: ObjectKind,
+    holderId: string,
+    iso: string,
+    pending: boolean,
+  ) => ({ kind, holderId, at: at(iso), pending });
+
+  it("sin bloqueos devuelve null", () => {
+    expect(
+      diagnoseThrowBlock({
+        kind: ObjectKind.MONEDA,
+        throws: [],
+        applications: [],
+        toId: "ana",
+        day,
+        targetName: "Ana",
+      }),
+    ).toBeNull();
+  });
+
+  it("explica que ya le lanzaste este mismo objeto hoy", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONEDA,
+      throws: [{ toId: "ana", at: at("2026-11-04T09:00:00.000Z") }],
+      applications: [],
+      toId: "ana",
+      day,
+      targetName: "Ana",
+    });
+
+    expect(block?.reason).toBe("same-object-today");
+    expect(block?.text).toBe(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya le lanzaste este mismo objeto hoy.",
+    );
+  });
+
+  it("explica que ya tiene un objeto de este tipo abierto, aunque sea de otro día", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONEDA,
+      throws: [],
+      applications: [
+        aplicado(ObjectKind.MONEDA, "ana", "2026-10-30T09:00:00.000Z", true),
+      ],
+      toId: "ana",
+      day,
+      targetName: "Ana",
+    });
+
+    expect(block?.reason).toBe("same-kind-open");
+    expect(block?.text).toBe(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene un objeto de ese tipo abierto.",
+    );
+  });
+
+  it("explica que ya recibió hoy un objeto de este tipo aunque ya lo haya cumplido", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONEDA,
+      throws: [],
+      applications: [aplicado(ObjectKind.MONEDA, "ana", "2026-11-04T08:00:00.000Z", false)],
+      toId: "ana",
+      day,
+      targetName: "Ana",
+    });
+
+    expect(block?.reason).toBe("same-kind-received-today");
+    expect(block?.text).toBe(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya recibió un objeto de ese tipo hoy.",
+    );
+  });
+
+  it("prioriza el mismo objeto cuando coincide con un objeto abierto del mismo tipo", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONEDA,
+      throws: [{ toId: "ana", at: at("2026-11-04T09:00:00.000Z") }],
+      applications: [aplicado(ObjectKind.MONEDA, "ana", "2026-11-03T09:00:00.000Z", true)],
+      toId: "ana",
+      day,
+      targetName: "Ana",
+    });
+
+    expect(block?.reason).toBe("same-object-today");
+  });
+
+  it("no bloquea por otro jugador, otro tipo o un objeto recibido otro día", () => {
+    expect(
+      diagnoseThrowBlock({
+        kind: ObjectKind.MONEDA,
+        throws: [{ toId: "bea", at: at("2026-11-04T09:00:00.000Z") }],
+        applications: [
+          aplicado(ObjectKind.MONEDA, "bea", "2026-11-04T09:00:00.000Z", true),
+          aplicado(ObjectKind.RELIQUIA, "ana", "2026-11-04T09:00:00.000Z", true),
+          aplicado(ObjectKind.MONEDA, "ana", "2026-11-03T09:00:00.000Z", false),
+        ],
+        toId: "ana",
+        day,
+        targetName: "Ana",
+      }),
+    ).toBeNull();
+  });
+
+  it("sin nombre del receptor usa una referencia genérica", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONUMENTO,
+      throws: [{ toId: "ana", at: at("2026-11-04T09:00:00.000Z") }],
+      applications: [],
+      toId: "ana",
+      day,
+    });
+
+    expect(block?.text).toContain("a ese jugador:");
   });
 });
 

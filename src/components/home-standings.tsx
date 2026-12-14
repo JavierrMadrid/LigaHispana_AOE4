@@ -87,11 +87,10 @@ export function HomePlayerChannels({
  * Los objetos activos de un jugador, junto a su nombre.
  *
  * El glifo es decorativo: el sentido lo llevan el `title` y el `sr-only`, que
- * nombran el objeto, el origen y el papel con palabras, no solo con color. El
- * papel separa un objeto lanzable (dorado) de una desventaja activa (rojo); el
- * origen lo marca un punto sobre el glifo —relleno dorado si se ganó, anillo si
- * se recibió—, porque un objeto ganado puede estar sin lanzar o devuelto. Sin
- * objetos no se pinta nada: ni hueco ni marcador.
+ * nombran el objeto, el origen, el estado y la desventaja con palabras, no solo
+ * con color. El color va por origen: verde si lo ganó y rojo si se lo enviaron.
+ * Un objeto ganado puede estar pendiente de lanzar o devuelto con desventaja
+ * activa, y el texto lo distingue. Sin objetos no se pinta nada.
  */
 function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
   if (!objects.length) return null;
@@ -106,7 +105,7 @@ function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
         const origin = badge.origin === "won" ? "ganado" : "recibido";
         const text =
           badge.role === "throwable"
-            ? `${object.name}: ${origin}, puedes lanzarlo`
+            ? `${object.name}: ${origin}, pendiente de lanzar`
             : `${object.name}: ${origin},${badge.origin === "won" ? " devuelto," : ""} desventaja activa.${penalty ? ` ${penalty}` : ""}`;
         return (
           <span
