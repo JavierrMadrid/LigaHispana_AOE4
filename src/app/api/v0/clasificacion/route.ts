@@ -19,9 +19,10 @@ import {
  * es un entero positivo también es 400, porque es un error de quien llama y no un
  * "no encontrado".
  *
- * `desde` es opcional y recorta el feed de objetivos: el overlay que se reconecta
- * pide solo lo que ha pasado desde la última vez. Sin él se publica el estado de la
- * edición entera, que es el mismo mapa de eventos (el último por objetivo).
+ * `desde` es opcional y se acepta por compatibilidad con los clientes que lo
+ * envían, pero se ignora: la respuesta publica siempre la foto actual completa de
+ * `eventos_objetivos` (reconciliada con `ObjectiveProgressState`), para que el
+ * overlay pueda retirar un objetivo que ya no tiene estado.
  *
  * Un participante aprobado sin fila en la versión publicada da 404 con su propio
  * código: el overlay distingue así "este id no es del torneo" de "la base no

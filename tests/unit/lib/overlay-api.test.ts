@@ -12,12 +12,15 @@ import {
   overlayError,
   overlayEventoObjetivo,
   overlayEventoObjetivoListado,
+  overlayEventosClasificacion,
   overlayEventosObjetivos,
+  overlayEventosPositivos,
   overlayJson,
   overlayNeighborhood,
   overlayObjectives,
   overlayObjetoEventos,
   overlayObjetosActivos,
+  overlayObjetivosConEstado,
   overlayParticipants,
   overlayPreflight,
   overlayStanding,
@@ -27,6 +30,7 @@ import {
   type OverlayClasificacion,
   type OverlayEventoObjetivo,
   type OverlayObjetivo,
+  type OverlayObjectiveStateSource,
   type OverlayObjectAwardSource,
   type OverlayObjectOpponent,
   type OverlayObjectThrowSource,
@@ -450,9 +454,26 @@ describe("overlayEventoObjetivoListado", () => {
   });
 });
 
+/** Una fila de `ObjectiveProgressState` tal y como la devuelve la consulta. */
+function estado(
+  objectiveId: string,
+  value: number,
+  overrides: Partial<Omit<OverlayObjectiveStateSource, "objectiveId" | "value">> = {},
+): OverlayObjectiveStateSource {
+  return {
+    objectiveId,
+    value,
+    completed: false,
+    repetition: null,
+    updatedAt: new Date("2026-10-24T12:00:00Z"),
+    ...overrides,
+  };
+}
+
 describe("overlayEventosObjetivos", () => {
   const ACTIVOS = new Set(["victorias", "imparable", "loco-por-ganar"]);
-  it("se queda con el evento más reciente de cada objetivo", () => {
+
+  it("se queda con el evento más reciente de cada objetivo si coincide con su estado", () => {
     const mapa = overlayEventosObjetivos(
       [
         evento("victorias", "PROGRESADO", "2026-10-20T10:00:00Z", {
@@ -465,15 +486,22 @@ describe("overlayEventosObjetivos", () => {
         }),
       ],
       ACTIVOS,
+      [estado("victorias", 5, { repetition: 5 })],
     );
 
-    expect(mapa.victorias).toMatchObject({ progreso: { propio: 5 }, repeticion: 5 });
+    expect(mapa.victorias).toEqual({
+      tipo: "progresado",
+      fechahora: "2026-10-24T10:00:00.000Z",
+      progreso: { propio: 5 },
+      repeticion: 5,
+    });
   });
 
-  it("descarta los objetivos que no están activos", () => {
+  it("descarta los objetivos que no están activos, también sus estados", () => {
     const mapa = overlayEventosObjetivos(
       [evento("rey-1v1", "CUMPLIDO", "2026-10-24T10:00:00Z", { ownValue: 1 })],
       ACTIVOS,
+      [estado("rey-1v1", 1, { completed: true })],
     );
 
     expect(mapa).toEqual({});
@@ -493,14 +521,210 @@ describe("overlayEventosObjetivos", () => {
         evento("imparable", "CUMPLIDO", "2026-10-22T10:00:00Z", { ownValue: 14 }),
       ],
       ACTIVOS,
+      [
+        estado("victorias", 5, { repetition: 5 }),
+        estado("imparable", 14, { completed: true, repetition: 14 }),
+      ],
     );
 
     expect(mapa.victorias).toMatchObject({ progreso: { propio: 5 } });
     expect(mapa.imparable).toMatchObject({ tipo: "cumplido", progreso: { propio: 14 } });
   });
 
-  it("sin eventos, mapa vacío", () => {
-    expect(overlayEventosObjetivos([], ACTIVOS)).toEqual({});
+  it("sin eventos ni estados, mapa vacío", () => {
+    expect(overlayEventosObjetivos([], ACTIVOS, [])).toEqual({});
+  });
+
+  it("sin estado actual, el positivo histórico desaparece (racha rota)", () => {
+    const mapa = overlayEventosObjetivos(
+      [
+        evento("imparable", "PROGRESADO", "2026-10-24T10:00:00Z", {
+          ownValue: 4,
+          repetition: 4,
+        }),
+      ],
+      ACTIVOS,
+      [],
+    );
+
+    expect(mapa).toEqual({});
+  });
+
+  it("sin estado actual, el perdido de una competición se conserva", () => {
+    const mapa = overlayEventosObjetivos(
+      [
+        evento("loco-por-ganar", "PERDIDO", "2026-10-24T10:00:00Z", {
+          ownValue: 0,
+          otherValue: 29,
+        }),
+      ],
+      ACTIVOS,
+      [],
+    );
+
+    expect(mapa["loco-por-ganar"]).toEqual({
+      tipo: "perdido",
+      fechahora: "2026-10-24T10:00:00.000Z",
+      progreso: { propio: 0, ajeno: 29 },
+    });
+  });
+
+  it("con estado más bajo, publica el valor actual con la fecha del último evento", () => {
+    const mapa = overlayEventosObjetivos(
+      [
+        evento("imparable", "PROGRESADO", "2026-10-24T10:00:00Z", {
+          ownValue: 4,
+          repetition: 4,
+        }),
+      ],
+      ACTIVOS,
+      [estado("imparable", 2, { updatedAt: new Date("2026-10-25T10:00:00Z") })],
+    );
+
+    expect(mapa.imparable).toEqual({
+      tipo: "progresado",
+      fechahora: "2026-10-24T10:00:00.000Z",
+      progreso: { propio: 2 },
+    });
+  });
+
+  it("un cumplido histórico con estado no completado se publica como avance actual", () => {
+    const mapa = overlayEventosObjetivos(
+      [evento("imparable", "CUMPLIDO", "2026-10-24T10:00:00Z", { ownValue: 14 })],
+      ACTIVOS,
+      [estado("imparable", 3)],
+    );
+
+    expect(mapa.imparable).toEqual({
+      tipo: "progresado",
+      fechahora: "2026-10-24T10:00:00.000Z",
+      progreso: { propio: 3 },
+    });
+  });
+
+  it("un estado sin evento previo publica sus valores con updatedAt", () => {
+    const mapa = overlayEventosObjetivos(
+      [],
+      ACTIVOS,
+      [
+        estado("victorias", 3, {
+          repetition: 3,
+          updatedAt: new Date("2026-10-24T12:00:00Z"),
+        }),
+      ],
+    );
+
+    expect(mapa.victorias).toEqual({
+      tipo: "progresado",
+      fechahora: "2026-10-24T12:00:00.000Z",
+      progreso: { propio: 3 },
+      repeticion: 3,
+    });
+  });
+
+  it("un perdido con estado no completado conserva el ajeno y el tipo", () => {
+    const mapa = overlayEventosObjetivos(
+      [
+        evento("loco-por-ganar", "PERDIDO", "2026-10-24T10:00:00Z", {
+          ownValue: 0,
+          otherValue: 29,
+        }),
+      ],
+      ACTIVOS,
+      [estado("loco-por-ganar", 4)],
+    );
+
+    expect(mapa["loco-por-ganar"]).toEqual({
+      tipo: "perdido",
+      fechahora: "2026-10-24T10:00:00.000Z",
+      progreso: { propio: 4, ajeno: 29 },
+    });
+  });
+
+  it("un estado completado que no coincide publica un cumplido con el valor actual", () => {
+    const mapa = overlayEventosObjetivos(
+      [evento("imparable", "PROGRESADO", "2026-10-24T10:00:00Z", { ownValue: 10 })],
+      ACTIVOS,
+      [estado("imparable", 14, { completed: true, repetition: 20 })],
+    );
+
+    expect(mapa.imparable).toEqual({
+      tipo: "cumplido",
+      fechahora: "2026-10-24T10:00:00.000Z",
+      progreso: { propio: 14 },
+      repeticion: 20,
+    });
+  });
+});
+
+describe("overlayEventosClasificacion", () => {
+  const ACTIVOS = new Set(["victorias", "imparable"]);
+
+  it("desde no recorta: devuelve siempre la foto actual completa", () => {
+    const events = [
+      evento("victorias", "PROGRESADO", "2026-10-20T10:00:00Z", {
+        ownValue: 3,
+        repetition: 3,
+      }),
+      evento("imparable", "PROGRESADO", "2026-10-24T10:00:00Z", {
+        ownValue: 4,
+        repetition: 4,
+      }),
+    ];
+    const states = [
+      estado("victorias", 3, { repetition: 3 }),
+      estado("imparable", 2),
+    ];
+
+    const mapa = overlayEventosClasificacion(
+      events,
+      ACTIVOS,
+      states,
+      new Date("2026-10-24T23:00:00Z"),
+    );
+
+    expect(mapa.victorias).toMatchObject({ progreso: { propio: 3 } });
+    expect(mapa.imparable).toEqual({
+      tipo: "progresado",
+      fechahora: "2026-10-24T10:00:00.000Z",
+      progreso: { propio: 2 },
+    });
+  });
+});
+
+describe("overlayObjetivosConEstado y overlayEventosPositivos", () => {
+  const ACTIVOS = new Set(["victorias", "imparable", "loco-por-ganar"]);
+
+  it("solo deja pasar objetivos activos con estado actual", () => {
+    expect(
+      [...overlayObjetivosConEstado(ACTIVOS, [{ objectiveId: "victorias" }, { objectiveId: "rey-1v1" }])],
+    ).toEqual(["victorias"]);
+  });
+
+  it("el feed de /eventos filtra el objetivo reseteado, ordena y recorta", () => {
+    const events = [
+      evento("victorias", "PROGRESADO", "2026-10-20T10:00:00Z", {
+        ownValue: 3,
+        repetition: 3,
+      }),
+      evento("imparable", "PROGRESADO", "2026-10-24T10:00:00Z", {
+        ownValue: 4,
+        repetition: 4,
+      }),
+      evento("victorias", "PROGRESADO", "2026-10-25T10:00:00Z", {
+        ownValue: 5,
+        repetition: 5,
+      }),
+    ];
+    const vigentes = new Set(["victorias"]);
+
+    expect(overlayEventosPositivos(events, vigentes, 3).map((item) => item.objetivo_id)).toEqual([
+      "victorias",
+      "victorias",
+    ]);
+    expect(overlayEventosPositivos(events, vigentes, 1).map((item) => item.fechahora)).toEqual([
+      "2026-10-25T10:00:00.000Z",
+    ]);
   });
 });
 

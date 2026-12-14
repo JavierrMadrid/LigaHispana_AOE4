@@ -391,6 +391,55 @@ describe("overlayRecentCombined", () => {
       "imparable@2026-10-23T10:00:00.000Z",
     ]);
   });
+
+  it("un objetivo resetado que desaparece del mapa actual borra su hito viejo del feed", () => {
+    const feed = [
+      listado("imparable", "progresado", "2026-10-24T10:00:00.000Z", {
+        progreso: { propio: 4 },
+        repeticion: 4,
+      }),
+    ];
+
+    expect(overlayRecentCombined(feed, {}, OBJETIVOS, 3)).toEqual([]);
+  });
+
+  it("si el objetivo sigue en el mapa actual, el valor actual manda en el empate", () => {
+    const feed = [
+      listado("imparable", "progresado", "2026-10-24T10:00:00.000Z", {
+        progreso: { propio: 4 },
+        repeticion: 4,
+      }),
+    ];
+    const events = {
+      imparable: evento("progresado", "2026-10-24T10:00:00.000Z", {
+        progreso: { propio: 2 },
+      }),
+    };
+
+    const views = overlayRecentCombined(feed, events, OBJETIVOS, 3);
+
+    expect(views).toHaveLength(1);
+    expect(views[0]?.progresoPropio).toBe(2);
+  });
+
+  it("un avance posterior al reset se ve en el hito reciente", () => {
+    const feed = [
+      listado("imparable", "progresado", "2026-10-24T10:00:00.000Z", {
+        progreso: { propio: 4 },
+        repeticion: 4,
+      }),
+    ];
+    const events = {
+      imparable: evento("progresado", "2026-10-25T10:00:00.000Z", {
+        progreso: { propio: 2 },
+      }),
+    };
+
+    const views = overlayRecentCombined(feed, events, OBJETIVOS, 3);
+
+    expect(views[0]?.key).toBe("imparable@2026-10-25T10:00:00.000Z");
+    expect(views[0]?.progresoPropio).toBe(2);
+  });
 });
 
 describe("overlayMergeEvents", () => {
@@ -463,6 +512,18 @@ describe("overlayNewEventViews", () => {
     };
 
     expect(overlayNewEventViews(new Set(), incoming, OBJETIVOS, 2)).toHaveLength(2);
+  });
+
+  it("la desaparición de un objetivo en el mapa actual no anima nada", () => {
+    const seen = new Set([
+      "victorias@2026-10-20T10:00:00.000Z",
+      "imparable@2026-10-24T10:00:00.000Z",
+    ]);
+    const incoming = {
+      victorias: evento("progresado", "2026-10-20T10:00:00.000Z"),
+    };
+
+    expect(overlayNewEventViews(seen, incoming, OBJETIVOS)).toEqual([]);
   });
 });
 

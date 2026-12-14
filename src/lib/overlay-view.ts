@@ -229,12 +229,14 @@ export function overlayRecentFromFeed(
 }
 
 /**
- * Los últimos eventos positivos combinando el feed inicial y el mapa vivo.
+ * Los últimos eventos positivos combinando el feed inicial y el mapa actual.
  *
- * El feed trae la historia reciente de `/eventos` y el mapa lo que ha ido
- * llegando por el sondeo de la clasificación; para cada objetivo se queda el
- * positivo **más reciente** de los dos, así que un `perdido` posterior no borra
- * el último hito que sí se celebró.
+ * El feed trae la historia reciente de `/eventos` y el mapa es la **foto actual**
+ * que publica la clasificación. Solo se aceptan eventos del feed de objetivos que
+ * siguen en el mapa: si un objetivo desapareció (una racha rota, progreso 0 sin
+ * completar), su hito positivo viejo del feed deja de mostrarse. Para cada objetivo
+ * presente se queda el positivo **más reciente** de los dos, así que un `perdido`
+ * posterior no borra el último hito que sí se celebró.
  */
 export function overlayRecentCombined(
   feed: readonly OverlayEventoObjetivoListado[],
@@ -242,10 +244,13 @@ export function overlayRecentCombined(
   objectives: ReadonlyMap<string, OverlayObjetivo>,
   limit = 3,
 ): OverlayEventView[] {
+  const vigentes = new Set(Object.keys(events));
   const views = [
-    ...feed.map((event) =>
-      overlayEventView(event.objetivo_id, event, objectives.get(event.objetivo_id)),
-    ),
+    ...feed
+      .filter((event) => vigentes.has(event.objetivo_id))
+      .map((event) =>
+        overlayEventView(event.objetivo_id, event, objectives.get(event.objetivo_id)),
+      ),
     ...overlayEventViews(events, objectives),
   ];
 
@@ -253,11 +258,11 @@ export function overlayRecentCombined(
 }
 
 /**
- * Fusiona el mapa de eventos con uno nuevo: `incoming` pisa por objetivo.
+ * Fusiona dos mapas de eventos: `incoming` pisa por objetivo.
  *
- * Es la operación del sondeo, donde la clasificación devuelve el último evento
- * de cada objetivo desde `desde` y ese evento es, por definición, más reciente
- * que el que había.
+ * Ya no es la operación del sondeo —que sustituye el mapa entero por la foto
+ * actual para poder retirar objetivos reseteados—; se conserva como utilidad pura
+ * para combinar mapas parciales cuando el que llega después es el más reciente.
  */
 export function overlayMergeEvents(
   current: Readonly<Record<string, OverlayEventoObjetivo>>,

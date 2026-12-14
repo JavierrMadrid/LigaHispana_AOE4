@@ -368,8 +368,9 @@ El contrato que lo publica —endpoints, campos, tipos y errores— está en
 | `repetition` | `Int?` | Solo en los objetivos repetibles (`victorias`, `imparable`); `null` en el resto. |
 | `recordedAt` | `DateTime` | Cuándo lo registró el motor. |
 
-Índices: `(playerId, editionFrom, at)` (consulta de la API por jugador y `desde`, con el orden del
-feed detrás) y `(editionFrom, at, objectiveId)` (cohorte y orden del feed completo de una edición).
+Índices: `(playerId, editionFrom, at)` (consulta de la API por jugador y edición, con el orden del
+feed detrás; `desde` se ignora en la foto actual) y `(editionFrom, at, objectiveId)` (cohorte y orden
+del feed completo de una edición).
 
 Es **append-only**, al revés que `ObjectiveEvent`, y **no es un espejo**: describe un hecho de un
 instante —"pasó de 7 a 8 victorias"— que no deja de ser cierto porque después se revierta una partida;
@@ -391,7 +392,9 @@ pase que la descubre, porque el momento en que el progreso empezó no consta en 
 ## `ObjectiveProgressState`
 
 El **estado actual** del progreso de un jugador en un objetivo, dentro de una edición: la memoria de
-trabajo de la reconciliación. **No se publica** y no tiene relación con la API.
+trabajo de la reconciliación. **No se publica directamente**: la API del overlay lo lee para
+reconciliar `eventos_objetivos` con el estado de ahora y para filtrar los positivos de `/eventos`
+que ya no están vigentes (ver [`API-OVERLAY.md`](./API-OVERLAY.md)).
 
 | Campo | Tipo | Nota |
 |---|---|---|
@@ -785,7 +788,7 @@ aparece en una consulta, no se crea.**
 | `PlayerScore` | `(ruleSetVersion, rank)` | **La consulta más caliente**: la clasificación, ordenada por `rank` y, dentro del puesto compartido, por `Player.profileId`. |
 | `ObjectiveEvent` | `(objectiveId, playerId)` (único), `(achievedAt, objectiveId)`, `(playerId, achievedAt)` | Reconciliación; feed paginado por ventanas (fecha y desempate por objetivo); filtro por jugador y cascada. |
 | `ObjectiveLeadEvent` | `(editionFrom, at, objectiveId, kind)`, `(playerId, editionFrom, at)` | Feed paginado por ventanas (cohorte, rango de fecha y orden del merge); filtro por jugador y cascada. |
-| `ObjectiveProgressEvent` | `(playerId, editionFrom, at)`, `(editionFrom, at, objectiveId)` | Consulta de la API del overlay por jugador, edición y `at >= desde`; cohorte y orden del feed de una edición. |
+| `ObjectiveProgressEvent` | `(playerId, editionFrom, at)`, `(editionFrom, at, objectiveId)` | Consulta de la API del overlay por jugador y edición (foto actual); cohorte y orden del feed de una edición. |
 | `ObjectiveProgressState` | pk `(playerId, objectiveId, editionFrom)`, `(editionFrom, objectiveId)` | Estado de un jugador y cascada desde su primera columna; carga del estado de una edición en la reconciliación. |
 | `Alert` | `dedupeKey` (único), `createdAt`, `(playerId, rule)` | Idempotencia, listado, detalle por jugador. |
 | `AdminAction` | `createdAt`, `(type, createdAt)` | Listado y filtro por tipo. |
@@ -814,8 +817,8 @@ aparece en una consulta, no se crea.**
 | Inscripción | `RateLimitCounter` con `ON CONFLICT` | `key` (pk) |
 | Acceso al panel (`requireAdmin`) | `Admin` por `email` (una fila por petición con sesión) | `email` (único) |
 | Motor (recálculo) | `Match where mode = any(...) and startedAt en ventana and result/finishedAt no nulos` | `(mode, startedAt)` |
-| API del overlay (`GET /api/v0/clasificacion`) | `ObjectiveProgressEvent where playerId = X and editionFrom = edición and at >= desde order by at` | `(playerId, editionFrom, at)` |
-| API del overlay (`GET /api/v0/eventos`) | `ObjectiveProgressEvent where playerId = X and editionFrom = edición and kind in (CUMPLIDO, PROGRESADO) and objectiveId en los activos order by at desc, objectiveId asc limit N` | `(playerId, editionFrom, at)`; el `objectiveId` se filtra después de la búsqueda por jugador y edición |
+| API del overlay (`GET /api/v0/clasificacion`) | `ObjectiveProgressEvent where playerId = X and editionFrom = edición order by at` + `ObjectiveProgressState where playerId = X and editionFrom = edición` (reconciliación de la foto actual; `desde` se ignora) | `(playerId, editionFrom, at)` para el feed y la PK `(playerId, objectiveId, editionFrom)` para el estado |
+| API del overlay (`GET /api/v0/eventos`) | `ObjectiveProgressState where playerId = X and editionFrom = edición`, después `ObjectiveProgressEvent where playerId = X and editionFrom = edición and kind in (CUMPLIDO, PROGRESADO) and objectiveId en los activos con estado order by at desc, objectiveId asc limit N` | PK `(playerId, objectiveId, editionFrom)` para el estado y `(playerId, editionFrom, at)` para el feed; el `objectiveId` se filtra después de la búsqueda por jugador y edición |
 | Motor (reconciliación del progreso) | `ObjectiveProgressState where editionFrom = edición`, y una fila por `(playerId, objectiveId, editionFrom)` al comparar | `(editionFrom, objectiveId)`; pk `(playerId, objectiveId, editionFrom)` |
 
 El filtro de qué cuenta es **uno solo**: `src/lib/ranked-match.ts` (ventana, corte de inscripción,

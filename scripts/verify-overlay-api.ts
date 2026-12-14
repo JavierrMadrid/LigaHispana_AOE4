@@ -19,12 +19,14 @@ import {
   loadOverlayObjectEvents,
   loadOverlayObjectives,
   loadOverlayParticipants,
-  overlayEventoObjetivoListado,
-  overlayEventosObjetivos,
+  overlayEventosClasificacion,
+  overlayEventosPositivos,
   overlayObjetoEventos,
+  overlayObjetivosConEstado,
   type OverlayClasificacion,
   type OverlayEventoObjetivo,
   type OverlayObjetoEvento,
+  type OverlayObjectiveStateSource,
   type OverlayObjectAwardSource,
   type OverlayObjectThrowSource,
   type OverlayProgressEventSource,
@@ -104,6 +106,7 @@ type Contexto = {
   activeDefinitions: Map<string, ObjectiveDefinition>;
   eventos: EventoEnBase[];
   eventosPorJugador: Map<string, EventoEnBase[]>;
+  estadosPorJugador: Map<string, OverlayObjectiveStateSource[]>;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -458,12 +461,18 @@ async function checkClasificacion(contexto: Contexto): Promise<number> {
     }
 
     const eventos = contexto.eventosPorJugador.get(fila.player.id) ?? [];
-    const esperado = overlayEventosObjetivos(eventos, contexto.activeObjectiveIds);
+    const estados = contexto.estadosPorJugador.get(fila.player.id) ?? [];
+    const esperado = overlayEventosClasificacion(
+      eventos,
+      contexto.activeObjectiveIds,
+      estados,
+      null,
+    );
 
     assert.deepEqual(
       solicitado.eventos_objetivos,
       esperado,
-      `el feed de ${fila.player.profileId} no coincide con el último evento de la edición`,
+      `el feed de ${fila.player.profileId} no coincide con la foto actual de la edición`,
     );
 
     for (const [id, evento] of Object.entries(solicitado.eventos_objetivos)) {
@@ -477,11 +486,11 @@ async function checkClasificacion(contexto: Contexto): Promise<number> {
 }
 
 /**
- * Comprueba el recorte de `desde` con los dos primeros jugadores que tengan feed.
+ * Comprueba que `desde` no recorta con los dos primeros jugadores que tengan feed.
  *
- * El instante elegido es el del último evento del jugador, así que la respuesta
- * tiene que ser exactamente el mapa de los eventos de ese instante en adelante:
- * el corte es inclusivo y, si dos eventos comparten `at`, entran los dos.
+ * El instante elegido es el del último evento del jugador: aunque `desde` sea
+ * posterior a eventos antiguos, la respuesta tiene que ser la foto actual completa,
+ * igual que sin `desde`, para que el overlay pueda retirar objetivos reseteados.
  */
 async function checkDesde(contexto: Contexto, orden: readonly FilaPublicada[]): Promise<void> {
   const conEventos = orden
@@ -502,15 +511,18 @@ async function checkDesde(contexto: Contexto, orden: readonly FilaPublicada[]): 
 
     assert.ok(solicitado !== undefined, `la respuesta con desde de ${fila.player.profileId} no lo incluye`);
 
-    const esperado = overlayEventosObjetivos(
-      eventos.filter((evento) => evento.at.getTime() >= desde.getTime()),
+    const estados = contexto.estadosPorJugador.get(fila.player.id) ?? [];
+    const esperado = overlayEventosClasificacion(
+      eventos,
       contexto.activeObjectiveIds,
+      estados,
+      desde,
     );
 
     assert.deepEqual(
       solicitado.eventos_objetivos,
       esperado,
-      `el recorte de desde de ${fila.player.profileId} no es el de los eventos con at >= desde`,
+      `la foto con desde de ${fila.player.profileId} no es la foto actual completa`,
     );
   }
 }
@@ -532,18 +544,9 @@ async function checkEventos(contexto: Contexto, orden: readonly FilaPublicada[])
 
   for (const fila of orden) {
     const eventos = contexto.eventosPorJugador.get(fila.player.id) ?? [];
-    const positivos = eventos
-      .filter(
-        (evento) =>
-          (evento.kind === ObjectiveProgressKind.CUMPLIDO ||
-            evento.kind === ObjectiveProgressKind.PROGRESADO) &&
-          contexto.activeObjectiveIds.has(evento.objectiveId),
-      )
-      .sort(
-        (a, b) =>
-          b.at.getTime() - a.at.getTime() ||
-          (a.objectiveId === b.objectiveId ? 0 : a.objectiveId < b.objectiveId ? -1 : 1),
-      );
+    const estados = contexto.estadosPorJugador.get(fila.player.id) ?? [];
+    const vigentes = overlayObjetivosConEstado(contexto.activeObjectiveIds, estados);
+    const positivos = overlayEventosPositivos(eventos, vigentes, 20);
 
     const respuesta = await loadOverlayEvents(fila.player.profileId, 3);
 
@@ -553,14 +556,18 @@ async function checkEventos(contexto: Contexto, orden: readonly FilaPublicada[])
     );
     assert.deepEqual(
       respuesta,
-      positivos.slice(0, 3).map(overlayEventoObjetivoListado),
-      `el feed de ${fila.player.profileId} no coincide con sus últimos positivos de la edición`,
+      positivos.slice(0, 3),
+      `el feed de ${fila.player.profileId} no coincide con sus últimos positivos vigentes de la edición`,
     );
 
     for (const evento of respuesta) {
       assert.ok(
         contexto.activeObjectiveIds.has(evento.objetivo_id),
         `el feed de ${fila.player.profileId} publica un objetivo apagado: ${evento.objetivo_id}`,
+      );
+      assert.ok(
+        vigentes.has(evento.objetivo_id),
+        `el feed de ${fila.player.profileId} publica un objetivo sin estado actual: ${evento.objetivo_id}`,
       );
       assert.ok(
         evento.tipo === "cumplido" || evento.tipo === "progresado",
@@ -576,27 +583,19 @@ async function checkEventos(contexto: Contexto, orden: readonly FilaPublicada[])
   }
 
   if (conEventos !== null) {
-    const todos = (contexto.eventosPorJugador.get(conEventos.player.id) ?? [])
-      .filter(
-        (evento) =>
-          (evento.kind === ObjectiveProgressKind.CUMPLIDO ||
-            evento.kind === ObjectiveProgressKind.PROGRESADO) &&
-          contexto.activeObjectiveIds.has(evento.objectiveId),
-      )
-      .sort(
-        (a, b) =>
-          b.at.getTime() - a.at.getTime() ||
-          (a.objectiveId === b.objectiveId ? 0 : a.objectiveId < b.objectiveId ? -1 : 1),
-      );
+    const eventos = contexto.eventosPorJugador.get(conEventos.player.id) ?? [];
+    const estados = contexto.estadosPorJugador.get(conEventos.player.id) ?? [];
+    const vigentes = overlayObjetivosConEstado(contexto.activeObjectiveIds, estados);
+    const todos = overlayEventosPositivos(eventos, vigentes, 20);
 
     assert.deepEqual(
       await loadOverlayEvents(conEventos.player.profileId, 1),
-      todos.slice(0, 1).map(overlayEventoObjetivoListado),
+      todos.slice(0, 1),
       `el límite 1 de ${conEventos.player.profileId} no devuelve solo el evento más reciente`,
     );
     assert.deepEqual(
       await loadOverlayEvents(conEventos.player.profileId, 20),
-      todos.slice(0, 20).map(overlayEventoObjetivoListado),
+      todos.slice(0, 20),
       `el límite 20 de ${conEventos.player.profileId} no devuelve el feed esperado`,
     );
   }
@@ -1045,6 +1044,30 @@ async function loadContexto(): Promise<Contexto> {
     }
   }
 
+  const estados = await db.objectiveProgressState.findMany({
+    where: { editionFrom },
+    select: {
+      playerId: true,
+      objectiveId: true,
+      value: true,
+      completed: true,
+      repetition: true,
+      updatedAt: true,
+    },
+  });
+
+  const estadosPorJugador = new Map<string, OverlayObjectiveStateSource[]>();
+
+  for (const state of estados) {
+    const grupo = estadosPorJugador.get(state.playerId);
+
+    if (grupo === undefined) {
+      estadosPorJugador.set(state.playerId, [state]);
+    } else {
+      grupo.push(state);
+    }
+  }
+
   return {
     ruleset,
     mapPoolSize: mapPool.length,
@@ -1053,6 +1076,7 @@ async function loadContexto(): Promise<Contexto> {
     activeDefinitions,
     eventos,
     eventosPorJugador,
+    estadosPorJugador,
   };
 }
 

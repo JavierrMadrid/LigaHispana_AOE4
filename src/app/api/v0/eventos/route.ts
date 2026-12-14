@@ -20,6 +20,10 @@ import {
  * opcional, vale 3 por defecto y se acota a 20 para que una URL no pueda pedir la
  * historia entera de una edición.
  *
+ * Solo se publican positivos de objetivos activos con estado actual vigente: si una
+ * racha se rompió y el objetivo volvió a cero, sus eventos positivos viejos no se
+ * reinyectan en el feed inicial.
+ *
  * Un participante que no existe o no está aprobado da 404, y uno sin eventos da
  * `200 []`: son dos cosas distintas y el overlay necesita distinguirlas para no
  * tratar "no ha hecho nada todavía" como un error.
