@@ -249,6 +249,75 @@ describe("objetivos de logro: los cobra todo el que cumple", () => {
     expect(optionById(options, "acolito-french").parent).toBe(JUGON_ID);
   });
 
+  it("a igualdad de métrica, la antigüedad decide antes que las victorias totales", () => {
+    // Caso de masterizando-japanese: los dos llegan a 2 victorias con japoneses,
+    // pero el segundo en alcanzarlas tiene más victorias totales.
+    const players = [
+      aggregate(1, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(4, 2, 2_000)]]),
+      }),
+      aggregate(2, {
+        wins: 6,
+        byCiv: new Map([["japanese", civ(4, 2, 1_000)]]),
+      }),
+    ];
+
+    const masterizando = optionById(
+      computeObjectives(players, DEFAULT_RULESET, []).options,
+      "masterizando-japanese",
+    );
+
+    expect(masterizando.holder?.profileId).toBe(2);
+    expect(masterizando.ranking.map((contender) => contender.profileId)).toEqual([2, 1]);
+  });
+
+  it("si métrica y antigüedad empatan, deciden las victorias totales", () => {
+    const players = [
+      aggregate(1, {
+        wins: 5,
+        byCiv: new Map([["japanese", civ(3, 2, 1_000)]]),
+      }),
+      aggregate(2, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(3, 2, 1_000)]]),
+      }),
+    ];
+
+    const masterizando = optionById(
+      computeObjectives(players, DEFAULT_RULESET, []).options,
+      "masterizando-japanese",
+    );
+
+    expect(masterizando.holder?.profileId).toBe(2);
+    expect(masterizando.ranking.map((contender) => contender.profileId)).toEqual([2, 1]);
+  });
+
+  it("si métrica, antigüedad y victorias totales empatan, manda el profileId", () => {
+    const players = [
+      aggregate(3, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(4, 2, 1_000)]]),
+      }),
+      aggregate(2, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(4, 2, 1_000)]]),
+      }),
+      aggregate(1, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(4, 2, 1_000)]]),
+      }),
+    ];
+
+    const masterizando = optionById(
+      computeObjectives(players, DEFAULT_RULESET, []).options,
+      "masterizando-japanese",
+    );
+
+    expect(masterizando.holder?.profileId).toBe(1);
+    expect(masterizando.ranking.map((contender) => contender.profileId)).toEqual([1, 2, 3]);
+  });
+
   it("una competición sigue teniendo un único poseedor", () => {
     const players = [
       aggregate(1, { byCiv: new Map([["french", civ(3, 3)]]) }),
@@ -1051,7 +1120,7 @@ describe("catálogo de puntos", () => {
   });
 
   it("las competiciones dicen en su descripción cómo se desempata", () => {
-    // Es el desempate 3 de `docs/OBJETIVOS.md`, y va en la tarjeta porque decide
+    // Es el desempate 2 de `docs/OBJETIVOS.md`, y va en la tarjeta porque decide
     // quién cobra.
     const conDesempate = ["loco-por-ganar", "bienhadado", "rey-1v1", "masterizando-japanese"];
 
@@ -1105,9 +1174,10 @@ describe("snapshot de la vista de objetivos", () => {
     // `por-tierra-y-agua`, la v3 el catálogo de 88 objetivos (los cinco del
     // summary), la v4 el de 94 (Vikingos y Escoceses), la v5 el de 120 con el
     // campo `pointsPerUnit` (familia `maestro`) y la v6 el de 122 con las familias
-    // de hazañas `avance-relampago` y `tira-y-afloja`: un documento con la forma o
-    // el catálogo viejo se rechaza y la vista se recalcula en vivo, que es lo que
-    // evita publicar un reparto a medias.
+    // de hazañas `avance-relampago` y `tira-y-afloja`; la v7 cambió el valor de la
+    // racha actual en `imbatible` y `ansioso` y la v8 el orden de la cadena de
+    // desempate: un documento viejo se rechaza y la vista se recalcula en vivo, que
+    // es lo que evita publicar un reparto o un ranking desfasados.
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 1 }), RULESET_VERSION),
     ).toBeNull();
@@ -1126,7 +1196,10 @@ describe("snapshot de la vista de objetivos", () => {
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 6 }), RULESET_VERSION),
     ).toBeNull();
-    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(7);
+    expect(
+      readObjectivesSnapshotValue(snapshot({ snapshotVersion: 7 }), RULESET_VERSION),
+    ).toBeNull();
+    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(8);
   });
 
   it("un snapshot de otra versión de las reglas no vale", () => {

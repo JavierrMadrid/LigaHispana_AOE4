@@ -2,7 +2,16 @@ import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
 import { ObjectiveLeadKind } from "@/generated/prisma/enums";
-import { objectiveKind, type ObjectiveAwarded } from "@/lib/objectives";
+import { isRecord } from "@/lib/json";
+import {
+  applyObjectiveMatch,
+  computeObjectives,
+  emptyObjectiveAggregate,
+  objectiveKind,
+  type ObjectiveAwarded,
+  type ObjectiveMatchRow,
+  type PlayerAggregate,
+} from "@/lib/objectives";
 import { windowBounds } from "@/lib/ranked-match";
 import type { ScoringRuleset } from "@/lib/scoring";
 
@@ -51,6 +60,12 @@ import type { ScoringRuleset } from "@/lib/scoring";
 
 /** Cliente con la única tabla que necesita esta reconciliación (`db` o una `tx`). */
 export type ObjectiveLeadWriter = Pick<Prisma.TransactionClient, "objectiveLeadEvent">;
+
+/** Cliente de la reconstrucción versionada: el registro y la marca en `Setting`. */
+export type ObjectiveLeadHistoryWriter = Pick<
+  Prisma.TransactionClient,
+  "objectiveLeadEvent" | "setting"
+>;
 
 /**
  * Rango de cada evento para el desempate a igual instante: la ganancia gana.
@@ -216,6 +231,259 @@ export function leadChanges(
   }
 
   return cambios;
+}
+
+/**
+ * Versión de la **reconstrucción** del historial de liderazgos.
+ *
+ * Sube cuando cambia una regla que puede alterar quién poseía una competición en el
+ * pasado —el orden de los desempates, una condición de qué partida cuenta—: la
+ * secuencia `append-only` ya escrita se hizo con las reglas viejas y hay filas que
+ * nunca debieron existir. Con la marca guardada en `Setting` al día, el recálculo
+ * solo anexa los cambios nuevos; si no, reconstruye la edición activa desde las
+ * partidas, que es la única forma de dejar el historial acorde a las reglas sin
+ * depender de un script manual.
+ */
+export const OBJECTIVE_LEAD_HISTORY_VERSION = 1;
+
+/** Clave de `Setting` donde se guarda la versión y la edición reconstruidas. */
+export const OBJECTIVE_LEAD_HISTORY_KEY = "scoring.objectiveLeadHistory";
+
+export type ObjectiveLeadHistoryMark = {
+  version: number;
+  editionFrom: string;
+};
+
+/** Lee la marca guardada; `null` si falta o no tiene la forma esperada. */
+export function readObjectiveLeadHistoryMark(value: unknown): ObjectiveLeadHistoryMark | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const { version, editionFrom } = value;
+
+  if (
+    typeof version !== "number" ||
+    !Number.isInteger(version) ||
+    typeof editionFrom !== "string"
+  ) {
+    return null;
+  }
+
+  return { version, editionFrom };
+}
+
+export function createObjectiveLeadHistoryMark(editionFrom: Date): ObjectiveLeadHistoryMark {
+  return { version: OBJECTIVE_LEAD_HISTORY_VERSION, editionFrom: editionFrom.toISOString() };
+}
+
+/**
+ * ¿La marca está atrasada para la edición activa?
+ *
+ * También se reconstruye al cambiar `editionFrom`: una edición nueva arranca su
+ * propio registro, y hacerlo desde sus partidas deja la marca de la cohorte al día
+ * sin esperar a que la siguiente pasada la siembre a mitad del torneo.
+ */
+export function objectiveLeadHistoryNeedsRebuild(
+  mark: ObjectiveLeadHistoryMark | null,
+  editionFrom: Date,
+): boolean {
+  return (
+    mark === null ||
+    mark.version !== OBJECTIVE_LEAD_HISTORY_VERSION ||
+    mark.editionFrom !== editionFrom.toISOString()
+  );
+}
+
+/** Una fila del registro reconstruida, lista para `ObjectiveLeadEvent.createMany()`. */
+export type RebuiltObjectiveLeadEvent = LeadEventRow & { editionFrom: Date };
+
+type MatchGroup = {
+  gameId: string;
+  finishedAtMs: number;
+  rows: ObjectiveMatchRow[];
+};
+
+/** Las partidas de la consulta, agrupadas por `gameId` y ordenadas como se jugaron. */
+function groupByMatch(rows: readonly ObjectiveMatchRow[]): MatchGroup[] {
+  const groups = new Map<string, MatchGroup>();
+
+  for (const row of rows) {
+    const previous = groups.get(row.gameId);
+
+    if (previous === undefined) {
+      groups.set(row.gameId, {
+        gameId: row.gameId,
+        finishedAtMs: row.finishedAtMs,
+        rows: [row],
+      });
+      continue;
+    }
+
+    previous.rows.push(row);
+    previous.finishedAtMs = Math.min(previous.finishedAtMs, row.finishedAtMs);
+  }
+
+  return [...groups.values()].sort(
+    (a, b) =>
+      a.finishedAtMs - b.finishedAtMs ||
+      (a.gameId < b.gameId ? -1 : a.gameId > b.gameId ? 1 : 0),
+  );
+}
+
+/** El `PlayerAggregate` de una fila, con la metadata que necesita la agregación. */
+function aggregateFor(row: ObjectiveMatchRow): PlayerAggregate {
+  return emptyObjectiveAggregate({
+    playerId: row.playerId,
+    profileId: row.profileId,
+    name: row.name,
+    avatarUrl: row.avatarUrl,
+    rankLevel: row.rankLevel,
+  });
+}
+
+export type RebuiltObjectiveLeadHistory = {
+  events: RebuiltObjectiveLeadEvent[];
+  matches: number;
+  players: number;
+};
+
+/**
+ * Reconstruye la secuencia completa de `ObjectiveLeadEvent` de la edición activa
+ * a partir de las filas clasificatorias.
+ *
+ * Recorre las partidas en orden cronológico, aplica todas las filas de cada partida
+ * antes de recalcular (si no, un empate intermedio de un 1v1 dejaría un liderazgo
+ * que nunca existió al terminar la partida), calcula el catálogo con
+ * `computeObjectives()` y anota solo los cambios de poseedor. El `at` de cada fila
+ * es el `finishedAt` de la partida que cambió el poseedor, no el instante de la
+ * reconstrucción: así el historial cuenta cuándo pasó.
+ *
+ * Es pura: el mismo estado de partidas, ruleset y pool produce siempre la misma
+ * secuencia. La usan tanto el backfill manual como el recálculo automático cuando
+ * la versión del historial no está al día.
+ */
+export function rebuildObjectiveLeadEvents(
+  rows: readonly ObjectiveMatchRow[],
+  ruleset: ScoringRuleset,
+  mapPool: readonly string[],
+  onProgress?: (processed: number, total: number, events: number) => void,
+): RebuiltObjectiveLeadHistory {
+  const groups = groupByMatch(rows);
+  const editionFrom = windowBounds(ruleset.window).from;
+  const players = new Map<string, PlayerAggregate>();
+  const winRuns = new Map<string, number>();
+  const events: RebuiltObjectiveLeadEvent[] = [];
+
+  let previous = new Map<string, string | null>();
+
+  for (const [index, group] of groups.entries()) {
+    if (index > 0 && index % 100 === 0) {
+      onProgress?.(index, groups.length, events.length);
+    }
+
+    // Primero se aplican **todas** las filas de la partida y después se recalcula: si
+    // se hiciera fila a fila, un 1v1 podría dejar un liderazgo intermedio que nunca
+    // existió al terminar la partida.
+    for (const row of group.rows) {
+      const aggregate = players.get(row.playerId) ?? aggregateFor(row);
+
+      players.set(row.playerId, aggregate);
+      applyObjectiveMatch(aggregate, row, ruleset);
+
+      const run = row.result === "WIN" ? (winRuns.get(row.playerId) ?? 0) + 1 : 0;
+
+      winRuns.set(row.playerId, run);
+
+      if (run > aggregate.streak) {
+        aggregate.streak = run;
+        aggregate.streakEndsAt = row.finishedAtMs;
+      }
+    }
+
+    const current = currentLeadHolders(
+      computeObjectives([...players.values()], ruleset, mapPool).awarded,
+    );
+    const changes = leadChanges(previous, current);
+
+    if (changes.length > 0) {
+      const at = new Date(group.finishedAtMs);
+
+      for (const change of changes) {
+        events.push({ ...change, at, editionFrom });
+      }
+    }
+
+    previous = current;
+  }
+
+  return { events, matches: groups.length, players: players.size };
+}
+
+/** Escribe la marca de versión y edición reconstruidas; se puede llamar en `tx`. */
+export async function writeObjectiveLeadHistoryMark(
+  client: Pick<Prisma.TransactionClient, "setting">,
+  editionFrom: Date,
+): Promise<void> {
+  const mark = createObjectiveLeadHistoryMark(editionFrom);
+  const value: Prisma.InputJsonObject = {
+    version: mark.version,
+    editionFrom: mark.editionFrom,
+  };
+
+  await client.setting.upsert({
+    where: { key: OBJECTIVE_LEAD_HISTORY_KEY },
+    create: { key: OBJECTIVE_LEAD_HISTORY_KEY, value },
+    update: { value },
+  });
+}
+
+export type ObjectiveLeadHistoryRebuildResult = {
+  rebuilt: boolean;
+  created: number;
+};
+
+/**
+ * Reconstruye el historial de la edición activa si la marca guardada no está al
+ * día; si lo está, no toca nada y deja que siga la reconciliación append-only.
+ *
+ * Se ejecuta **dentro** de la transacción de `recomputeScores()`, con el cerrojo
+ * ya tomado: el borrado, la escritura de la secuencia y la marca son atómicos con
+ * la clasificación. El recálculo de la revisión siguiente, ya con la marca al día,
+ * solo anexa los cambios nuevos mediante `reconcileObjectiveLeadEvents()`.
+ */
+export async function rebuildObjectiveLeadHistoryIfNeeded(
+  client: ObjectiveLeadHistoryWriter,
+  ruleset: ScoringRuleset,
+  rows: readonly ObjectiveMatchRow[],
+  mapPool: readonly string[],
+): Promise<ObjectiveLeadHistoryRebuildResult> {
+  const editionFrom = windowBounds(ruleset.window).from;
+  const setting = await client.setting.findUnique({
+    where: { key: OBJECTIVE_LEAD_HISTORY_KEY },
+  });
+  const mark = setting === null ? null : readObjectiveLeadHistoryMark(setting.value);
+
+  if (!objectiveLeadHistoryNeedsRebuild(mark, editionFrom)) {
+    return { rebuilt: false, created: 0 };
+  }
+
+  const { events } = rebuildObjectiveLeadEvents(rows, ruleset, mapPool);
+
+  await client.objectiveLeadEvent.deleteMany({ where: { editionFrom } });
+
+  if (events.length > 0) {
+    await client.objectiveLeadEvent.createMany({ data: events });
+  }
+
+  await writeObjectiveLeadHistoryMark(client, editionFrom);
+
+  console.info(
+    `[objective-leads] historial reconstruido (versión ${OBJECTIVE_LEAD_HISTORY_VERSION}): ` +
+      `${events.length} filas de la edición ${editionFrom.toISOString()}.`,
+  );
+
+  return { rebuilt: true, created: events.length };
 }
 
 /** Qué ha hecho una reconciliación, por si hay que comprobarla o contarla. */

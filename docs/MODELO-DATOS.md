@@ -16,7 +16,7 @@ publicable, y las tablas no son accesibles desde la Data API ([RLS](#rls-y-privi
 | `Match` | Una fila por (jugador, partida). | `id`; único `(playerId, gameId)` |
 | `PlayerScore` | La clasificación agregada, por version de reglas. | pk `(playerId, ruleSetVersion)` |
 | `ObjectiveEvent` | Un **logro** cobrado por un jugador y cuándo. | único `(objectiveId, playerId)` |
-| `ObjectiveLeadEvent` | Un cambio de poseedor de una **competición** (append-only). | `id` |
+| `ObjectiveLeadEvent` | Un cambio de poseedor de una **competición** (append-only, reconstruible al cambiar la versión del historial). | `id` |
 | `ObjectiveProgressEvent` | Un cambio de **progreso** de un objetivo, con sus valores (append-only). Lo lee la API del overlay. | `id` |
 | `ObjectiveProgressState` | El progreso **actual** de un jugador en un objetivo, por edición. Uso interno de la reconciliación. | pk `(playerId, objectiveId, editionFrom)` |
 | `Alert` | Un comportamiento anómalo detectado (append-only). | `id`; único `dedupeKey` |
@@ -301,9 +301,9 @@ escribe nada. Un objetivo apagado (`disabledObjectives`) no llega al cómputo y 
 
 Un **cambio de poseedor de una competición**: quién pasa a poseerla (`GAINED`) o deja de poseerla
 (`LOST`), y **cuándo**. Es lo que permite contar "ahora lidera" y "ya no lidera" en los dos
-historiales, en vivo y tantas veces como una competición cambie de manos. Si la edición ya se jugó
-antes de activar el registro, `npm run backfill:objective-leads` reconstruye la secuencia desde las
-partidas contadas.
+historiales, en vivo y tantas veces como una competición cambie de manos. La secuencia se puede
+reconstruir desde las partidas contadas: lo hace el propio motor cuando la versión del historial no
+está al día, y `npm run backfill:objective-leads` sigue disponible como herramienta manual.
 
 Es un registro **append-only**, al revés que `ObjectiveEvent`: describe un hecho de un instante —el
 jugador pasó a liderar «Rey del 1v1»— y eso no deja de ser cierto porque después cambie el poseedor.
@@ -311,13 +311,22 @@ Lo escribe `reconcileObjectiveLeadEvents()` (`src/lib/objective-leads.ts`) dentr
 `recomputeScores()`, derivando el poseedor actual de `awarded` y comparándolo con el último estado
 anotado; no escribe nada mientras no cambie ningún poseedor (el worker pasa 288 veces al día).
 
+**Reconstrucción versionada.** Un cambio de reglas o de desempate puede dejar en el registro
+append-only cambios de poseedor que con las reglas nuevas nunca existieron. Para evitarlo, la versión
+`OBJECTIVE_LEAD_HISTORY_VERSION` y la edición activa se guardan en
+`Setting["scoring.objectiveLeadHistory"]` (`{ version, editionFrom }`, escrito por el mismo motor).
+Antes de reconciliar, `recomputeScores()` comprueba esa marca: si falta, o no coincide con la versión
+del código o con el `window.from` activo, borra los `ObjectiveLeadEvent` de `editionFrom`, escribe la
+secuencia reconstruida por `rebuildObjectiveLeadEvents()` (con el `finishedAt` de cada partida) y
+actualiza la marca en la misma transacción. Con la marca al día, el camino normal es solo append-only.
+
 | Campo | Tipo | Nota |
 |---|---|---|
 | `id` | `String` (cuid) | |
 | `objectiveId` | `String` | Id del catálogo de una **competición** (`loco-por-ganar`, `rey-1v1`, `masterizando-…`). |
 | `playerId` | `String` | FK a `Player.id`, cascada. El que pasa a poseerla o el que la suelta. |
 | `kind` | `ObjectiveLeadKind` | `GAINED` o `LOST`. |
-| `at` | `DateTime` | Instante del recálculo que lo detectó; en el backfill, el `finishedAt` de la partida que cambió el poseedor. **El mismo en las dos filas** de un cambio. |
+| `at` | `DateTime` | Instante del recálculo que lo detectó; en la reconstrucción automática y en el backfill, el `finishedAt` de la partida que cambió el poseedor. **El mismo en las dos filas** de un cambio. |
 | `editionFrom` | `DateTime` | `window.from` de la ventana **con la que se escribió** la fila; sella la cohorte (ver abajo). |
 | `recordedAt` | `DateTime` | Cuándo lo registró el motor. |
 
@@ -589,7 +598,8 @@ Claves vivas en producción, con quién las escribe:
 | `scoring.mapPool` | Pool de mapas del objetivo `por-tierra-y-agua`. | Worker (`refreshMapPool()`) o a mano (organización) |
 | `scoring.mapPoolSync` | Contabilidad del último refresco del pool (`fetchedAt`, `startedAt`, `nextRefresh`, `maps`). | Worker (`refreshMapPool()`) |
 | `scoring.lastRun` | Rastro del último recálculo: `ruleSetVersion`, `cacheVersion` (`SCORING_CACHE_VERSION`), `playersRanked` y las cifras del resultado. Lo lee el worker para decidir si puede saltarse el recálculo. | `recomputeScores()` |
-| `scoring.objectives` | Vista pública de objetivos (`ObjectiveView`) con su `snapshotVersion` (hoy 7) y la huella del contenido. La leen `/objetivos` y la ficha de participante; si falta o no valida, se recomputa en vivo. | `recomputeScores()` |
+| `scoring.objectives` | Vista pública de objetivos (`ObjectiveView`) con su `snapshotVersion` (hoy 8) y la huella del contenido. La leen `/objetivos` y la ficha de participante; si falta o no valida, se recomputa en vivo. | `recomputeScores()` |
+| `scoring.objectiveLeadHistory` | Marca de la reconstrucción del historial de liderazgos: `{ version, editionFrom }`. Si no coincide con `OBJECTIVE_LEAD_HISTORY_VERSION` o con la edición activa, el recálculo reconstruye `ObjectiveLeadEvent` desde las partidas y actualiza la marca. | `recomputeScores()`; también `npm run backfill:objective-leads` |
 | `sync.lastRun` | Rastro de la última pasada de sincronización. | Worker (`src/lib/aoe4world/sync.ts`) |
 | `sync.gamesCursor` | Cursor global de partidas: `updatedAt` (el `updated_since` de la siguiente pasada), `seededAt`, `seededFrom`, la racha de lotes truncados y el mejor `backfillPending` visto. | Worker (`src/lib/aoe4world/sync.ts`), con `writeGamesCursor()` |
 | `streams.lastRun` | Cuándo se comprobó por última vez el estado de directo de YouTube/Kick, en ISO-8601 UTC. Separa el reloj del paso (10 min) del de las partidas (1-3 min) para no gastar la cuota de YouTube. | Worker (`src/lib/aoe4world/sync.ts`), con `writeStreamsLastRun()` |

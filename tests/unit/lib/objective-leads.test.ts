@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 
 import { ObjectiveLeadKind } from "@/generated/prisma/enums";
-import type { ObjectiveAwarded } from "@/lib/objectives";
+import type { ObjectiveAwarded, ObjectiveMatchRow } from "@/lib/objectives";
 import {
+  OBJECTIVE_LEAD_HISTORY_VERSION,
   OBJECTIVE_LEAD_RANK,
+  createObjectiveLeadHistoryMark,
   currentLeadHolders,
   leadChanges,
   leadHolders,
+  objectiveLeadHistoryNeedsRebuild,
+  readObjectiveLeadHistoryMark,
+  rebuildObjectiveLeadEvents,
   type LeadEventRow,
 } from "@/lib/objective-leads";
+import { DEFAULT_RULESET } from "@/lib/scoring";
 
 /**
  * El registro de poseedores de competiciones: la parte pura del log `ObjectiveLeadEvent`.
@@ -278,5 +284,140 @@ describe("leadChanges", () => {
     }
 
     expect(leadChanges(leadHolders(anotadas), actuales)).toEqual([]);
+  });
+});
+
+/** Fila mínima de partida clasificatoria para la reconstrucción del historial. */
+function leadRow(
+  player: { playerId: string; profileId: number; name: string },
+  gameId: string,
+  finishedAtMs: number,
+  civ: string,
+): ObjectiveMatchRow {
+  return {
+    ...player,
+    avatarUrl: null,
+    rankLevel: null,
+    mode: "rm_solo",
+    result: "WIN",
+    civ,
+    civRandomized: false,
+    map: "Gorge",
+    durationSeconds: 1_200,
+    apm: 150,
+    feudalAgeSeconds: 300,
+    castleAgeSeconds: 600,
+    imperialAgeSeconds: 1_200,
+    villagersLost: 0,
+    gildedVillagersLost: 0,
+    mountedVillagersLost: 0,
+    gameId,
+    leaderboard: "rm_1v1",
+    kind: "rm_1v1",
+    startedAtMs: finishedAtMs - 300_000,
+    finishedAtMs,
+    paysVictoryPoints: true,
+  };
+}
+
+describe("rebuildObjectiveLeadEvents", () => {
+  const START = Date.parse("2026-09-15T10:00:00.000Z");
+  const KURO = { playerId: "kuro", profileId: 2, name: "Kuro" };
+  const JAYCE = { playerId: "jayce", profileId: 1, name: "Mr_Jayce TTV" };
+
+  it("sin partidas no inventa eventos", () => {
+    expect(rebuildObjectiveLeadEvents([], DEFAULT_RULESET, [])).toEqual({
+      events: [],
+      matches: 0,
+      players: 0,
+    });
+  });
+
+  it("con el desempate nuevo, Kuro conserva masterizando-japanese cuando Mr_Jayce empata después con más victorias totales", () => {
+    // Kuro llega a 2 victorias con japoneses antes; Mr_Jayce empata después y tiene
+    // más victorias totales (7 frente a 6). Con la cadena vieja, el empate en la
+    // métrica cambiaba el poseedor y el historial anotaba un LOST/GAINED falso.
+    const rows = [
+      leadRow(KURO, "g1", START + 1_000, "japanese"),
+      leadRow(JAYCE, "g2", START + 2_000, "japanese"),
+      ...[3_000, 4_000, 5_000, 6_000, 7_000].map((offset, index) =>
+        leadRow(JAYCE, `g-j${index}`, START + offset, "french"),
+      ),
+      ...[8_000, 9_000, 10_000, 11_000].map((offset, index) =>
+        leadRow(KURO, `g-k${index}`, START + offset, "french"),
+      ),
+      leadRow(KURO, "g-kuro-2", START + 12_000, "japanese"),
+      leadRow(JAYCE, "g-jayce-2", START + 13_000, "japanese"),
+    ];
+
+    const rebuilt = rebuildObjectiveLeadEvents(rows, DEFAULT_RULESET, []);
+    const japanese = rebuilt.events.filter(
+      (event) => event.objectiveId === "masterizando-japanese",
+    );
+
+    expect(japanese).toEqual([
+      {
+        objectiveId: "masterizando-japanese",
+        playerId: "kuro",
+        kind: ObjectiveLeadKind.GAINED,
+        at: new Date(START + 1_000),
+        editionFrom: new Date(DEFAULT_RULESET.window.from),
+      },
+    ]);
+    expect(rebuilt.matches).toBe(rows.length);
+    expect(rebuilt.players).toBe(2);
+    // La reconstrucción no depende del orden de las filas de entrada.
+    expect(rebuildObjectiveLeadEvents([...rows].reverse(), DEFAULT_RULESET, []).events).toEqual(
+      rebuilt.events,
+    );
+  });
+});
+
+describe("versión y marca del historial de liderazgos", () => {
+  const editionFrom = new Date("2026-09-15T00:00:00.000Z");
+
+  it("sin marca, con otra versión o con otra edición hay que reconstruir", () => {
+    expect(objectiveLeadHistoryNeedsRebuild(null, editionFrom)).toBe(true);
+    expect(
+      objectiveLeadHistoryNeedsRebuild(
+        {
+          version: OBJECTIVE_LEAD_HISTORY_VERSION - 1,
+          editionFrom: editionFrom.toISOString(),
+        },
+        editionFrom,
+      ),
+    ).toBe(true);
+    expect(
+      objectiveLeadHistoryNeedsRebuild(
+        {
+          version: OBJECTIVE_LEAD_HISTORY_VERSION,
+          editionFrom: "2026-08-01T00:00:00.000Z",
+        },
+        editionFrom,
+      ),
+    ).toBe(true);
+  });
+
+  it("con la marca de la versión y la edición activas no reconstruye", () => {
+    const mark = createObjectiveLeadHistoryMark(editionFrom);
+
+    expect(mark).toEqual({
+      version: OBJECTIVE_LEAD_HISTORY_VERSION,
+      editionFrom: editionFrom.toISOString(),
+    });
+    expect(readObjectiveLeadHistoryMark(mark)).toEqual(mark);
+    expect(objectiveLeadHistoryNeedsRebuild(mark, editionFrom)).toBe(false);
+  });
+
+  it("una marca corrupta se trata como ausente", () => {
+    expect(readObjectiveLeadHistoryMark(null)).toBeNull();
+    expect(readObjectiveLeadHistoryMark("1")).toBeNull();
+    expect(
+      readObjectiveLeadHistoryMark({ version: "1", editionFrom: editionFrom.toISOString() }),
+    ).toBeNull();
+    expect(
+      readObjectiveLeadHistoryMark({ version: 1.5, editionFrom: editionFrom.toISOString() }),
+    ).toBeNull();
+    expect(readObjectiveLeadHistoryMark({ version: 1 })).toBeNull();
   });
 });

@@ -52,7 +52,7 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
   partida cuyo formato no se pueda determinar no entra en ningún `rey-*`.
 - Las partidas con civilización **aleatoria** quedan fuera de los objetivos de civilización (no de los
   demás). El interruptor es `countRandomizedCivs` del ruleset.
-- En caso de empate lo cobra quien alcanzó esa cifra antes (desempate 3, ver
+- En caso de empate lo cobra quien alcanzó esa cifra antes (desempate 2, ver
   [Desempates](#desempates-dentro-de-un-objetivo)); la tarjeta lo dice en su descripción.
 
 ## Logros (cobra quien cumple)
@@ -208,8 +208,8 @@ Cadena lineal y estable, para **competiciones** (decide el poseedor) y para orde
 logro (que no decide puntos: todos los que cumplen cobran):
 
 1. La **métrica** del objetivo, descendente.
-2. **Victorias totales** clasificatorias, descendente.
-3. **Antigüedad**: quién alcanzó antes el valor que sostiene el empate.
+2. **Antigüedad**: quién alcanzó antes el valor que sostiene el empate.
+3. **Victorias totales** clasificatorias, descendente.
 4. **`profileId`**, ascendente (único, así que el empate siempre se rompe).
 
 ## Calendario
@@ -225,10 +225,14 @@ logro (que no decide puntos: todos los que cumplen cobran):
   instante —`LOST` para el que la suelta y `GAINED` para el que la agarra—, y la primera vez que se
   ve un poseedor se siembra con una sola `GAINED`. Es lo que permite contar en `/historial` "ahora
   lidera" y "ya no lidera" durante el torneo. Una competición que no cambia de dueño no escribe nada.
-- Si la edición ya se jugó antes de activar ese registro, `npm run backfill:objective-leads`
-  reconstruye la secuencia desde las partidas contadas: borra y reescribe las filas de la edición,
-  con el `finishedAt` de la partida que cambió el poseedor. Es idempotente, toma el cerrojo del
-  recálculo y `-- --dry-run` lo enseña sin escribir.
+- La secuencia de `ObjectiveLeadEvent` se reconstruye automáticamente al cambiar las reglas o el
+  desempate: `recomputeScores()` compara la marca `Setting["scoring.objectiveLeadHistory"]`
+  (`OBJECTIVE_LEAD_HISTORY_VERSION` más la edición activa) y, si no está al día, borra y reescribe
+  las filas de la edición desde las partidas contadas, con el `finishedAt` de la partida que cambió el
+  poseedor, dentro de su misma transacción. Con la marca al día, los cambios nuevos se anexan en vivo.
+- `npm run backfill:objective-leads` sigue siendo la herramienta manual para reconstruir la edición
+  (también tras activar el registro en una edición ya jugada): usa la misma reconstrucción pura, es
+  idempotente, toma el cerrojo del recálculo y `-- --dry-run` lo enseña sin escribir.
 
 ## Total de puntos
 

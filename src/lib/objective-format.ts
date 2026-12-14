@@ -504,7 +504,7 @@ export function objectiveCloseness(progress: ObjectiveClosenessInput): number {
  * distancia es un empate. Un `null` (sin puesto o ya primero) no se pinta.
  *
  * **Nunca devuelve un 0**: con empate a métrica la resta bruta es 0 —el desempate
- * (victorias totales, antigüedad) es lo que te deja segundo—, pero un 0 no dice
+ * (antigüedad, victorias totales) es lo que te deja segundo—, pero un 0 no dice
  * nada de lo que hace falta, así que la cifra que se pinta es la que haría falta
  * para **adelantar** al primero: una unidad. `tied` marca ese caso para que el
  * texto diga el empate en vez de «te separan».

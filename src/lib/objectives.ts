@@ -284,9 +284,12 @@ export type ObjectiveView = {
  * un snapshot v5 no lleva. La v7 no cambia la forma, pero invalida los snapshots
  * anteriores porque `imbatible` y `ansioso` pasan a publicar la racha actual como
  * progreso mientras no están conseguidos; un snapshot v6 guardaba la racha más larga
- * y mostraría el valor viejo hasta el siguiente recálculo.
+ * y mostraría el valor viejo hasta el siguiente recálculo. La v8 tampoco cambia
+ * la forma, pero invalida los snapshots anteriores porque cambia la cadena de
+ * desempate de los objetivos: la antigüedad pasa por delante de las victorias
+ * totales y un snapshot v7 conservaba el ranking con el orden viejo.
  */
-export const OBJECTIVES_SNAPSHOT_VERSION = 7;
+export const OBJECTIVES_SNAPSHOT_VERSION = 8;
 
 /**
  * La vista de objetivos tal y como se guarda: `ObjectiveView` más la marca de forma
@@ -464,7 +467,7 @@ export const FAST_IMPERIAL_ID = "avance-relampago-imperial";
 export const DEFENDER_ID = "defensor-del-pueblo";
 
 /**
- * Frase de desempate de las **competiciones**: es el desempate 3 de
+ * Frase de desempate de las **competiciones**: es el desempate 2 de
  * `docs/OBJETIVOS.md` dicho en una línea para la tarjeta.
  *
  * Se escribe aquí y no en cada descripción porque es la misma regla para todas
@@ -1105,7 +1108,7 @@ export type PlayerMeta = {
 type CivRecord = {
   matches: number;
   wins: number;
-  /** Última victoria con esta civ, para el desempate 3. */
+  /** Última victoria con esta civ, para el desempate 2. */
   lastWinAt: number;
 };
 
@@ -1150,7 +1153,7 @@ export type PlayerAggregate = {
   longWins: number;
   /**
    * Racha **más larga** de partidas clasificatorias seguidas con `APM_THRESHOLD`
-   * o más, y cuándo terminó esa racha (para el desempate 3). Una partida sin
+   * o más, y cuándo terminó esa racha (para el desempate 2). Una partida sin
    * summary **rompe** la racha: no se sabe si cumplía el umbral, así que no puede
    * contarse como parte de ella. Es lo que decide si `ansioso` está conseguido.
    */
@@ -1646,7 +1649,7 @@ type ObjectiveCandidate = {
   matches: number;
   /** Cumple la condición: posee la competición o completa el logro. */
   eligible: boolean;
-  /** Cuándo se alcanzó `value`, para el desempate 3. */
+  /** Cuándo se alcanzó `value`, para el desempate 2. */
   achievedAt: number;
   detail: ObjectiveDetail | null;
   /** Avance por mapa, solo en `por-tierra-y-agua` (ver `ObjectiveContender.mapGaps`). */
@@ -1667,7 +1670,7 @@ function candidate(
 }
 
 /**
- * Cadena de desempate: métrica, victorias, antigüedad y `profileId`.
+ * Cadena de desempate: métrica, antigüedad, victorias totales y `profileId`.
  *
  * Todas las métricas del catálogo son cantidades enteras, así que la comparación
  * es una resta; el desempate termina en `profileId`, que es único.
@@ -1677,12 +1680,12 @@ function compareCandidates(a: ObjectiveCandidate, b: ObjectiveCandidate): number
     return b.value - a.value;
   }
 
-  if (a.player.wins !== b.player.wins) {
-    return b.player.wins - a.player.wins;
-  }
-
   if (a.achievedAt !== b.achievedAt) {
     return a.achievedAt - b.achievedAt;
+  }
+
+  if (a.player.wins !== b.player.wins) {
+    return b.player.wins - a.player.wins;
   }
 
   return a.player.profileId - b.player.profileId;
@@ -1930,7 +1933,7 @@ function candidatesFor(
           value,
           player.matches,
           value >= HAZANA_MATCHES,
-          // El umbral es una sola partida, así que el desempate 3 no llega a
+          // El umbral es una sola partida, así que el desempate 2 no llega a
           // aplicarse: cualquier fecha sirve y se usa la de la última partida.
           player.lastMatchAt,
         ),

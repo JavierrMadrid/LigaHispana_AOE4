@@ -17,7 +17,10 @@ import {
 } from "@/lib/edition-events";
 import { isRecord } from "@/lib/json";
 import { reconcileObjectiveEvents } from "@/lib/objective-events";
-import { reconcileObjectiveLeadEvents } from "@/lib/objective-leads";
+import {
+  reconcileObjectiveLeadEvents,
+  rebuildObjectiveLeadHistoryIfNeeded,
+} from "@/lib/objective-leads";
 import { reconcileObjectiveProgress } from "@/lib/objective-progress-events";
 import { DEACTIVATABLE_PLAYER_STATUSES } from "@/lib/player-status";
 import {
@@ -182,8 +185,12 @@ export const LEGACY_RULESET_VERSION = 3;
  * aplicaría. La **v7** es por el avance de racha de `imbatible` y `ansioso`:
  * ahora el progreso usa la racha actual, así que hay que forzar un recálculo que
  * reescriba el snapshot y el estado de progreso sin esperar a la siguiente partida.
+ * La **v8** es por la reconstrucción versionada del historial de liderazgos
+ * (`ObjectiveLeadEvent`) tras cambiar el desempate de los objetivos: sin el salto el
+ * worker podría saltarse el recálculo y la marca de versión no se comprobaría hasta
+ * la siguiente partida.
  */
-export const SCORING_CACHE_VERSION = 7;
+export const SCORING_CACHE_VERSION = 8;
 
 /**
  * Etiqueta de la regla activa; aparece en `breakdown` y en la vista pública.
@@ -1698,7 +1705,21 @@ export async function recomputeScores(): Promise<RecomputeScoresResult> {
       // de poseedor se anotan en cada recálculo, con el instante del pase, porque lo
       // que cuenta no es quién la posee al final sino cuándo la ganó y cuándo la
       // perdió cada uno. Y no escribe nada mientras no cambie ningún poseedor.
-      await reconcileObjectiveLeadEvents(tx, ruleset, objectives.awarded);
+      //
+      // Antes de eso, si la versión del historial o la edición activa no están al
+      // día, se reconstruye entera la secuencia desde las partidas: un cambio de
+      // reglas o de desempate deja falsos cambios de poseedor en el registro
+      // append-only, y la reconciliación normal solo sabría anexar otro encima.
+      const leadHistory = await rebuildObjectiveLeadHistoryIfNeeded(
+        tx,
+        ruleset,
+        objectiveData.rows,
+        mapPool,
+      );
+
+      if (!leadHistory.rebuilt) {
+        await reconcileObjectiveLeadEvents(tx, ruleset, objectives.awarded);
+      }
 
       // Y el progreso de los objetivos, que es lo que alimenta el overlay: el estado
       // interno de la edición y el feed `append-only` de avances, cumplimientos y
