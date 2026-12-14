@@ -130,7 +130,7 @@ El incremental ya no pide el histórico jugador a jugador. El cursor es **global
    `windowComplete=false` y **detrás** las ventanas completas cuyo último recorrido venció (F2b),
    desde `max(window.from, registeredAt)`, `BULK` páginas cada uno.
 4. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
-5. **Cursor y resto**: objetos (crear el premio del día y marcar las partidas del
+5. **Cursor y resto**: objetos (crear los premios del día que falten y marcar las partidas del
    portador, ver [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
    hay algo que recalcular, ver **Salto del recálculo**), alertas, historial, Discord
    y streams.
@@ -1311,7 +1311,7 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
 
 | Paso | Cuándo | Qué hace |
 |---|---|---|
-| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea el premio del día por tipo y sortea la desventaja |
+| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea los premios que falten por tipo, día UTC y jugador y sortea la desventaja. Recorre toda la ventana de la edición: reparte retroactivamente los premios que falten sin tocar los existentes |
 | `applyObjectBlocks()` | Acto seguido | Marca `Match.excludedByAwardId` en las partidas de la ventana abierta |
 | `autoFulfillObjectAwards()` | Acto seguido, antes de decidir el recálculo | Cierra el premio cuya primera partida posterior cumple la desventaja con los hechos del resumen |
 | Privados del premio | Tras el aviso a `#objetos` | Manda al portador el objeto, la desventaja y el comando, y deja su estado en `ObjectNotice` |
@@ -1334,7 +1334,8 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
   plataforma) y lo otorga desde `/admin/objetos` (`grantObjectAwardAction`, con
   `kind` y `matchId`). No es automático y `MONEDA` no se ve afectada. Deja el premio
   con `heldSince = startedAt`, avisa por `#objetos` y por privado, bloquea y recalcula
-  como el worker; si ese `(tipo, día UTC)` ya está otorgado, el servicio lo rechaza.
+  como el worker; si ese jugador ya tiene ese `(tipo, día UTC)`, el servicio lo
+  rechaza (otro jugador sí puede recibir ese mismo tipo ese día).
 - **Dónde mirar**: `objectsFulfilled` y `objectsBlocked` en el resumen de `npm run sync`
   y en `Setting["sync.lastRun"]`, y los avisos `[sync] Objetos: … desventaja(s)
   cumplida(s) con el summary` y `… privado(s) de premio enviado(s)`. Un fallo de

@@ -266,7 +266,7 @@ function PendingSection({
         <EmptyState
           variant="flat"
           title="Ningún objeto pendiente"
-          body="Los objetos se crean solos cuando alguien gana la primera partida del día con una victoria sagrada, de conquista o de maravilla. Cuando lo haga, aparecerá aquí con su desventaja, el estado de su privado y las acciones de respaldo."
+          body="Los objetos se crean solos cuando alguien logra su primera victoria del día que sea sagrada, de conquista o de maravilla. Cuando lo haga, aparecerá aquí con su desventaja, el estado de su privado y las acciones de respaldo."
         />
       ) : (
         <ul className="flex flex-col gap-4">

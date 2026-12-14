@@ -65,7 +65,7 @@ quien lo porta hasta que la cumple. Es un ajuste de edición: solo existe si el 
 encendido, y solo se puede encender antes de que empiece el torneo (ver
 [`OBJETOS.md`](./OBJETOS.md#modo-configurable)).
 
-| Objeto | Se gana con la primera victoria del día UTC que sea... |
+| Objeto | Se gana con la primera victoria del día UTC de cada jugador que sea... |
 |---|---|
 | **Reliquia pagana** | sagrada o religiosa |
 | **Moneda del Rey falsificada** | conquista (incluida la eliminación) |
@@ -79,8 +79,9 @@ el **canal del evento en Discord** o por **privado a la organización**; un admi
 directo** —que debe seguir disponible en la plataforma de streaming— y, si se cumplen los tiempos, le
 **entrega el objeto a mano**. **Cualquier admin** puede hacerlo y el tiempo no se valida automáticamente
 (el resumen de AoE4World no trae el estado de la maravilla ni el de la victoria sagrada). La **Moneda
-del Rey falsificada** no se ve afectada: no se otorga por rendición. Hay **un objeto de cada tipo por
-día UTC**.
+del Rey falsificada** no se ve afectada: no se otorga por rendición. Cada jugador puede ganar **como
+mucho un objeto de cada tipo por día UTC**, con su primera victoria del día; varias personas pueden ganar
+el mismo tipo el mismo día. El alta manual por rendición sigue la misma regla por persona y día UTC.
 
 Cada objeto sortea **una** de las desventajas de su catálogo. Se comprueba con el **resumen de la
 partida** y **solo se cumple ganando**: una derrota no cierra ninguna desventaja, respete o no la

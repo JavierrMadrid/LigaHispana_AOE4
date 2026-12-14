@@ -20,7 +20,7 @@ tablas en [`MODELO-DATOS.md`](./MODELO-DATOS.md#objectaward).
 ## Qué es
 
 Un objeto es una **carga** que viaja entre participantes y que no se puede rechazar.
-Se otorga una vez al día por tipo, se puede lanzar a otro jugador y, mientras está
+Se otorga como mucho una vez al día UTC por tipo y persona, se puede lanzar a otro jugador y, mientras está
 pendiente, las victorias de quien lo porta **no suman los 2 puntos del objetivo
 Victorias ni el bono de eventos**, aunque la partida **sí cuenta** para el resto de
 objetivos, `wins`, `matches`, `streak` y los desempates (ver
@@ -51,7 +51,7 @@ servidor y las Server Actions.
 
 ## Los tres objetos
 
-| `kind` | Nombre | Se obtiene con la primera victoria del día UTC por... |
+| `kind` | Nombre | Se obtiene con la primera victoria del día UTC del jugador por... |
 |---|---|---|
 | `RELIQUIA` | Reliquia pagana | victoria sagrada o religiosa |
 | `MONEDA` | Moneda del Rey falsificada | conquista (incluida la eliminación) |
@@ -89,14 +89,17 @@ no existe: un premio histórico con esos ids solo se puede cerrar a mano.
 
 ## Cómo se obtienen
 
-- **Día UTC.** El día de un objeto es la **medianoche UTC** de la partida que lo
-  otorga (`objectDay()`). Se guarda normalizado para que `@@unique([kind, day])`
-  impida dos objetos del mismo tipo el mismo día, sea cual sea la hora a la que corra
-  el proceso que los cree.
-- **Primera partida del día.** De todas las victorias de un tipo en un día gana la
-  **más temprana** por `startedAt`; si dos empiezan al mismo instante, desempata el
-  `gameId` menor (`pickDailyAwards()`). No es "la primera que se sincroniza", que
-  dependería del orden de las peticiones.
+- **Día UTC y persona.** El día de un objeto es la **medianoche UTC** de la partida
+  que lo otorga (`objectDay()`). Se guarda normalizado para que
+  `@@unique([kind, day, winnerId])` impida dos objetos del mismo tipo, día y persona,
+  sea cual sea la hora a la que corra el proceso que los cree. El dueño para la
+  unicidad es `winnerId`; `holderId` cambia con los lanzamientos.
+- **Primera partida del día de cada jugador.** De todas las victorias de un tipo de
+  un jugador en un día gana la **más temprana** por `startedAt`; si dos empiezan al
+  mismo instante, desempata el `gameId` menor (`pickDailyAwards()`). No es "la
+  primera que se sincroniza", que dependería del orden de las peticiones. Varias
+  personas pueden ganar el mismo tipo el mismo día UTC, cada una con su primera
+  victoria.
 - **Motivo de la victoria.** El tipo sale de `Match.winReason` (`objectKindForWinReason()`),
   que se compara por tokens, sin distinguir mayúsculas ni acentos:
 
@@ -117,9 +120,15 @@ no existe: un premio histórico con esos ids solo se puede cerrar a mano.
   para la maravilla o 3 minutos o menos para la victoria sagrada, el jugador lo pide
   por el canal del evento en Discord o por privado y un admin revisa el VOD (que debe
   seguir disponible en la plataforma de streaming) antes de entregarlo a mano. El
-  tiempo no se valida automáticamente y **MONEDA no se ve afectada**.
-- **Un objeto por tipo y día.** El segundo ganador del día de un tipo ya otorgado no
-  crea fila: la regla la sostiene el índice único `(kind, day)`.
+  tiempo no se valida automáticamente y **MONEDA no se ve afectada**. El alta
+  manual también es por persona y día UTC: otro jugador puede recibir ese mismo tipo
+  ese día.
+- **Un objeto por tipo, día y persona.** Un jugador no recibe dos objetos del mismo
+  tipo el mismo día UTC: lo sostiene el índice único `(kind, day, winnerId)`. Varias
+  personas pueden ganar el mismo tipo el mismo día, cada una con su primera victoria.
+- **Retroactivo.** Al aplicar la regla, la siguiente pasada del worker recorre toda la
+  ventana de la edición y crea los premios que falten de partidas ya jugadas, sin
+  tocar los existentes (su clave `(kind, day, winnerId)` ya está en `taken`).
 
 ## Lanzamiento y devolución
 
@@ -170,9 +179,9 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
 | Operación | Qué hace | Quién la llama |
 |---|---|---|
 | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`; es la puerta de las operaciones que escriben | Servicio, en cada operación |
-| `syncDailyObjectAwards()` | Lee las partidas que puntúan y crea los premios que faltan, uno por tipo y día UTC, con el portador y la desventaja sorteados. Con el modo apagado devuelve vacío | Worker, en cada pasada |
-| `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de `RELIQUIA` o `MONUMENTO` sobre una partida ganada por `Surrender`, con `heldSince = startedAt`. Rechaza el modo apagado, `MONEDA`, partidas no elegibles y el `(kind, day)` ya otorgado | Panel, vía `grantObjectAwardAction()` |
-| `listManualGrantCandidatesForAdmin()` | Las victorias por rendición de aprobados que son clasificatorias de la edición actual, ordenadas de más reciente a más antigua, con la disponibilidad de `RELIQUIA` y `MONUMENTO` ese día UTC | Panel (lectura de la página) |
+| `syncDailyObjectAwards()` | Lee las partidas que puntúan de toda la ventana de la edición y crea los premios que faltan, uno por tipo, día UTC y jugador, con el portador y la desventaja sorteados. Con el modo apagado devuelve vacío | Worker, en cada pasada |
+| `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de `RELIQUIA` o `MONUMENTO` sobre una partida ganada por `Surrender`, con `heldSince = startedAt`. Rechaza el modo apagado, `MONEDA`, partidas no elegibles y el `(kind, day, winnerId)` ya otorgado | Panel, vía `grantObjectAwardAction()` |
+| `listManualGrantCandidatesForAdmin()` | Las victorias por rendición de aprobados que son clasificatorias de la edición actual, ordenadas de más reciente a más antigua, con la disponibilidad de `RELIQUIA` y `MONUMENTO` ese día UTC para su jugador | Panel (lectura de la página) |
 | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen en una ventana abierta. Con el modo apagado devuelve 0 | Worker, en cada pasada |
 | `autoFulfillObjectAwards()` | Cierra solo el premio pendiente cuya primera partida posterior cumple la desventaja, con los hechos del resumen. Con el modo apagado no lee nada | Worker, en cada pasada, después de `applyObjectBlocks()` |
 | `disableObjectsMode()` | Cierra los premios pendientes y desbloquea todas las partidas marcadas: el efecto de apagar el modo | `saveEditionConfig`, fuera de la transacción |
@@ -190,13 +199,15 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
   toca —la desventaja sigue en el lanzador— y solo se anota el lanzamiento: el objeto
   se pierde y ya no se puede relanzar.
 - **El premio del día.** `syncDailyObjectAwards()` hace **una** consulta cruda sobre
-  `Match` unida a `Player` con `rankedMatchSql()` —la misma regla que puntúa— más
-  `result = 'WIN'` y `winReason` informado. Los pares `(kind, day)` ya existentes se
-  excluyen antes de proponerlos (`pickDailyAwards()`) y la inserción usa
-  `createManyAndReturn({ skipDuplicates: true })` sobre `@@unique([kind, day])`: dos
-  pasadas simultáneas no crean el mismo premio dos veces. El premio se crea en cuanto
-  el worker ve la primera victoria del día; si una partida **anterior** de ese día
-  llega después, no reescribe el premio (el índice único lo impide).
+  `Match` unida a `Player` con `rankedMatchSql()` —la misma regla que puntúa y la
+  ventana completa de la edición— más `result = 'WIN'` y `winReason` informado. Los
+  triples `(kind, day, winnerId)` ya existentes se excluyen antes de proponerlos
+  (`pickDailyAwards()`) y la inserción usa
+  `createManyAndReturn({ skipDuplicates: true })` sobre
+  `@@unique([kind, day, winnerId])`: dos pasadas simultáneas no crean el mismo premio
+  dos veces. El premio se crea en cuanto el worker ve la primera victoria del día de
+  cada jugador; si una partida **anterior** de ese jugador y ese día llega después, no
+  reescribe el premio (el índice único lo impide).
 - **La desventaja** se sortea con `pickPenalty()` en el momento de crear el premio y
   se guarda su id (`penaltyId`), no el texto. El azar entra por parámetro
   (`random`); por defecto es `Math.random()`, porque no es un secreto y evita
@@ -321,7 +332,7 @@ arranque (la unidad inicial, el centro urbano de salida) no se creó en la parti
 
 ### El orden del worker y la parada
 
-1. Se crean los premios del día (`syncDailyObjectAwards()`) y se avisan.
+1. Se crean los premios que falten (`syncDailyObjectAwards()`) y se avisan.
 2. Se marcan las partidas de las ventanas abiertas (`applyObjectBlocks()`).
 3. Se cierra lo que se haya cumplido con el resumen (`autoFulfillObjectAwards()`).
 4. Se decide si toca recalcular: si se creó algún premio, se marcó alguna partida o se
@@ -379,9 +390,10 @@ maravilla o **3 minutos o menos** para la victoria sagrada, lo entrega desde
   jugador de la partida, `winnerMatchId = Match.id`, `heldSince = startedAt` y la
   desventaja se sortea con `pickPenalty()`. Con `heldSince = startedAt`, la propia
   victoria que da el objeto sigue puntuando y la exclusión empieza en la siguiente.
-- **Unicidad y carrera**: no se crea si ya existe un `ObjectAward` para `(kind, day)`;
-  si dos altas coinciden, el `P2002` de `@@unique([kind, day])` se traduce en el
-  mismo error en español.
+- **Unicidad y carrera**: no se crea si ya existe un `ObjectAward` para
+  `(kind, day, winnerId)`; si dos altas coinciden, el `P2002` de
+  `@@unique([kind, day, winnerId])` se traduce en el mismo error en español. Otro
+  jugador sí puede recibir ese mismo tipo ese día.
 - **Efectos**: la acción marca ventanas (`applyObjectBlocks()`), recalcula
   (`recomputeScores()`), manda el aviso de premio nuevo (`announceNewObjectAwards()`)
   y el privado al portador (`notifyNewObjectHolders()`), tolera fallos de Discord y
@@ -390,9 +402,10 @@ maravilla o **3 minutos o menos** para la victoria sagrada, lo entrega desde
   victorias por rendición de aprobados que son clasificatorias de la edición actual,
   de más reciente a más antigua, con `matchId`, `gameId`, jugador (`playerId`,
   `playerName`, `profileId`, `profileUrl`), `matchUrl`, `startedAt`, `day` y
-  `availability` para `RELIQUIA` y `MONUMENTO` (`{ available, existingAwardId }`).
-  La vista lleva esa disponibilidad para que el formulario solo ofrezca los tipos
-  libres; `MONEDA` no se lista.
+  `availability` para `RELIQUIA` y `MONUMENTO` (`{ available, existingAwardId }`),
+  calculada para el jugador de la partida y su día UTC. La vista lleva esa
+  disponibilidad para que el formulario solo ofrezca los tipos libres; `MONEDA` no se
+  lista.
 
 ## Operación
 

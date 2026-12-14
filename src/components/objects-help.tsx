@@ -73,11 +73,12 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               <span aria-hidden="true">01</span>Cómo se gana
             </h3>
             <p>
-              Cada día UTC reparte como mucho un objeto de cada tipo, y lo gana la
-              primera victoria del día que cumpla su condición: sagrada o religiosa,
-              conquista o eliminación, o maravilla. Una rendición del rival no da
-              objeto de forma automática: el resumen de la partida no dice cuánto
-              faltaba para la victoria sagrada ni para la maravilla.
+              Cada participante puede ganar como mucho un objeto de cada tipo por día
+              UTC, y lo gana su primera victoria del día que cumpla la condición:
+              sagrada o religiosa, conquista o eliminación, o maravilla. Varias
+              personas pueden ganar el mismo tipo el mismo día. Una rendición del
+              rival no da objeto de forma automática: el resumen de la partida no dice
+              cuánto faltaba para la victoria sagrada ni para la maravilla.
             </p>
             <p className="objects-help-footnote">
               La Reliquia pagana y el Monumento tienen una excepción revisada a mano: si

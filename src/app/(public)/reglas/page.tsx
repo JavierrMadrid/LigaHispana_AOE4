@@ -286,10 +286,11 @@ export default async function RulesPage() {
                 y para la clasificación.
               </p>
               <p>
-                Hay uno de cada tipo por{" "}
+                Cada participante puede ganar como mucho un objeto de cada tipo por{" "}
                 <strong className="font-semibold text-foreground">día UTC</strong> (el
-                día empieza a medianoche UTC) y lo gana la primera victoria de ese día
-                que cumpla la condición del objeto:
+                día empieza a medianoche UTC), con su primera victoria de ese día que
+                cumpla la condición del objeto. Varias personas pueden ganar el mismo
+                tipo el mismo día:
               </p>
             </div>
 

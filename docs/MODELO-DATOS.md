@@ -26,7 +26,7 @@ publicable, y las tablas no son accesibles desde la Data API ([RLS](#rls-y-privi
 | `Admin` | Una cuenta con acceso al panel de administración. | `id`; `email` único |
 | `RateLimitCounter` | Un contador de frecuencia por IP hasheada. | `key` |
 | `Setting` | Configuración y memoria de los procesos. | `key` |
-| `ObjectAward` | Un objeto utilizable: tipo, día, portador y si sigue pendiente. | `id`; único `(kind, day)` |
+| `ObjectAward` | Un objeto utilizable: tipo, día, ganador, portador y si sigue pendiente. | `id`; único `(kind, day, winnerId)` |
 | `ObjectThrow` | Un lanzamiento de un objeto y si se devolvió (append-only). | `id` |
 | `ObjectDraft` | Un **borrador de lanzamiento** pedido desde Discord, con su token y su caducidad. | `id`; `token` único |
 | `ObjectNotice` | El último **privado** de un objeto a un jugador y cómo acabó (enviado, sin cuenta o fallido). | `id`; único `(awardId, playerId, kind)` |
@@ -621,18 +621,19 @@ pendiente. Es el estado; las reglas están en
 |---|---|---|
 | `id` | `String` (cuid) | |
 | `kind` | `ObjectKind` | `RELIQUIA`, `MONEDA` o `MONUMENTO`. Decide el catálogo de desventajas. |
-| `day` | `DateTime` | Medianoche **UTC** del día de la partida que lo otorga. Normalizado para que el índice único `(kind, day)` sea "un objeto de este tipo por día". |
+| `day` | `DateTime` | Medianoche **UTC** del día de la partida que lo otorga. Normalizado para que el índice único `(kind, day, winnerId)` sea "un objeto de este tipo por día y persona". |
 | `penaltyId` | `String` | Id de la desventaja del catálogo (`sin-2tc`, `sin-fuertes`…). Se guarda el id y no el texto, como en los objetivos: el texto se resuelve al leer con `objectPenaltyText()`, que además resuelve las **retiradas o renombradas** (`RETIRED_PENALTY_TEXTS`: `sin-fuerte-toda-la-partida` y `sin-guarecer-reliquias`, que dejaron de sortearse y siguen siendo legibles en el histórico). |
-| `winnerId`, `winnerMatchId` | `String` | `Player.id` y `Match.id` de la partida que lo otorga (la primera del día UTC con un motivo que mapee). |
+| `winnerId`, `winnerMatchId` | `String` | `Player.id` y `Match.id` de la partida que lo otorga (la primera del día UTC de ese jugador con un motivo que mapee). `winnerId` es el dueño del premio para la unicidad; `holderId` cambia con los lanzamientos. |
 | `holderId` | `String?` | `Player.id` del portador actual. `null` = todavía sin portador. |
 | `heldSince` | `DateTime?` | Cuándo le llegó al portador. `null` = sin portador. La exclusión compara con `>`: una partida empezada en el mismo instante no se excluye. |
 | `exitedAt` | `DateTime?` | Cuándo dejó de estar pendiente. `null` = sigue pendiente y las victorias del portador posteriores a `heldSince` no cobran los puntos de victoria. Se cierra en el `startedAt` de la partida que cumple la desventaja. |
 | `satisfiedByMatchId` | `String?` | `Match.id` de la partida con la que se dio la desventaja por cumplida. `null` mientras siga pendiente o si se cerró sin una partida concreta. |
 | `createdAt` | `DateTime` | Rastro de proceso, no fecha del torneo: la fecha que manda es `day`. |
 
-Índices: único `(kind, day)` (un objeto por tipo y día UTC: el segundo ganador del
-día no crea fila) y `(holderId)` (objetos de un portador, para la regla de exclusión
-y el panel).
+Índices: único `(kind, day, winnerId)` (un objeto por tipo, día UTC y persona: la
+segunda victoria del mismo jugador ese día no crea fila, pero otro jugador sí puede
+ganar el mismo tipo ese día) y `(holderId)` (objetos de un portador, para la regla
+de exclusión y el panel).
 
 **Sin relaciones con `Player`.** `winnerId`, `holderId`, `penaltyId`,
 `winnerMatchId` y `satisfiedByMatchId` son `String` sueltos, como
@@ -779,7 +780,7 @@ aparece en una consulta, no se crea.**
 | `AdminAction` | `createdAt`, `(type, createdAt)` | Listado y filtro por tipo. |
 | `AdminAct` | `createdAt`, `(kind, createdAt)`, `(playerId, createdAt)`, `(revertedAt, kind)`, `(reversedByActId)` | Listado y filtros por tipo, jugador y estado; autorrelación de la reversión. |
 | `AdminActMatch` | pk `(actId, matchId)`, `(matchId)` | Vínculos de una anulación; cascada desde `Match`. |
-| `ObjectAward` | único `(kind, day)`, `(holderId)` | Un objeto de cada tipo por día UTC; objetos de un portador (exclusión y panel). |
+| `ObjectAward` | único `(kind, day, winnerId)`, `(holderId)` | Un objeto de cada tipo por día UTC y persona; objetos de un portador (exclusión y panel). |
 | `ObjectThrow` | `(awardId)`, `(fromId, at)`, `(toId, at)` | Lanzamientos de un objeto y cascada desde `ObjectAward`; feed de objetos del overlay: los que hizo un jugador y los que recibió, recortados por fecha. |
 | `ObjectDraft` | `token` (único), `(awardId)`, `(expiresAt)` | Encontrar el borrador desde el `custom_id` del botón; cascada desde el premio; barrido de los caducados. |
 | `ObjectNotice` | único `(awardId, playerId, kind)`, `(playerId)` | El `upsert` del reenvío y el último aviso del portador; los avisos de un jugador. |

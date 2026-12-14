@@ -12,10 +12,11 @@ import { ObjectKind } from "@/generated/prisma/enums";
  *
  * ## La mecánica acordada
  *
- * 1. El objeto lo gana el **vencedor de la primera partida del día UTC** que cumpla
- *    el motivo de victoria del objeto (una victoria sagrada, de conquista o de
- *    maravilla). `pickDailyAwards()` hace esa selección sobre partidas ya
- *    filtradas como clasificatorias.
+ * 1. El objeto lo gana **cada participante** con **su primera partida del día UTC**
+ *    que cumpla el motivo de victoria del objeto (una victoria sagrada, de conquista
+ *    o de maravilla): como mucho un objeto de cada tipo al día UTC por persona.
+ *    Varias personas pueden ganar el mismo tipo el mismo día. `pickDailyAwards()`
+ *    hace esa selección sobre partidas ya filtradas como clasificatorias.
  * 2. El portador puede **lanzarlo a otro jugador**. En el POC el lanzamiento se hace
  *    desde el panel de admin, no hay automatismo. Cada objeto se juega una sola vez:
  *    o viaja al objetivo o se pierde, pero no hay segunda tirada.
@@ -216,9 +217,10 @@ export function objectsModeActivationBlocked(change: ObjectsModeChange): boolean
 /**
  * La **medianoche UTC** del día de `at`: el día con el que se agrupa un objeto.
  *
- * Se normaliza aquí y no al leer porque es la clave de `@@unique([kind, day])`: dos
- * instantes del mismo día UTC tienen que dar exactamente la misma fecha, o dos
- * partidas del mismo día podrían crear dos objetos del mismo tipo.
+ * Se normaliza aquí y no al leer porque es parte de la clave de
+ * `@@unique([kind, day, winnerId])`: dos instantes del mismo día UTC tienen que dar
+ * exactamente la misma fecha, o dos partidas del mismo día de la misma persona
+ * podrían crear dos objetos del mismo tipo.
  */
 export function objectDay(at: Date): Date {
   return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
@@ -384,23 +386,26 @@ export type DailyAward = {
 /** Opciones de `pickDailyAwards()`. */
 export type PickDailyAwardsOptions = {
   /**
-   * Pares (tipo, día) que **ya existen** en la base: no se vuelven a proponer. Es
-   * el complemento de `@@unique([kind, day])`: la función es la mitad pura de un
-   * alta que no debe reescribir el histórico.
+   * Triples (tipo, día UTC, jugador) que **ya existen** en la base: no se vuelven a
+   * proponer. Es el complemento de `@@unique([kind, day, winnerId])`: la función es
+   * la mitad pura de un alta que no debe reescribir el histórico. El `day` se
+   * normaliza a medianoche UTC antes de comparar.
    */
-  taken?: Iterable<{ kind: ObjectKind; day: Date }>;
+  taken?: Iterable<{ kind: ObjectKind; day: Date; winnerId: string }>;
 };
 
 /**
- * Los objetos que toca otorgar, uno por (tipo, día UTC).
+ * Los objetos que toca otorgar, uno por (tipo, día UTC, jugador).
  *
- * De todas las victorias de un tipo en un día gana la **más temprana** por
- * `startedAt`; si dos empiezan al mismo instante, la de `gameId` menor en orden
- * lexicográfico (comparación de código, no `localeCompare`, para que no dependa del
- * entorno). Las partidas cuyo motivo no mapea no generan nada.
+ * De todas las victorias de un jugador de un tipo en un día gana la **más
+ * temprana** por `startedAt`; si dos empiezan al mismo instante, la de `gameId`
+ * menor en orden lexicográfico (comparación de código, no `localeCompare`, para
+ * que no dependa del entorno). Dos jugadores distintos pueden ganar el mismo tipo
+ * el mismo día, cada uno con su primera victoria. Las partidas cuyo motivo no mapea
+ * no generan nada.
  *
- * La salida va ordenada por día y, dentro del día, por el orden del catálogo, para
- * que el resultado no dependa del orden en que llegaron las partidas.
+ * La salida va ordenada de forma determinista: por día, después por el orden del
+ * catálogo de tipos y, si coincide, por `winnerId` y `gameId`.
  */
 export function pickDailyAwards(
   matches: readonly AwardMatch[],
@@ -409,7 +414,7 @@ export function pickDailyAwards(
   const taken = new Set<string>();
 
   for (const existing of options.taken ?? []) {
-    taken.add(awardKey(existing.kind, objectDay(existing.day)));
+    taken.add(awardKey(existing.kind, objectDay(existing.day), existing.winnerId));
   }
 
   const byKey = new Map<string, { kind: ObjectKind; day: Date; match: AwardMatch }>();
@@ -422,7 +427,7 @@ export function pickDailyAwards(
     }
 
     const day = objectDay(match.startedAt);
-    const key = awardKey(kind, day);
+    const key = awardKey(kind, day, match.playerId);
 
     if (taken.has(key)) {
       continue;
@@ -439,7 +444,9 @@ export function pickDailyAwards(
     .sort(
       (a, b) =>
         a.day.getTime() - b.day.getTime() ||
-        OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind),
+        OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind) ||
+        compareStrings(a.match.playerId, b.match.playerId) ||
+        compareStrings(a.match.gameId, b.match.gameId),
     )
     .map(({ kind, day, match }) => ({
       kind,
@@ -457,9 +464,14 @@ function earlierThan(candidate: AwardMatch, current: AwardMatch): boolean {
   return difference === 0 ? candidate.gameId < current.gameId : difference < 0;
 }
 
-/** Clave de (tipo, día) para el mapa y para el conjunto de ya otorgados. */
-function awardKey(kind: ObjectKind, day: Date): string {
-  return `${kind}:${day.toISOString()}`;
+/** Comparación de código, para que el orden no dependa del entorno. */
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Clave de (tipo, día, jugador) para el mapa y para el conjunto de ya otorgados. */
+function awardKey(kind: ObjectKind, day: Date, winnerId: string): string {
+  return `${kind}:${day.toISOString()}:${winnerId}`;
 }
 
 /** Datos de un lanzamiento que hacen falta para la probabilidad de devolución. */
@@ -673,11 +685,12 @@ export type KindApplication = {
 /**
  * La regla de **un objeto de cada tipo aplicado a la vez y por día UTC** (issue 225).
  *
- * Hay un premio por tipo y día, pero un premio de un día anterior sigue pendiente y
- * se puede lanzar al día siguiente: sin esta regla el mismo jugador podría acabar con
- * dos objetos del mismo tipo encima. Se bloquea en los dos sentidos que tiene la
- * frase: mientras uno siga **pendiente** en ese jugador, y si ya **le llegó hoy** uno
- * del mismo tipo, aunque ya lo haya cumplido.
+ * Puede haber varios premios del mismo tipo el mismo día (uno por persona), y un
+ * premio de un día anterior sigue pendiente y se puede lanzar al día siguiente: sin
+ * esta regla el mismo jugador podría acabar con dos objetos del mismo tipo encima.
+ * Se bloquea en los dos sentidos que tiene la frase: mientras uno siga **pendiente**
+ * en ese jugador, y si ya **le llegó hoy** uno del mismo tipo, aunque ya lo haya
+ * cumplido.
  *
  * Cuenta tanto el premio que tiene en su poder (`pending`) como el lanzamiento
  * aceptado, y **no** cuenta los devueltos: un lanzamiento devuelto nunca llegó al
