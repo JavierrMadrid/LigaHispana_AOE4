@@ -186,6 +186,15 @@ paga un extra. No es un objetivo ni una competición: es un multiplicador sobre 
 - **Configuración.** Los eventos viven en `Setting["edition.events"]`, se crean y editan **antes** de
   `window.from`, caen dentro de la ventana del torneo, no se solapan y cumplen `to > from`. El detalle de
   las claves está en [`MODELO-DATOS.md`](./MODELO-DATOS.md).
+- **Cómo se publica el bono.** El desglose de la clasificación (`StandingRow.eventBonus`) y la ficha del
+  jugador (`ParticipantObjectives.eventBonus`) lo enseñan como bloque aparte: `total` y `awards`, uno por
+  evento con su nombre, victorias, multiplicador y puntos (`eventId`, `name`, `wins`, `points`,
+  `multiplier`). El objetivo `victorias` sigue mostrando solo su punto base (`pointsPerWin × victorias`),
+  así que la cuenta cuadra sumando los puntos de los objetivos y el bono (`PlayerScore.total =
+  objectives.points + events.points`). Si el evento ya no está en `Setting["edition.events"]`, se publica un
+  nombre de respaldo
+  (`Evento x<multiplicador>`). Ni `/objetivos` ni el historial de puntos lo enseñan: su bono solo se suma al
+  total de la clasificación (ver [Forma del desglose](#forma-del-desglose)).
 
 ## Desempates de la clasificación
 
@@ -292,8 +301,10 @@ aprobado; la reinscripción desde `INACTIVE` reescribe `registeredAt`, así que 
 la edición nueva es ese envío y no cuenta nada de lo jugado antes. Queda el rastro
 `PLAYERS_DEACTIVATED` con los recuentos en `/admin/acciones`.
 
-Forma del desglose (`PlayerScore.breakdown`): las dos familias y el bloque de eventos, con ceros si no
-aplican. Una fila escrita antes de que existieran los eventos no trae `events`.
+### Forma del desglose
+
+`PlayerScore.breakdown`: las dos familias y el bloque de eventos, con ceros si no aplican. Una fila escrita
+antes de que existieran los eventos no trae `events`.
 
 ```json
 {
@@ -320,11 +331,15 @@ aplican. Una fila escrita antes de que existieran los eventos no trae `events`.
 ```
 
 - `objectives.points` es el total de los objetivos de la fila; el del jugador es eso más `events.points`
-  (ver [Eventos puntuales](#eventos-puntuales)).
+  (ver [Eventos puntuales](#eventos-puntuales)). En `objectives.awards`, `victorias` guarda solo el
+  **punto base** de sus victorias; el bono de eventos va entero en `events` y se publica como bloque aparte
+  en la clasificación y en la ficha del jugador (ver [Eventos puntuales](#eventos-puntuales)).
 - `awards` guarda, por id cobrado, el **importe real** y las **repeticiones** (`count`), que es lo que
   permite publicar `2 x Imparable +2` sin rehacer la cuenta desde el catálogo. Va aparte de `earned` (los
   ids, en orden) y **falta** en las filas escritas antes de que existiera: quien lo lea cae al precio de
   catálogo y a una repetición.
+- `events` es opcional en las filas anteriores a los eventos; `events.awards` va por `EditionEvent.id` con
+  `wins`, `points` y `multiplier`. Un `events` ausente o mal formado se publica como bono 0 y lista vacía.
 - `byMode` y `Match.points` son **auditoría** y no se suman al total.
 
 ## Ejemplo

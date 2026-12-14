@@ -252,5 +252,6 @@ solo ganando, y la primera victoria que la respeta vuelve a pagar. El detalle es
 Los **eventos puntuales** (una ventana con multiplicador) no forman parte de este catálogo: no se
 poseen, no se cobran y no aparecen en `/objetivos`; su bono se suma aparte en
 `PlayerScore.breakdown.events`, no altera `victorias` ni `Match.points` y no entra en la suma
-nominal ni en los desempates. La regla está en
+nominal ni en los desempates. En la clasificación y en la ficha del jugador se publica como bloque aparte
+del de objetivos, y la ficha cuadra su total sumando los objetivos cobrados y el bono. La regla está en
 [`PUNTUACION.md`](./PUNTUACION.md#eventos-puntuales).

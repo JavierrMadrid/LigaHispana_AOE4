@@ -152,7 +152,7 @@ Una sola forma para las páginas que se leen: `/reglas`, `/puntuacion`, `/notici
 ## Ficha de participante (`/detalle-jugador/<id>`)
 
 - Comparte navegación, panorama y pie; ámbito exclusivo `.league-participant`. La cabecera marca la ruta como propia de la casa también en la pestaña de historial.
-- La identidad no es una tarjeta: avatar, nombre en Cinzel, emblema de liga y perfil, y debajo una banda de tres cifras cerrada por filetes, con las columnas separadas por un filete vertical. Las cifras van en Inter tabular; el oro se reserva a los puntos de objetivos. El atajo al overlay vive sobre la tinta, después de la identidad, no sobre el panorama.
+- La identidad no es una tarjeta: avatar, nombre en Cinzel, emblema de liga y perfil, y debajo una banda de tres cifras cerrada por filetes, con las columnas separadas por un filete vertical. Las cifras van en Inter tabular; el oro se reserva a los puntos totales (objetivos cobrados más bono de eventos). El atajo al overlay vive sobre la tinta, después de la identidad, no sobre el panorama.
 - Dos vistas como dos rutas —Objetivos e Historial de puntos— con el control segmentado de la casa y `aria-current` en la activa. Las migas son dos niveles: Clasificación y el jugador.
 - Objetivos: lectura plana con titulares funcionales en Inter de 19 px, secciones separadas por filete y sin placa alrededor del bloque. El índice horizontal «En esta página» conserva sus anclas. Las tarjetas son las del catálogo; la cifra de puntos es tipografía y no una placa. El resumen final es una banda de cifras, no una tarjeta.
 - Historial: el mismo feed de `/historial` leído para un solo jugador, sin selector de participante y con el filtro de fechas. Comparte con él filtros, filas, paginación y estados.

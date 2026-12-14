@@ -131,6 +131,7 @@ export function createHomeStressRows(ruleset: ScoringRuleset = DEFAULT_RULESET):
       country: index % 41 === 0 ? null : DEFAULT_COUNTRIES[index % DEFAULT_COUNTRIES.length],
       points,
       ...splitStandingPoints(points, breakdown, lookup),
+      eventBonus: { total: 0, awards: [] },
       wins,
       losses,
       elo: unranked ? null : ELO_BASE[divisionIndex] + (tier - 1) * 65 + index % 45,

@@ -18,7 +18,7 @@ export type ParticipantFigures = {
   owned: number;
   /** Objetivos activos, que es el denominador de "en posesión". */
   total: number;
-  /** Puntos que reparten los objetivos que ya cobra. */
+  /** Puntos totales de la clasificación: objetivos cobrados más bono de eventos. */
   points: number;
   /** Objetivos en los que cuenta sin haberlos cobrado todavía. */
   contending: number;
@@ -97,7 +97,7 @@ export function ParticipantHeader({
           label="Objetivos en posesión"
           value={`${figures.owned} de ${figures.total}`}
         />
-        <StatFigure label="Puntos de objetivos" value={String(figures.points)} accent />
+        <StatFigure label="Puntos totales" value={String(figures.points)} accent />
         <StatFigure label="Al alcance" value={String(figures.contending)} />
       </dl>
     </header>

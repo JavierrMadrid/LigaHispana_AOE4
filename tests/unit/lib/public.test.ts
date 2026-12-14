@@ -4,9 +4,13 @@ import type { ObjectiveLeadKind } from "@/generated/prisma/enums";
 import {
   PUBLIC_CACHE_TTL_MS,
   comparePointHistory,
+  earnedEventBonus,
   earnedObjectives,
   isCacheablePublicRead,
+  objectiveLookup,
   participantObjective,
+  presentParticipantObjectives,
+  presentStandings,
   readPointHistoryFilters,
   readProfileIdFilter,
   resolvePlayerStreams,
@@ -14,11 +18,14 @@ import {
   splitStandingPoints,
   type ObjectiveKind,
   type ObjectiveOption,
+  type ParticipantIdentity,
   type PlayerStreamSource,
   type PointHistoryRow,
   type StandingObjective,
   type StandingPoints,
+  type StandingSource,
 } from "@/lib/public";
+import { DEFAULT_RULESET } from "@/lib/scoring";
 
 /**
  * La decisión de qué versión de reglas publica la clasificación.
@@ -452,6 +459,284 @@ describe("earnedObjectives", () => {
   it("un desglose ilegible no publica ningún objetivo", () => {
     expect(earnedObjectives(null, catalogo)).toEqual([]);
     expect(earnedObjectives({ objectives: { points: 10, earned: 7 } }, catalogo)).toEqual([]);
+  });
+});
+
+/**
+ * El bono de los eventos puntuales, leído de `breakdown.events`.
+ *
+ * Se publica como bloque aparte del de objetivos porque `victorias` sigue
+ * mostrando solo su punto base: el total de la fila es objetivos más bono. Aquí
+ * se comprueba la parte pura —el parser y las dos proyecciones que lo rellenan—
+ * sin base de datos.
+ */
+
+/** Una configuración mínima de eventos, con solo lo que lee el parser. */
+const EVENTO_X3 = { id: "copa-x3", name: "Copa x3" };
+
+/** El ejemplo del desglose: 3 victorias en x3 = 6 base y 12 de bono; total 742. */
+const DESGLOSE_CON_BONO = {
+  objectives: {
+    points: 730,
+    earned: ["victorias"],
+    awards: { victorias: { points: 6, count: 3 } },
+  },
+  events: {
+    points: 12,
+    awards: { "copa-x3": { wins: 3, points: 12, multiplier: 3 } },
+  },
+};
+
+describe("earnedEventBonus", () => {
+  it("lee el bono válido, resuelve el nombre y conserva el multiplicador y las victorias", () => {
+    expect(earnedEventBonus(DESGLOSE_CON_BONO, [EVENTO_X3])).toEqual({
+      total: 12,
+      awards: [
+        {
+          eventId: "copa-x3",
+          name: "Copa x3",
+          wins: 3,
+          points: 12,
+          multiplier: 3,
+        },
+      ],
+    });
+  });
+
+  it("ordena por el calendario de eventos y deja los retirados al final con respaldo en español", () => {
+    const configurados = [
+      { id: "primero", name: "Primero" },
+      { id: "segundo", name: "Segundo" },
+    ];
+
+    const bono = earnedEventBonus(
+      {
+        events: {
+          points: 30,
+          awards: {
+            segundo: { wins: 1, points: 10, multiplier: 2 },
+            retirado: { wins: 1, points: 6, multiplier: 4 },
+            primero: { wins: 2, points: 14, multiplier: 2 },
+          },
+        },
+      },
+      configurados,
+    );
+
+    expect(bono.total).toBe(30);
+    expect(bono.awards.map((award) => award.eventId)).toEqual(["primero", "segundo", "retirado"]);
+    expect(bono.awards[2]).toEqual({
+      eventId: "retirado",
+      name: "Evento x4",
+      wins: 1,
+      points: 6,
+      multiplier: 4,
+    });
+  });
+
+  it("tolera un events ausente o mal formado como total 0 y lista vacía", () => {
+    const rotos = [
+      undefined,
+      null,
+      {},
+      { objectives: { points: 10 } },
+      { events: null },
+      { events: "lo que sea" },
+      { events: { points: "12", awards: {} } },
+      { events: { points: 12, awards: [] } },
+      { events: { points: -1, awards: {} } },
+    ];
+
+    for (const breakdown of rotos) {
+      expect(earnedEventBonus(breakdown, [EVENTO_X3])).toEqual({ total: 0, awards: [] });
+    }
+  });
+
+  it("descarta premios con campos inservibles sin tumbar los válidos ni el total", () => {
+    const bono = earnedEventBonus(
+      {
+        events: {
+          points: 12,
+          awards: {
+            "copa-x3": { wins: 3, points: 12, multiplier: 3 },
+            roto: null,
+            "sin-victorias": { points: 4, multiplier: 2 },
+            "multiplicador-invalido": { wins: 1, points: 2, multiplier: 1 },
+          },
+        },
+      },
+      [EVENTO_X3],
+    );
+
+    expect(bono).toEqual({
+      total: 12,
+      awards: [
+        {
+          eventId: "copa-x3",
+          name: "Copa x3",
+          wins: 3,
+          points: 12,
+          multiplier: 3,
+        },
+      ],
+    });
+  });
+});
+
+/** Una fila sintética de `PlayerScore` para probar la proyección de la clasificación. */
+function standingSource(breakdown: unknown, total: number): StandingSource {
+  return {
+    rank: 1,
+    total,
+    wins: 3,
+    matches: 5,
+    streak: 3,
+    breakdown: breakdown as StandingSource["breakdown"],
+    player: {
+      id: "jugador-7",
+      profileId: 7,
+      name: "Siete",
+      aoe4WorldName: null,
+      country: null,
+      twitchChannel: null,
+      twitchUrl: null,
+      twitchIsLive: false,
+      youtubeChannel: null,
+      youtubeIsLive: false,
+      kickChannel: null,
+      kickIsLive: false,
+      elo: null,
+      rankLevel: null,
+      avatarUrl: null,
+    },
+  };
+}
+
+describe("presentStandings: bono de eventos", () => {
+  it("rellena eventBonus y mantiene victorias en su punto base y las columnas cuadrando con el total", () => {
+    const [row] = presentStandings(
+      [standingSource(DESGLOSE_CON_BONO, 742)],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+      [EVENTO_X3],
+    );
+
+    expect(row.points).toBe(742);
+    expect(row.eventBonus).toEqual({
+      total: 12,
+      awards: [
+        {
+          eventId: "copa-x3",
+          name: "Copa x3",
+          wins: 3,
+          points: 12,
+          multiplier: 3,
+        },
+      ],
+    });
+    expect(row.objectives.find((objective) => objective.id === "victorias")).toMatchObject({
+      points: 6,
+      count: 3,
+    });
+    expect(row.pointsByAchievements + row.pointsByCompetitions).toBe(row.points);
+
+    const directo = splitStandingPoints(742, DESGLOSE_CON_BONO, objectiveLookup(DEFAULT_RULESET));
+
+    expect(directo.pointsByAchievements).toBe(row.pointsByAchievements);
+    expect(directo.pointsByCompetitions).toBe(row.pointsByCompetitions);
+    expect(DESGLOSE_CON_BONO.objectives.points + row.eventBonus.total).toBe(row.points);
+  });
+
+  it("sin bono publicado o sin eventos configurados, eventBonus es cero y vacío", () => {
+    const [row] = presentStandings(
+      [
+        standingSource(
+          { objectives: { points: 730, earned: ["victorias"] } },
+          730,
+        ),
+      ],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row.points).toBe(730);
+    expect(row.eventBonus).toEqual({ total: 0, awards: [] });
+  });
+});
+
+/** Una identidad mínima para probar la proyección de la ficha del participante. */
+const IDENTIDAD: ParticipantIdentity = {
+  profileId: 7,
+  name: "Siete",
+  avatarUrl: null,
+  profileUrl: "https://aoe4world.com/players/7",
+  division: null,
+  rankLevel: null,
+};
+
+/** Una opción de logro ya cobrada por el jugador 7, con lo que cobró. */
+function opcionCobrada(id: string, points: number, count = 1): ObjectiveOption {
+  return {
+    id,
+    group: "hazanas",
+    kind: "achievement",
+    label: id,
+    description: `${id}, en una frase`,
+    metric: "victorias",
+    points,
+    parent: null,
+    holder: null,
+    ranking: [],
+    beneficiaries: [
+      {
+        profileId: 7,
+        name: "Siete",
+        avatarUrl: null,
+        profileUrl: null,
+        points,
+        count,
+      },
+    ],
+    target: null,
+  };
+}
+
+describe("presentParticipantObjectives: bono de eventos", () => {
+  it("rellena eventBonus y deja que objetivos cobrados más bono cuadren con el total de la clasificación", () => {
+    const eventBonus = earnedEventBonus(DESGLOSE_CON_BONO, [EVENTO_X3]);
+    const data = presentParticipantObjectives(
+      IDENTIDAD,
+      {
+        mapPool: ["Dry Arabia"],
+        options: [
+          opcionCobrada("victorias", 6, 3),
+          opcionCobrada("objetivo-extra", 724),
+        ],
+      },
+      eventBonus,
+    );
+
+    expect(data.eventBonus).toEqual(eventBonus);
+    expect(data.options.find((option) => option.id === "victorias")).toMatchObject({
+      points: 6,
+      count: 3,
+      achieved: true,
+    });
+
+    const objetivosCobrados = data.options
+      .filter((option) => option.achieved)
+      .reduce((sum, option) => sum + option.points, 0);
+
+    expect(objetivosCobrados).toBe(DESGLOSE_CON_BONO.objectives.points);
+    expect(objetivosCobrados + data.eventBonus.total).toBe(742);
+  });
+
+  it("sin bono, eventBonus es cero y lista vacía", () => {
+    const data = presentParticipantObjectives(IDENTIDAD, { mapPool: [], options: [] });
+
+    expect(data.eventBonus).toEqual({ total: 0, awards: [] });
   });
 });
 
