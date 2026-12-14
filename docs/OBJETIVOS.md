@@ -90,12 +90,18 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
   (APM, tiempos de edad y pérdidas), que vive en el sitio de AoE4World —no en su API— y el worker pide
   aparte y guarda en `Match`. Una partida
   **sin resumen** no cumple ninguna hazaña y **corta** la racha de `ansioso`: un umbral sobre un dato que
-  no existe no se puede afirmar. `ansioso` publica su racha (métrica `racha-partidas`, la de partidas
-  seguidas por APM) y los tres `avance-relampago-*` y `defensor-del-pueblo` el recuento de partidas que
-  consiguen la hazaña (métrica `partidas`): ese recuento es su valor de ranking, con umbral 1. La
-  cabeza `avance-relampago` no mira partidas, sino cuántos de esos tres subobjetivos están completos
+  no existe no se puede afirmar. `ansioso` publica su racha actual (métrica `racha-partidas`, la de
+  partidas seguidas por APM) y los tres `avance-relampago-*` y `defensor-del-pueblo` el recuento de
+  partidas que consiguen la hazaña (métrica `partidas`): ese recuento es su valor de ranking, con umbral 1.
+  La cabeza `avance-relampago` no mira partidas, sino cuántos de esos tres subobjetivos están completos
   (métrica `subobjetivos`). Cómo se consigue, en
   [`OPERACION.md`](./OPERACION.md#resumen-de-partida).
+- **Rachas progresivas (`imbatible` y `ansioso`):** mientras el logro no está conseguido, el valor del
+  ranking y del progreso es la **racha actual** del jugador (victorias seguidas en `imbatible`; partidas
+  seguidas con APM ≥ 120 en `ansioso`). Al romperse (una derrota, APM bajo o partida sin resumen) baja a 0
+  y vuelve a empezar desde la racha actual. Una vez alcanzado el umbral (5 victorias o 3 partidas), el
+  premio fijo se conserva aunque después se rompa la racha y el valor queda en el umbral para mostrar el
+  logro como conseguido. `bienhadado` no cambia: sigue siendo la racha de victorias más larga del torneo.
 - En `imparable` el valor del ranking es el número real de días; los puntos van con tope (14). Las
   **repeticiones** que publica la web también son los días reales ("20 x Imparable +14").
 - Las partidas con civilización aleatoria no cuentan para los objetivos de civilización.

@@ -2,9 +2,9 @@
  * El contrato de la **evidencia de directo por partida** (issue 261).
  *
  * Módulo **puro**: no toca la base de datos ni sale a la red, para que las reglas de
- * "qué cuenta como estar emitiendo Age of Empires IV" y "cuándo una partida queda
- * verificada" se puedan probar con muestras sintéticas. La captura —las peticiones a
- * Twitch, YouTube y Kick y las escrituras en `Match.streamEvidence`— vive aparte
+ * "qué cuenta como estar emitiendo" y "cuándo una partida queda verificada" se
+ * puedan probar con muestras sintéticas. La captura —las peticiones a Twitch,
+ * YouTube y Kick y las escrituras en `Match.streamEvidence`— vive aparte
  * (`src/lib/streams/match-evidence.ts`), igual que la comprobación de canales.
  *
  * ## Qué afirma cada valor
@@ -14,18 +14,23 @@
  * - `null`: no se comprobó. La partida empezó y acabó entre dos muestreos, no había
  *   canal, o la plataforma del canal no se pudo consultar. **No genera alerta**:
  *   afirmar que no hubo directo cuando no se miró sería inventarse el dato.
- * - `true`: se vio el canal en directo **con Age of Empires IV** durante la partida,
- *   o el admin revisó el VOD y la marcó a mano.
- * - `false`: se miró durante la partida y **no** hubo ninguna muestra válida. Es lo
- *   único que puede llevar a la exclusión por falta de directo (issue 294).
+ * - `true`: se vio el canal en directo durante la partida, o el admin revisó el VOD y
+ *   la marcó a mano. No se exige categoría de juego ni título.
+ * - `false`: se miró durante la partida y **no** hubo ninguna muestra en directo. Es
+ *   lo único que puede llevar a la exclusión por falta de directo (issue 294).
+ *
+ * ## Compatibilidad con la evidencia histórica
+ *
+ * Las muestras guardadas antes de quitar la exigencia de categoría/título pueden
+ * tener `status: "live_other"` con `live: true` (p. ej. Twitch con otra categoría).
+ * La regla nueva se decide por `live`: esas muestras cuentan como directo válido y
+ * al leer se normalizan a `live_aoe4`, que es el único valor vivo que se produce
+ * hoy. `live_other` se conserva en el tipo para poder interpretar lo guardado.
  *
  * ## La limitación, escrita donde se lee
  *
  * Una muestra no prueba que la partida concreta se viera: prueba que el canal estaba
- * en directo y, en Twitch y Kick, con la categoría del juego. YouTube no publica una
- * categoría de juego y se usa el título como señal (con la cuota de 10 000
- * unidades/día que impone su propio ritmo). La prueba de verdad es el VOD o la
- * revisión manual del admin.
+ * en directo. La prueba de verdad es el VOD o la revisión manual del admin.
  */
 
 /** Plataformas de las que se guarda una muestra. */
@@ -34,9 +39,10 @@ export type StreamEvidencePlatform = "twitch" | "youtube" | "kick";
 /**
  * Lo que puede decir una muestra.
  *
- * - `live_aoe4`: en directo y con señal de Age of Empires IV (categoría en Twitch y
- *   Kick, título en YouTube).
- * - `live_other`: en directo, pero con otro juego o sin señal del juego.
+ * - `live_aoe4`: en directo. Conserva el nombre histórico, pero desde que solo se
+ *   exige estar emitiendo es el único valor vivo para una muestra en directo.
+ * - `live_other`: solo aparece en evidencias históricas anteriores a ese cambio
+ *   (en directo sin señal del juego); se lee y cuenta como directo válido.
  * - `offline`: el canal no estaba emitiendo.
  */
 export type StreamEvidenceSampleStatus = "live_aoe4" | "live_other" | "offline";
@@ -88,16 +94,6 @@ export type StreamCoverage = {
   live: Record<StreamEvidencePlatform, boolean>;
   /** ¿Se vio el canal en directo alguna vez durante la partida? */
   sawLive: boolean;
-  /**
-   * ¿Hubo **señal del juego** en alguna muestra aplicada? `true` si alguna fue
-   * `live_aoe4` o un directo de YouTube (ahí basta estar emitiendo). Se acumula
-   * como `sawLive` porque el array de muestras se recorta y una de YouTube sin
-   * título podría caerse, perdiendo una señal que sí se vio.
-   *
-   * Opcional a propósito: las coberturas guardadas antes de este campo siguen
-   * siendo legibles y la resolución recurre entonces a las muestras.
-   */
-  sawGameSignal?: boolean;
   /** Muestras acumuladas (no las guardadas: el array se recorta). */
   samples: number;
 };
@@ -106,7 +102,7 @@ export type StreamCoverage = {
  * Lo que se guarda en `Match.streamEvidence`.
  *
  * `status` es el agregado de `samples`, pero se guarda aparte porque el array está
- * acotado: al recortar se conservan las muestras `live_aoe4`, y el estado positivo
+ * acotado: al recortar se conservan las muestras en directo, y el estado positivo
  * no puede perderse por un recorte.
  */
 export type MatchStreamEvidence = {
@@ -121,19 +117,9 @@ export type MatchStreamEvidence = {
 /** Tope de muestras guardadas por partida. */
 export const STREAM_EVIDENCE_MAX_SAMPLES = 24;
 
-/**
- * Señal de Age of Empires IV en un texto libre.
- *
- * En Twitch y Kick se aplica a la **categoría** del directo; en YouTube, al título
- * del vídeo, porque la plataforma no publica una categoría de juego. Se admiten las
- * tres formas con las que la comunidad lo escribe: el nombre completo, `AoE4` y
- * `AoE IV`.
- */
-const AOE4_TEXT = /age of empires|aoe\s*4|aoe\s*iv/i;
-
-/** ¿El texto contiene la señal de Age of Empires IV? */
-export function mentionsAoe4(value: string | null | undefined): boolean {
-  return typeof value === "string" && AOE4_TEXT.test(value);
+/** ¿La muestra estaba en directo? Es la única condición que decide la evidencia. */
+function isLiveSample(sample: Pick<StreamEvidenceSample, "live">): boolean {
+  return sample.live === true;
 }
 
 export type StreamSampleInput = {
@@ -146,31 +132,21 @@ export type StreamSampleInput = {
 /**
  * Clasifica una muestra.
  *
- * Twitch y Kick exigen que la **categoría** mencione Age of Empires; YouTube usa el
- * **título** del directo, porque su categoría es genérica (gaming). Si está en
- * directo pero no hay señal del juego, `live_other`: se vio el canal, pero no se
- * puede decir que estuviera con el juego del torneo.
+ * Basta con que el canal esté en directo: la categoría de Twitch/Kick y el título de
+ * YouTube se guardan como contexto, pero no deciden la clasificación. Una muestra en
+ * directo es `live_aoe4` (el valor que sigue significando "directo válido" y que
+ * conserva la compatibilidad del formato); un canal apagado es `offline`.
  */
 export function classifyStreamSample(input: StreamSampleInput): StreamEvidenceSampleStatus {
-  if (!input.live) {
-    return "offline";
-  }
-
-  const gameName = input.gameName ?? null;
-  const title = input.title ?? null;
-  // Twitch y Kick publican una categoría de juego y es la que se exige; YouTube no
-  // la tiene, así que su única señal posible es el título.
-  const match = input.platform === "youtube" ? mentionsAoe4(title) : mentionsAoe4(gameName);
-
-  return match ? "live_aoe4" : "live_other";
+  return input.live ? "live_aoe4" : "offline";
 }
 
 /**
  * El estado agregado de una lista de muestras.
  *
- * Gana la mejor señal: si alguna muestra es `live_aoe4`, el estado es ese aunque
- * después el canal se apagara. Con muestras pero ninguna de AoE4, `live_other` si al
- * menos se le vio emitiendo y `offline` si solo hay "no está".
+ * Si alguna muestra vio el canal en directo, el estado es `live_aoe4` aunque después
+ * se apagara; si solo hay muestras sin directo, `offline`. Una muestra histórica con
+ * `status: "live_other"` y `live: true` también cuenta como directo.
  */
 export function streamEvidenceStatus(
   samples: readonly StreamEvidenceSample[],
@@ -179,15 +155,7 @@ export function streamEvidenceStatus(
     return "unknown";
   }
 
-  if (samples.some((sample) => sample.status === "live_aoe4")) {
-    return "live_aoe4";
-  }
-
-  if (samples.some((sample) => sample.status === "live_other")) {
-    return "live_other";
-  }
-
-  return "offline";
+  return samples.some(isLiveSample) ? "live_aoe4" : "offline";
 }
 
 /**
@@ -203,11 +171,13 @@ export type StreamEvidenceWindow = {
 };
 
 /**
- * ¿Hay alguna muestra **dentro de la ventana de la partida** con `live_aoe4`?
+ * ¿Hay alguna muestra **dentro de la ventana de la partida** con el canal en directo?
  *
- * Es la pregunta que resuelve la verificación automática. Se hace sobre las muestras
- * guardadas y no sobre `status` para que la ventana se pueda aplicar de verdad: un
- * directo con AoE4 una hora antes de la partida no cuenta.
+ * Conserva el nombre histórico `hasLiveAoe4Evidence`, pero ya no exige categoría ni
+ * título: cuenta cualquier muestra con `live: true` (incluidas las históricas con
+ * `status: "live_other"`). Se hace sobre las muestras guardadas y no sobre `status`
+ * para que la ventana se pueda aplicar de verdad: un directo una hora antes de la
+ * partida no cuenta.
  */
 export function hasLiveAoe4Evidence(
   evidence: MatchStreamEvidence | null,
@@ -223,9 +193,7 @@ export function hasLiveAoe4Evidence(
   return evidence.samples.some((sample) => {
     const at = Date.parse(sample.at);
 
-    return (
-      sample.status === "live_aoe4" && !Number.isNaN(at) && at >= from && at <= to
-    );
+    return isLiveSample(sample) && !Number.isNaN(at) && at >= from && at <= to;
   });
 }
 
@@ -249,7 +217,7 @@ export function resolveStreamVerified(
     return null;
   }
 
-  return evidence.status === "live_aoe4";
+  return evidence.samples.some(isLiveSample);
 }
 
 /** Las plataformas de las que hay alguna muestra, para el `details` de la alerta. */
@@ -272,10 +240,10 @@ export function streamEvidencePlatforms(
 /**
  * Añade una muestra y devuelve la evidencia nueva, sin mutar la anterior.
  *
- * Al pasar del tope se descartan primero las muestras **que no** son `live_aoe4`, de
- * la más antigua a la más nueva. La positiva es la que decide la verificación, así
- * que no puede caerse por haber muestreado mucho rato: el array queda acotado y la
- * prueba de que se vio el juego se conserva.
+ * Al pasar del tope se descartan primero las muestras **sin directo**, de la más
+ * antigua a la más nueva. Una muestra en directo es la que decide la verificación,
+ * así que no puede caerse por haber muestreado mucho rato: el array queda acotado y
+ * la prueba de que se vio el canal emitiendo se conserva.
  */
 export function appendStreamEvidenceSample(
   evidence: MatchStreamEvidence | null,
@@ -286,7 +254,7 @@ export function appendStreamEvidenceSample(
   const max = Math.max(1, Math.floor(limit));
 
   while (samples.length > max) {
-    const droppable = samples.findIndex((candidate) => candidate.status !== "live_aoe4");
+    const droppable = samples.findIndex((candidate) => !isLiveSample(candidate));
 
     samples.splice(droppable === -1 ? 0 : droppable, 1);
   }
@@ -363,9 +331,6 @@ function readStreamCoverage(value: unknown): StreamCoverage | null {
     longestGapMs: raw.longestGapMs,
     live,
     sawLive: raw.sawLive,
-    // Un campo ausente o de otro tipo no invalida la cobertura: se queda
-    // `undefined` y la resolución decide con las muestras guardadas.
-    ...(typeof raw.sawGameSignal === "boolean" ? { sawGameSignal: raw.sawGameSignal } : {}),
     samples: raw.samples,
   };
 }
@@ -414,7 +379,9 @@ export function readMatchStreamEvidence(value: unknown): MatchStreamEvidence | n
         typeof sample.startedAt === "string" && !Number.isNaN(Date.parse(sample.startedAt))
           ? sample.startedAt
           : null,
-      status: sample.status,
+      // Cualquier muestra histórica con `live: true` (aunque su status guardado
+      // fuera `live_other`) cuenta como directo válido bajo la regla nueva.
+      status: sample.live ? "live_aoe4" : "offline",
     });
   }
 

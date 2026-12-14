@@ -61,7 +61,6 @@ describe("emptyStreamCoverage", () => {
 
     expect(coverage.samples).toBe(0);
     expect(coverage.sawLive).toBe(false);
-    expect(coverage.sawGameSignal).toBe(false);
     expect(coverage.uncoveredMs).toBe(0);
     expect(coverage.cursor).toBe(START.toISOString());
   });
@@ -358,32 +357,26 @@ describe("streamEvidenceFailsGameSignal", () => {
     expect(streamEvidenceFailsGameSignal([])).toBe(false);
   });
 
-  it("un directo en otro juego en Twitch/Kick falla aunque el canal esté encendido", () => {
+  it("cualquier muestra en directo basta, aunque sea histórica live_other", () => {
     expect(
       streamEvidenceFailsGameSignal([
         liveSample("twitch", "live_other"),
         liveSample("kick", "offline"),
       ]),
-    ).toBe(true);
-  });
-
-  it("basta una muestra live_aoe4 en cualquier plataforma", () => {
+    ).toBe(false);
     expect(
       streamEvidenceFailsGameSignal([
         liveSample("twitch", "live_other"),
-        liveSample("kick", "live_aoe4"),
+        liveSample("youtube", "offline"),
       ]),
     ).toBe(false);
-  });
-
-  it("un directo de YouTube sin título de AoE4 no falla: YouTube basta estar en directo", () => {
     expect(streamEvidenceFailsGameSignal([liveSample("youtube", "live_other")])).toBe(false);
   });
 
-  it("YouTube apagado no rescata un Twitch en otro juego", () => {
+  it("sin ninguna muestra en directo sí falla", () => {
     expect(
       streamEvidenceFailsGameSignal([
-        liveSample("twitch", "live_other"),
+        liveSample("twitch", "offline"),
         liveSample("youtube", "offline"),
       ]),
     ).toBe(true);
@@ -391,7 +384,7 @@ describe("streamEvidenceFailsGameSignal", () => {
 });
 
 
-describe("señal del juego acumulada en la cobertura", () => {
+describe("directo acumulado en la cobertura", () => {
   function signalSample(
     platform: StreamEvidenceSample["platform"],
     status: StreamEvidenceSample["status"],
@@ -408,32 +401,25 @@ describe("señal del juego acumulada en la cobertura", () => {
     };
   }
 
-  it("marca la señal con una muestra live_aoe4", () => {
+  it("marca sawLive con una muestra en directo", () => {
     const coverage = accumulated([sample(5, true, "twitch")]);
 
-    expect(coverage.sawGameSignal).toBe(true);
-  });
-
-  it("marca la señal con un YouTube en directo aunque su título no mencione AoE4", () => {
-    const coverage = accumulated([signalSample("youtube", "live_other", 5)]);
-
     expect(coverage.sawLive).toBe(true);
-    expect(coverage.sawGameSignal).toBe(true);
+    expect("sawGameSignal" in coverage).toBe(false);
   });
 
-  it("no marca la señal con Twitch o Kick en directo en otro juego", () => {
+  it("una muestra histórica live_other con live: true cuenta como directo", () => {
     const coverage = accumulated([
       signalSample("twitch", "live_other", 5),
       signalSample("kick", "live_other", 5),
     ]);
 
     expect(coverage.sawLive).toBe(true);
-    expect(coverage.sawGameSignal).toBe(false);
   });
 
-  it("la señal persiste aunque las muestras guardadas se recorten", () => {
-    // La cobertura se acumula y sobrevive al tope de 24 muestras: la de YouTube
-    // se cae del array, pero la señal ya está contabilizada.
+  it("sawLive persiste aunque las muestras guardadas se recorten", () => {
+    // La cobertura se acumula y sobrevive al tope de 24 muestras: la muestra en
+    // directo se cae del array, pero el directo ya está contabilizado.
     let coverage: StreamCoverage | null = advanceStreamCoverageBatch(
       null,
       [signalSample("youtube", "live_other", 1)],
@@ -448,12 +434,11 @@ describe("señal del juego acumulada en la cobertura", () => {
       );
     }
 
-    expect(coverage.sawGameSignal).toBe(true);
     expect(coverage.sawLive).toBe(true);
     expect(coverage.samples).toBe(40);
   });
 
-  it("una cobertura guardada sin el campo se lee igual y la señal queda sin decidir", () => {
+  it("una cobertura guardada con el campo antiguo sawGameSignal se lee igual", () => {
     const legacy = {
       status: "live_aoe4",
       lastCheckedAt: at(5),
@@ -474,6 +459,7 @@ describe("señal del juego acumulada en la cobertura", () => {
         longestGapMs: 0,
         live: { twitch: true, youtube: false, kick: false },
         sawLive: true,
+        sawGameSignal: false,
         samples: 5,
       },
     };
@@ -482,6 +468,6 @@ describe("señal del juego acumulada en la cobertura", () => {
 
     expect(evidence?.coverage).not.toBeNull();
     expect(evidence?.coverage?.sawLive).toBe(true);
-    expect(evidence?.coverage?.sawGameSignal).toBeUndefined();
+    expect(evidence?.coverage && "sawGameSignal" in evidence.coverage).toBe(false);
   });
 });

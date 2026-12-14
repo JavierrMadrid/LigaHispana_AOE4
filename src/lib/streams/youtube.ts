@@ -121,9 +121,8 @@ export function readUploadedVideoIds(payload: unknown): string[] {
  * Lo que se necesita de YouTube para la **evidencia por partida** (issue 261): si hay
  * un directo, su título y cuándo empezó.
  *
- * YouTube no publica una categoría de juego específica, así que el título es la única
- * señal de que se está emitiendo Age of Empires IV. `title` es el del vídeo en
- * directo; si no hay ninguno, `null`. `startedAt` es el `actualStartTime` del vídeo:
+ * La evidencia solo exige que el canal esté en directo; `title` se guarda como
+ * contexto del vídeo en directo y es `null` si no hay ninguno. `startedAt` es el `actualStartTime` del vídeo:
  * la cobertura de la partida lo usa para no contar como descubierto el tramo previo al
  * primer muestreo cuando la plataforma declara que la sesión ya estaba en marcha.
  */

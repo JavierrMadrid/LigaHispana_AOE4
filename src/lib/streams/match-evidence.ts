@@ -37,9 +37,10 @@ import {
  *    el resultado de `refreshStreamLiveStatus()`, que ya corre con su propio reloj de
  *    10 minutos y su tope de comprobaciones.
  * 2. **Resolución** al terminar: una partida que se muestreó queda `true` si alguna
- *    muestra la vio en directo **con Age of Empires IV** y `false` si se miró y no; una
- *    partida sin muestras se queda `null` ("sin comprobar"), que es lo que el esquema
- *    significa y lo que evita marcar en rojo todo el histórico anterior a la función.
+ *    muestra la vio **en directo** (sin exigir categoría ni título) y `false` si se
+ *    miró y no; una partida sin muestras se queda `null` ("sin comprobar"), que es lo
+ *    que el esquema significa y lo que evita marcar en rojo todo el histórico anterior
+ *    a la función.
  *
  * ## Lo que NO hace
  *
@@ -407,15 +408,13 @@ export async function captureMatchStreamEvidence(options: {
         ? coverage
         : closeStreamCoverage(coverage, finishedAt, match.startedAt);
 
-    // Dos motivos independientes excluyen la partida: el total sin directo
-    // supera el margen, o las muestras nunca vieron la señal del juego. La
-    // señal sale del acumulado de la cobertura cuando existe, porque el array
-    // de muestras se recorta y puede haber perdido un directo de YouTube; sin
-    // el campo (cobertura antigua o ilegible) se decide con las muestras.
-    const signalFailed =
-      closed === null || closed.sawGameSignal === undefined
-        ? evidence !== null && streamEvidenceFailsGameSignal(evidence.samples)
-        : !closed.sawGameSignal;
+    // Con cobertura, ella decide: excluye si nunca vio el canal en directo o si el
+    // tiempo sin emitir supera el margen. Una evidencia antigua sin cobertura
+    // recurre a las muestras guardadas: excluye si las hay y ninguna está en
+    // directo. Una muestra histórica `live_other` con `live: true` cuenta como
+    // directo válido.
+    const samplesWithoutLive =
+      closed === null && evidence !== null && streamEvidenceFailsGameSignal(evidence.samples);
 
     const excluded =
       finishedAt !== null &&
@@ -424,7 +423,7 @@ export async function captureMatchStreamEvidence(options: {
         finishedAt,
         marginMs,
       }) === true ||
-        signalFailed);
+        samplesWithoutLive);
 
     try {
       const data: {

@@ -104,6 +104,7 @@ function aggregate(profileId: number, overrides: Partial<PlayerAggregate> = {}):
     longWins: 0,
     apmStreak: 0,
     apmStreakEndsAt: 0,
+    currentApmStreak: 0,
     fastFeudal: 0,
     fastCastle: 0,
     fastImperial: 0,
@@ -734,12 +735,78 @@ describe("por tierra y agua: cubre cada mapa del pool", () => {
   });
 });
 
-describe("los objetivos del summary", () => {
-  it("ansioso usa la racha de APM: umbral 3 y el valor es la racha más larga", () => {
+describe("objetivos de racha actual", () => {
+  it("imbatible muestra la racha actual: con 4 victorias y una derrota, el avance baja a 0", () => {
     const players = [
-      aggregate(1, { apmStreak: 3, apmStreakEndsAt: 500, matches: 6, wins: 2 }),
+      // Mejor racha histórica 4, pero la última partida se perdió.
+      aggregate(1, { streak: 4, currentStreak: -1, matches: 5, wins: 4 }),
+    ];
+
+    const { options, pointsByPlayer } = computeObjectives(players, DEFAULT_RULESET, []);
+    const imbatible = optionById(options, "imbatible");
+    const contender = imbatible.ranking.find((c) => c.profileId === 1);
+
+    expect(contender?.value).toBe(0);
+    expect(contender?.eligible).toBe(false);
+    expect(imbatible.beneficiaries).toEqual([]);
+    expect(pointsByPlayer.get("p1")?.earned ?? []).not.toContain("imbatible");
+  });
+
+  it("imbatible refleja la racha actual 2 aunque la mejor histórica sea 4", () => {
+    const players = [
+      aggregate(1, { streak: 4, currentStreak: 2, matches: 7, wins: 5 }),
+    ];
+
+    const { options } = computeObjectives(players, DEFAULT_RULESET, []);
+    const imbatible = optionById(options, "imbatible");
+    const contender = imbatible.ranking.find((c) => c.profileId === 1);
+
+    expect(contender?.value).toBe(2);
+    expect(contender?.eligible).toBe(false);
+    expect(imbatible.beneficiaries).toEqual([]);
+  });
+
+  it("imbatible conserva el premio conseguido a 5 aunque después se rompa la racha", () => {
+    const players = [
+      aggregate(1, {
+        streak: 5,
+        streakEndsAt: 900,
+        currentStreak: -2,
+        matches: 8,
+        wins: 5,
+      }),
+    ];
+
+    const { options, pointsByPlayer } = computeObjectives(players, DEFAULT_RULESET, []);
+    const imbatible = optionById(options, "imbatible");
+    const contender = imbatible.ranking.find((c) => c.profileId === 1);
+
+    expect(playerIds(imbatible.beneficiaries)).toEqual([1]);
+    expect(contender?.value).toBe(5);
+    expect(contender?.eligible).toBe(true);
+    expect(pointsByPlayer.get("p1")?.awards.imbatible).toEqual({ points: 32, count: 1 });
+  });
+
+  it("bienhadado sigue usando la racha más larga del torneo", () => {
+    const players = [
+      aggregate(1, { streak: 4, currentStreak: -1, matches: 5, wins: 4 }),
+    ];
+
+    const { options } = computeObjectives(players, DEFAULT_RULESET, []);
+    const bienhadado = optionById(options, "bienhadado");
+
+    expect(bienhadado.holder?.profileId).toBe(1);
+    expect(bienhadado.holder?.value).toBe(4);
+  });
+
+  it("ansioso usa la racha actual de APM y conserva el premio tras romperla", () => {
+    const players = [
+      // Ya conseguido con racha de 3: la última partida rompió la racha, pero cobra.
+      aggregate(1, { apmStreak: 3, apmStreakEndsAt: 500, currentApmStreak: 0, matches: 6, wins: 2 }),
       // Con 2 seguidas aparece en el ranking pero no cobra.
-      aggregate(2, { apmStreak: 2, apmStreakEndsAt: 400, matches: 5, wins: 4 }),
+      aggregate(2, { apmStreak: 2, apmStreakEndsAt: 400, currentApmStreak: 2, matches: 5, wins: 4 }),
+      // Mejor racha 2 pero actual 0: se muestra a 0 sin cobrar.
+      aggregate(3, { apmStreak: 2, apmStreakEndsAt: 600, currentApmStreak: 0, matches: 7, wins: 3 }),
     ];
 
     const { options, pointsByPlayer } = computeObjectives(players, DEFAULT_RULESET, []);
@@ -751,9 +818,17 @@ describe("los objetivos del summary", () => {
     expect(ansioso.target).toEqual({ unit: "racha-partidas", value: 3 });
     expect(ansioso.points).toBe(6);
     expect(playerIds(ansioso.beneficiaries)).toEqual([1]);
+    expect(ansioso.ranking.find((c) => c.profileId === 1)?.value).toBe(3);
+    expect(ansioso.ranking.find((c) => c.profileId === 2)?.value).toBe(2);
     expect(ansioso.ranking.find((c) => c.profileId === 2)?.eligible).toBe(false);
+    expect(ansioso.ranking.find((c) => c.profileId === 3)?.value).toBe(0);
+    expect(ansioso.ranking.find((c) => c.profileId === 3)?.eligible).toBe(false);
     expect(pointsByPlayer.get("p1")?.awards[ANSIOSO_ID]).toEqual({ points: 6, count: 1 });
+    expect(pointsByPlayer.get("p3")?.earned ?? []).not.toContain(ANSIOSO_ID);
   });
+});
+
+describe("los objetivos del summary", () => {
 
   it("los tres avance-relampago-* se cobran con una sola partida", () => {
     const players = [
@@ -808,25 +883,54 @@ describe("apmRunStreak", () => {
   }
 
   it("sin partidas devuelve racha 0", () => {
-    expect(apmRunStreak([])).toEqual({ streak: 0, endsAt: 0 });
+    expect(apmRunStreak([])).toEqual({ streak: 0, endsAt: 0, current: 0 });
   });
 
   it("tres partidas seguidas por encima del umbral son una racha de 3", () => {
-    expect(apmRunStreak(games(120, 130, 200))).toEqual({ streak: 3, endsAt: 300 });
+    expect(apmRunStreak(games(120, 130, 200))).toEqual({
+      streak: 3,
+      endsAt: 300,
+      current: 3,
+    });
   });
 
-  it("se queda con la racha más larga, no con la última", () => {
-    expect(apmRunStreak(games(150, 150, 150, 90, 150))).toEqual({ streak: 3, endsAt: 300 });
+  it("se queda con la racha más larga para el premio y la última para el avance", () => {
+    expect(apmRunStreak(games(150, 150, 150, 90, 150))).toEqual({
+      streak: 3,
+      endsAt: 300,
+      current: 1,
+    });
   });
 
   it("una partida sin summary rompe la racha: no se sabe si cumplía", () => {
     // Las tres primeras van seguidas por encima del umbral, pero la cuarta no tiene
     // summary: encadenarlas sería inventarse el APM de esa partida.
-    expect(apmRunStreak(games(150, 150, null, 150, 150))).toEqual({ streak: 2, endsAt: 200 });
+    expect(apmRunStreak(games(150, 150, null, 150, 150))).toEqual({
+      streak: 2,
+      endsAt: 200,
+      current: 2,
+    });
+  });
+
+  it("una partida con APM bajo o sin summary al final deja la racha actual a 0", () => {
+    expect(apmRunStreak(games(150, 150, 150, 90))).toEqual({
+      streak: 3,
+      endsAt: 300,
+      current: 0,
+    });
+    expect(apmRunStreak(games(150, 150, 150, null))).toEqual({
+      streak: 3,
+      endsAt: 300,
+      current: 0,
+    });
   });
 
   it("justo por debajo del umbral no cuenta", () => {
-    expect(apmRunStreak(games(150, 119, 150))).toEqual({ streak: 1, endsAt: 100 });
+    expect(apmRunStreak(games(150, 119, 150))).toEqual({
+      streak: 1,
+      endsAt: 100,
+      current: 1,
+    });
   });
 });
 
@@ -1019,7 +1123,10 @@ describe("snapshot de la vista de objetivos", () => {
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 5 }), RULESET_VERSION),
     ).toBeNull();
-    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(6);
+    expect(
+      readObjectivesSnapshotValue(snapshot({ snapshotVersion: 6 }), RULESET_VERSION),
+    ).toBeNull();
+    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(7);
   });
 
   it("un snapshot de otra versión de las reglas no vale", () => {

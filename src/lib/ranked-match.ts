@@ -42,9 +42,9 @@ import { isRecord } from "@/lib/json";
  * 7. La partida no está **excluida por falta de directo**
  *    (`Match.streamExcludedAt IS NULL`, issue 294): con el modo streamers
  *    activo, el worker marca las partidas de un aprobado con canal en las que
- *    el total sin directo dentro de la partida superó el margen, o en las que
- *    Twitch/Kick nunca mostraron la categoría del juego (YouTube basta estar en
- *    directo), y no dan puntos ni objetivos. El admin la quita al verificar el VOD.
+ *    el total sin directo dentro de la partida superó el margen o en las que
+ *    nunca se le vio en directo, y no dan puntos ni objetivos. El admin la quita
+ *    al verificar el VOD.
  *
  * La marca de exclusión de un objeto (`Match.excludedByAwardId`) **no es una
  * condición de la regla.** Una partida marcada es una partida real del portador y
@@ -970,7 +970,7 @@ export function classificatoryWhere(
  * una partida con `revertedAt` informado **no** es clasificatoria para el motor, por
  * mucho que lo fuera antes de que el admin la marcara, y una con `streamExcludedAt`
  * informado tampoco, porque el canal estuvo sin directo dentro de la partida más que
- * el margen o nunca mostró la categoría del juego (issue 294).
+ * el margen o nunca se le vio en directo (issue 294).
  *
  * La exclusión por una desventaja de objeto **no está aquí**: la partida cuenta
  * igual y solo deja de pagar los puntos de victoria, lo que decide

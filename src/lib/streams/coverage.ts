@@ -16,14 +16,11 @@
  *
  * Con `streamingRequired` activo, una partida terminada de un aprobado **con
  * canal** deja de ser clasificatoria si el canal estuvo sin emitir dentro de
- * la partida más tiempo que el margen, si no hubo ninguna muestra en
- * directo, o si nunca hubo **señal de Age of Empires IV**. Sin muestras no se
- * decide nada (`null`): no se puede afirmar nada de una partida que no se
- * miró. "Online" es cualquier plataforma con `live: true`, sin exigir
- * categoría, porque la cobertura mide minutos sin emisión; la señal del juego
- * se exige aparte con `streamEvidenceFailsGameSignal()`, que en Twitch y Kick
- * pide la categoría y en YouTube se conforma con estar en directo (su título es
- * una señal débil y la revisión real es el VOD).
+ * la partida más tiempo que el margen, o si no hubo ninguna muestra en directo.
+ * Sin muestras no se decide nada (`null`): no se puede afirmar nada de una
+ * partida que no se miró. "En directo" es cualquier plataforma con `live: true`;
+ * no se exige categoría de juego ni título, y una muestra histórica con
+ * `status: "live_other"` y `live: true` cuenta igual.
  */
 
 import type { StreamCoverage, StreamEvidencePlatform, StreamEvidenceSample } from "./evidence";
@@ -47,7 +44,6 @@ export function emptyStreamCoverage(startedAt: Date): StreamCoverage {
     longestGapMs: 0,
     live: { twitch: false, youtube: false, kick: false },
     sawLive: false,
-    sawGameSignal: false,
     samples: 0,
   };
 }
@@ -135,7 +131,6 @@ export function advanceStreamCoverageBatch(
     }
 
     const anyLive = group.some((sample) => sample.live);
-    const gameSignal = group.some(isGameSignalSample);
 
     if (next.samples === 0) {
       // Primera muestra: el tramo anterior solo se cubre si una muestra en
@@ -148,7 +143,7 @@ export function advanceStreamCoverageBatch(
         uncover(next, matchStartMs, atMs);
       }
 
-      applyGroupState(next, groupLive, anyLive, gameSignal);
+      applyGroupState(next, groupLive, anyLive);
       next.samples += group.length;
       next.cursor = new Date(Math.max(atMs, matchStartMs)).toISOString();
 
@@ -162,7 +157,7 @@ export function advanceStreamCoverageBatch(
     }
 
     if (atMs === cursorMs) {
-      applyGroupState(next, groupLive, anyLive, gameSignal);
+      applyGroupState(next, groupLive, anyLive);
 
       continue;
     }
@@ -176,7 +171,7 @@ export function advanceStreamCoverageBatch(
       uncover(next, cursorMs, declared === null ? atMs : Math.max(declared, cursorMs));
     }
 
-    applyGroupState(next, groupLive, anyLive, gameSignal);
+    applyGroupState(next, groupLive, anyLive);
     next.samples += group.length;
     next.cursor = new Date(atMs).toISOString();
   }
@@ -203,24 +198,12 @@ function applyGroupState(
   coverage: StreamCoverage,
   groupLive: Map<StreamEvidencePlatform, boolean>,
   anyLive: boolean,
-  gameSignal: boolean,
 ): void {
   for (const [platform, live] of groupLive) {
     coverage.live[platform] = live;
   }
 
   coverage.sawLive = coverage.sawLive || anyLive;
-  coverage.sawGameSignal = (coverage.sawGameSignal ?? false) || gameSignal;
-}
-
-/**
- * ¿Esta muestra aporta señal del juego? `live_aoe4` en cualquier plataforma, o
- * un directo de YouTube, donde el título es una señal débil y basta con estar
- * emitiendo. Se acumula en `StreamCoverage.sawGameSignal` para que el recorte
- * del array de muestras no la pierda.
- */
-function isGameSignalSample(sample: StreamEvidenceSample): boolean {
-  return sample.status === "live_aoe4" || (sample.platform === "youtube" && sample.live);
 }
 
 /**
@@ -296,24 +279,15 @@ export function closeStreamCoverage(
 }
 
 /**
- * ¿Las muestras demuestran que el canal **no estaba con el juego** del torneo?
+ * ¿Las muestras demuestran que el canal **no estaba en directo**?
  *
- * Es la segunda mitad de la regla de la issue 294, y se decide sobre las
- * muestras guardadas. La resolución usa primero `StreamCoverage.sawGameSignal`,
- * que no sufre el recorte del array; esta función es el respaldo para
- * coberturas antiguas o ilegibles. Una partida con muestras se excluye si
- * **nunca** hubo señal válida:
+ * Conserva el nombre histórico, pero ya no hay señal del juego que exigir: una
+ * muestra con `live: true` (aunque su status guardado fuera `live_other`) es
+ * evidencia válida. Es el respaldo para evidencias antiguas sin `coverage`; cuando
+ * la cobertura existe, lo decide `StreamCoverage.sawLive`.
  *
- * - `live_aoe4` en cualquier plataforma: en Twitch y Kick es la categoría; en
- *   YouTube, el título.
- * - Una muestra **en directo de YouTube**, aunque su título no mencione el
- *   juego: YouTube no publica categoría y su título es una señal débil; estar
- *   emitiendo ya no se puede contradecir con nada mejor. Twitch y Kick, en
- *   cambio, sí publican la categoría, así que un directo en otro juego no
- *   cuenta aunque el canal estuviera encendido todo el rato.
- *
- * Sin muestras devuelve `false` (no decide): no se puede afirmar nada de lo
- * que no se miró.
+ * Sin muestras devuelve `false` (no decide): no se puede afirmar nada de lo que
+ * no se miró.
  */
 export function streamEvidenceFailsGameSignal(
   samples: readonly StreamEvidenceSample[],
@@ -322,10 +296,7 @@ export function streamEvidenceFailsGameSignal(
     return false;
   }
 
-  return !samples.some(
-    (sample) =>
-      sample.status === "live_aoe4" || (sample.platform === "youtube" && sample.live),
-  );
+  return !samples.some((sample) => sample.live === true);
 }
 
 /**

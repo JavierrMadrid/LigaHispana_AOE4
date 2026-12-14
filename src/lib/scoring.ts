@@ -179,9 +179,11 @@ export const LEGACY_RULESET_VERSION = 3;
  * (`Match.streamExcludedAt`) ya no puede contar, así que el valor vigente en
  * `Setting["scoring.lastRun"]` pudo correr con el predicado anterior. Sin el
  * salto, el primer pase podría saltarse el recálculo y la exclusión no se
- * aplicaría.
+ * aplicaría. La **v7** es por el avance de racha de `imbatible` y `ansioso`:
+ * ahora el progreso usa la racha actual, así que hay que forzar un recálculo que
+ * reescriba el snapshot y el estado de progreso sin esperar a la siguiente partida.
  */
-export const SCORING_CACHE_VERSION = 6;
+export const SCORING_CACHE_VERSION = 7;
 
 /**
  * Etiqueta de la regla activa; aparece en `breakdown` y en la vista pública.
