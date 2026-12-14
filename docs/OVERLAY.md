@@ -100,8 +100,17 @@ esquinas. En OBS se puede mover o recortar como cualquier fuente.
 | Recálculo del torneo | Al final de cada pasada del sincronizador que trae algo nuevo (una cada **1-3 min**); pedir más a menudo no adelanta el dato. |
 | Pestaña oculta | El sondeo se pausa y se reanuda al volver a la escena. |
 | Primera carga | Se siembra sin animar. |
+| Catálogo y participantes | Se refrescan cada 20 sondeos (≈ 10 min), no en cada uno. |
 | Fallo de red | Reintento con espera creciente (30, 60 y 120 s) conservando los últimos datos. |
 | Feed de objetos | Se pide en cada sondeo, en paralelo con la clasificación. Si falla, no hay eventos de objeto nuevos y el resto de la tarjeta no cambia. |
+
+## Pendiente de revisar
+
+- **Participante aprobado con el overlay ya abierto**: si se aprueba a alguien mientras el overlay
+  está abierto, su fila puede aparecer con el `profileId` en lugar del alias (y sin bandera ni avatar)
+  hasta el siguiente refresco de participantes (hasta ~10 min), porque el ranking cae al id cuando no
+  está en el mapa. Recargar el overlay lo resuelve. Revisar cómo refrescar los participantes al
+  detectar en la clasificación un id que no está en el mapa, para no tener que recargar.
 
 ## Estados y errores
 
