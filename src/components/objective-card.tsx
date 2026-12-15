@@ -300,11 +300,6 @@ export function emptyMessage(option: ObjectiveOption): string {
   }
 }
 
-/** Por qué un aspirante no cobra todavía el objetivo. */
-export function ineligibleTag(option: ObjectiveOption): string {
-  return option.kind === "achievement" ? "en camino" : "no disputa";
-}
-
 function Chevron() {
   return (
     <svg

@@ -18,7 +18,6 @@ import {
 import {
   ContenderName,
   emptyMessage,
-  ineligibleTag,
   MapGaps,
 } from "@/components/objective-card";
 import { FamilyCivDetail } from "@/components/objective-family-detail";
@@ -370,9 +369,6 @@ function RankingRow({
             />
             {you ? <YouBadge /> : null}
           </span>
-          {!completed && option.kind === "competition" ? (
-            <span className="mt-0.5 block text-xs text-muted">{ineligibleTag(option)}</span>
-          ) : null}
         </span>
 
         {completed && !hasNoCap(option) ? (
