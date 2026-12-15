@@ -26,9 +26,9 @@ const FECHA = "2026-09-15T00:00:00.000Z";
 
 /**
  * Cortes inventados pero **monótonos y de la misma escala** que la ladder real: se
- * construyen hacia abajo desde `conqueror_3` en pasos de 100, así cada escalón vale
- * exactamente 100 de elo y las cuentas salen a mano. Lo que importa es la
- * aritmética de escalones, no el rating exacto.
+ * construyen hacia abajo desde `conqueror_3` en pasos de 100, así cada subdivisión
+ * vale exactamente 100 de elo y las cuentas salen a mano. Lo que importa es la
+ * aritmética de subdivisiones, no el rating exacto.
  */
 function cortes(nombre: string, tope = 3000, paso = 100): LadderCutoffs {
   return {
@@ -159,7 +159,7 @@ describe("readCutoffsTable — una caché vacía no es una caché de cortes", ()
 describe("readCutoffsTable — una fila mala tumba su ladder y solo la suya", () => {
   it("una subdivisión fuera del catálogo hace inservible la ladder entera", () => {
     // `plata_1` no existe: `subdivisionForRating` no la encontraría nunca, así que
-    // dejarla en la lista falsearía la comparación de escalones sin que nada fallara.
+    // dejarla en la lista falsearía la comparación de subdivisiones sin que nada fallara.
     const leidos = desdeJson({
       ladders: {
         rm_team: {
@@ -268,11 +268,11 @@ describe("subdivisionForRating", () => {
     expect(subdivisionForRating(RM_TEAM, 1600)?.rankLevel).toBe("silver_1");
   });
 
-  it("el índice que devuelve es la posición en el catálogo, que es lo que cuenta el escalón", () => {
-    // La condición de equipos no resta `rank_level`: divide el índice del catálogo
-    // entre tres para sacar el escalón, así que el `index` que sale de aquí tiene
-    // que ser el del catálogo (`conqueror_3` 0, `gold_1` 11, `bronze_1` 17) o "un
-    // escalón" significaría otra cosa.
+  it("el índice que devuelve es la posición en el catálogo, que es lo que cuenta la condición de equipos", () => {
+    // La condición de equipos compara directamente el índice del catálogo, que
+    // incluye el subrango, así que el `index` que sale de aquí tiene que ser el
+    // del catálogo (`conqueror_3` 0, `gold_1` 11, `bronze_1` 17) o la distancia en
+    // pasos significaría otra cosa.
     expect(subdivisionForRating(RM_TEAM, 3000)?.index).toBe(0);
     expect(subdivisionForRating(RM_TEAM, 1900)?.index).toBe(11);
     expect(subdivisionForRating(RM_TEAM, 1200)?.index).toBe(17);
@@ -287,8 +287,8 @@ describe("subdivisionForRating", () => {
 
   it("por debajo del último corte se recorta a la última subdivisión", () => {
     // Por debajo de bronce 1 la ladder no dice nada. Recortar solo puede **reducir**
-    // la diferencia de escalones en un caso patológico, y no cambia ninguna decisión
-    // cerca del umbral de dos.
+    // la diferencia de pasos en un caso patológico, y no cambia ninguna decisión
+    // cerca del umbral de seis.
     expect(subdivisionForRating(RM_TEAM, 1200)?.rankLevel).toBe("bronze_1");
     expect(subdivisionForRating(RM_TEAM, 0)?.rankLevel).toBe("bronze_1");
     expect(subdivisionForRating(RM_TEAM, -500)?.rankLevel).toBe("bronze_1");

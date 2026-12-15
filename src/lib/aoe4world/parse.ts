@@ -234,8 +234,8 @@ export function parseGame(value: unknown): Aoe4WorldGame | null {
  * Es la lectura de `rawJson.teams` desde el punto de vista de uno de sus
  * jugadores, y existe porque hay **dos** consumidores que necesitan exactamente
  * esto y ninguno puede leerlo por su cuenta sin volver a implementar el mismo
- * lector: la condición de equipos de `src/lib/ranked-match.ts` (compara el rating
- * de cada compañero con el del jugador) y la regla de compañero repetido de
+ * lector: la condición de equipos de `src/lib/ranked-match.ts` (compara las
+ * subdivisiones de todos los miembros del equipo entre sí) y la regla de compañero repetido de
  * `src/lib/alerts/compute.ts` (cuenta con quién coincide).
  *
  * Pasa por `parseGame()` y no por una lectura propia: ese lector ya acepta las dos

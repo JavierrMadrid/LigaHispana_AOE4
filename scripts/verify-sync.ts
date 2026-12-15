@@ -14,7 +14,7 @@ import { SUBDIVISION_RANK_LEVELS } from "@/lib/divisions";
 import { describeMode, describeTeamSize, teamSizesFromRawJson } from "@/lib/format";
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { AlertKind, AlertRule, ObjectiveLeadKind, PlayerStatus } from "@/generated/prisma/enums";
-import type { TeamTierContext } from "@/lib/ranked-match";
+import type { TeamBalanceContext } from "@/lib/ranked-match";
 import {
   historyComparator,
   readActionsSort,
@@ -91,12 +91,12 @@ const TEST_PROFILE_IDS = [
 
 /**
  * Contexto de equipos **sin cortes** con el que corren las comprobaciones puras de
- * este script: sin cortes cacheados la condición de compañeros no se puede
+ * este script: sin cortes cacheados la condición de equipos no se puede
  * comprobar, así que esas comprobaciones miden las otras seis condiciones. La
  * condición de equipos tiene la suya, más abajo y contra la base de datos, con unos
  * cortes sintéticos publicados en `Setting` a propósito.
  */
-const SIN_EQUIPOS: TeamTierContext = { profileId: SAMPLE_PROFILE_ID, cutoffs: null };
+const SIN_EQUIPOS: TeamBalanceContext = { profileId: SAMPLE_PROFILE_ID, cutoffs: null };
 
 /**
  * Los países de `paises.txt`, escritos aquí aparte a propósito: es la lista que la
@@ -1811,9 +1811,9 @@ async function runWindowChecks(
      *
      * Es la única de las siete que el `where` de Prisma no puede escribir, así que su
      * contraste es el que más importa: se publican unos cortes **sintéticos** de
-     * `rm_team` (100 de elo por subdivisión, 3 por división), se cuelgan del jugador
-     * de la ventana dos partidas de equipo —una con un compañero al mismo escalón y
-     * otra con uno a dos escalones— y se comprueba que las dos traducciones que sí
+     * `rm_team` (100 de elo por subdivisión), se cuelgan del jugador de la ventana
+     * dos partidas de equipo —una con una pareja a 5 pasos y otra a 6 o más— y se
+     * comprueba que las dos traducciones que sí
      * llevan la condición dicen lo mismo: el `UPDATE` de `Match.points` y el agregado
      * del motor (SQL) y `countsAsRanked()` (memoria). Con los cortes fuera, la misma
      * partida cuenta, que es la degradación acordada.
@@ -1822,7 +1822,7 @@ async function runWindowChecks(
      * terminar. Es el mismo trato que la ventana de fechas de arriba: la base es de
      * verdad y no puede quedar con valores de prueba.
      */
-    await check("la condición de equipos deja fuera una partida con un compañero desequilibrado", async () => {
+    await check("la condición de equipos deja fuera una partida con una pareja desequilibrada", async () => {
       const { countsAsRanked: cuentaFila } = await import("@/lib/ranked-match");
 
       const cortes = {
@@ -1859,8 +1859,8 @@ async function runWindowChecks(
         ],
       });
 
-      // 2100 es oro (escalón 3). 1900 es oro también (el subrango no cuenta) y 1000
-      // es bronce (escalón 5): dos escalones, la partida no puntúa.
+      // 2100 es `gold_3` (índice 9), 1900 es `gold_1` (índice 11: dos pasos, cuenta)
+      // y 1000 se recorta a `bronze_1` (índice 17: ocho pasos, no puntúa).
       const desequilibrada = {
         gameId: "9001020",
         playerId: jugador.id,
@@ -1914,11 +1914,11 @@ async function runWindowChecks(
         assert.ok(deEquipo !== undefined && equilibradaLeida !== undefined, "faltan las partidas");
 
         // El SQL: la desequilibrada se queda a 0 y la equilibrada puntúa.
-        assert.equal(deEquipo.points, 0, "un compañero a dos escalones deja la partida sin puntos");
+        assert.equal(deEquipo.points, 0, "una pareja a 6 o más pasos deja la partida sin puntos");
         assert.equal(
           equilibradaLeida.points,
           DEFAULT_RULESET.pointsPerWin,
-          "un compañero al mismo escalón no la toca",
+          "una pareja a 5 pasos o menos no la toca",
         );
 
         // La memoria: `countsAsRanked()` fila a fila dice lo mismo, con los cortes
@@ -3530,7 +3530,7 @@ async function runDatabaseChecks(): Promise<void> {
         where: { id: player.id },
         select: { registeredAt: true },
       });
-      const equipo: TeamTierContext = { profileId: player.profileId, cutoffs };
+      const equipo: TeamBalanceContext = { profileId: player.profileId, cutoffs };
       const filas = await db.match.findMany({
         where: { playerId: player.id },
         select: {

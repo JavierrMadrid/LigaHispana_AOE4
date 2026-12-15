@@ -20,7 +20,7 @@ import {
   type ScoringRuleset,
   type ScoringWindow,
 } from "@/lib/scoring";
-import type { TeamTierContext } from "@/lib/ranked-match";
+import type { TeamBalanceContext } from "@/lib/ranked-match";
 
 /**
  * El motor de puntos, en lo que se puede comprobar sin base de datos.
@@ -1181,11 +1181,11 @@ describe("computeEventBonuses: victorias dentro de un evento", () => {
 
 describe("qué cuenta como partida clasificatoria", () => {
   /**
-   * Contexto de equipos **sin cortes**: la condición de compañeros no se puede
+   * Contexto de equipos **sin cortes**: la condición de equipos no se puede
    * comprobar, así que estos casos miden las otras cinco. La condición de equipos
    * tiene sus propias comprobaciones en `ranked-match.test.ts`, que es donde vive.
    */
-  const SIN_EQUIPOS: TeamTierContext = { profileId: 9_000_001, cutoffs: null };
+  const SIN_EQUIPOS: TeamBalanceContext = { profileId: 9_000_001, cutoffs: null };
 
   // El `null` es el caso de toda la fila que ya estaba en la base cuando se añadió
   // `Player.registeredAt`: cuenta desde el principio de la ventana.

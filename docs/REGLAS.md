@@ -20,7 +20,7 @@ Definen la competición. No se pueden incumplir.
 | Se compite en la **ladder *ranked***: 1v1 y ranked por equipos. El *quick match*, las partidas personalizadas y el resto de modos no cuentan. | — |
 | Solo puntúa la partida **resuelta**: una en curso no cuenta. | — |
 | Solo cuentan las partidas **dentro de las fechas del torneo** y **posteriores a la inscripción** del jugador. | — |
-| **Equipos equilibrados**: una partida por equipos solo puntúa si ningún compañero está a **dos escalones o más** de división del jugador (por encima o por debajo). El escalón es la división, sin subrango. | — |
+| **Equipos equilibrados**: una partida por equipos solo puntúa si **ninguna pareja de miembros del mismo equipo está a 6 o más pasos de subdivisión** (distancia máxima permitida: 5). Se usa el **rating de team ranked** (no el de 1v1) y se evalúa todo el equipo entre sí; si hay una pareja a 6+, no cuenta para ningún miembro de ese equipo. El rival se evalúa aparte. Los subrangos I/II/III cuentan. | — |
 | Los puntos son **los del ruleset activo**: los puntos por victoria (hoy **2**) más los **objetivos activos** ([puntuación](./PUNTUACION.md), [objetivos](./OBJETIVOS.md)). | — |
 
 ### De participación

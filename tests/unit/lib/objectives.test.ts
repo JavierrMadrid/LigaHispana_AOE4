@@ -1175,9 +1175,10 @@ describe("snapshot de la vista de objetivos", () => {
     // summary), la v4 el de 94 (Vikingos y Escoceses), la v5 el de 120 con el
     // campo `pointsPerUnit` (familia `maestro`) y la v6 el de 122 con las familias
     // de hazañas `avance-relampago` y `tira-y-afloja`; la v7 cambió el valor de la
-    // racha actual en `imbatible` y `ansioso` y la v8 el orden de la cadena de
-    // desempate: un documento viejo se rechaza y la vista se recalcula en vivo, que
-    // es lo que evita publicar un reparto o un ranking desfasados.
+    // racha actual en `imbatible` y `ansioso`, la v8 el orden de la cadena de
+    // desempate y la v9 la regla de equipos equilibrados: un documento viejo se
+    // rechaza y la vista se recalcula en vivo, que es lo que evita publicar un
+    // reparto o un ranking desfasados.
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 1 }), RULESET_VERSION),
     ).toBeNull();
@@ -1199,7 +1200,10 @@ describe("snapshot de la vista de objetivos", () => {
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 7 }), RULESET_VERSION),
     ).toBeNull();
-    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(8);
+    expect(
+      readObjectivesSnapshotValue(snapshot({ snapshotVersion: 8 }), RULESET_VERSION),
+    ).toBeNull();
+    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(9);
   });
 
   it("un snapshot de otra versión de las reglas no vale", () => {

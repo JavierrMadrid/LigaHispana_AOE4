@@ -25,7 +25,7 @@ import {
 import type { NormalizedMatch } from "@/lib/aoe4world/normalize";
 import type { LadderCutoffsTable } from "@/lib/alerts/division-cutoffs";
 import { SUBDIVISION_RANK_LEVELS } from "@/lib/divisions";
-import type { ScoringWindow, TeamTierContext } from "@/lib/ranked-match";
+import type { ScoringWindow, TeamBalanceContext } from "@/lib/ranked-match";
 
 /**
  * La costura pura del contador `matchesCounted` del sincronizador.
@@ -35,8 +35,8 @@ import type { ScoringWindow, TeamTierContext } from "@/lib/ranked-match";
  * del jugador y el contexto de equipos (`profileId` y cortes). Aquí se comprueban
  * los bordes que deciden si una partida "cuenta como nueva para el torneo":
  * resuelta, dentro de la ventana y del corte de inscripción, de una familia que
- * puntúa y —en equipos— con los compañeros a un escalón o menos. El paso de "en
- * curso a resuelta" (que decide
+ * puntúa y —en equipos— con todas las parejas a 5 pasos de subdivisión o menos. El
+ * paso de "en curso a resuelta" (que decide
  * `persistMatches`/`reconcileUnfinishedMatches` sobre la fila guardada) necesita
  * base de datos y no se prueba aquí.
  */
@@ -51,12 +51,12 @@ const PERFIL = 9_000_001;
 const COMPAÑERO = 9_000_002;
 
 /** Sin cortes, la condición de equipos no se puede comprobar y la partida cuenta. */
-const SIN_CORTES: TeamTierContext = { profileId: PERFIL, cutoffs: null };
+const SIN_CORTES: TeamBalanceContext = { profileId: PERFIL, cutoffs: null };
 
 /**
  * Cortes inventados pero **monótonos y de la misma escala** que la ladder real: se
- * construyen hacia abajo desde `conqueror_3` en pasos de 100, así cada escalón vale
- * exactamente 100 de elo y las cuentas salen a mano.
+ * construyen hacia abajo desde `conqueror_3` en pasos de 100, así cada subdivisión
+ * vale exactamente 100 de elo y las cuentas salen a mano.
  */
 const CORTES: LadderCutoffsTable = {
   rm_team: {
@@ -71,7 +71,7 @@ const CORTES: LadderCutoffsTable = {
   },
 };
 
-const CON_CORTES: TeamTierContext = { profileId: PERFIL, cutoffs: CORTES };
+const CON_CORTES: TeamBalanceContext = { profileId: PERFIL, cutoffs: CORTES };
 
 /** Payload de una partida de equipo con este jugador y un compañero, con ratings. */
 function payloadEquipo(propio: number, companero: number): JsonInput {
@@ -170,34 +170,32 @@ describe("countTournamentMatches", () => {
     expect(countTournamentMatches(matches, ruleset, null, SIN_CORTES)).toBe(2);
   });
 
-  it("con cortes, no cuenta una partida de equipo con un compañero a dos escalones", () => {
-    // Con estos cortes (100 de elo por escalón de subdivisión, 3 por división) el
-    // oro va del índice 9 al 11, la plata del 12 al 14 y el bronce del 15 al 17:
-    // 2100 es oro, 1799 plata (un escalón: cuenta), y 1599 bronce y 2700 diamante
-    // están a dos (no cuenta).
+  it("con cortes, cuenta con 5 pasos de subdivisión y excluye con 6", () => {
+    // Con estos cortes (100 de elo por subdivisión) 2200 es Platino 1 (índice 8),
+    // 2700 Diamante 3 (3) y 2800 Conquistador 1 (2): 5 pasos cuenta y 6 no.
     const deEquipo = (propio: number, companero: number) =>
       match({ mode: "rm_team", rawJson: payloadEquipo(propio, companero) });
 
     expect(
-      countTournamentMatches([deEquipo(2100, 1799)], ruleset, null, CON_CORTES),
-      "a un escalón cuenta",
+      countTournamentMatches([deEquipo(2200, 2700)], ruleset, null, CON_CORTES),
+      "a 5 pasos cuenta",
     ).toBe(1);
     expect(
-      countTournamentMatches([deEquipo(2100, 1799)], ruleset, null, SIN_CORTES),
+      countTournamentMatches([deEquipo(2200, 2700)], ruleset, null, SIN_CORTES),
       "y sin cortes también, porque no se puede comprobar",
     ).toBe(1);
     expect(
-      countTournamentMatches([deEquipo(2100, 1599)], ruleset, null, CON_CORTES),
-      "a dos escalones por abajo no cuenta",
+      countTournamentMatches([deEquipo(2200, 2800)], ruleset, null, CON_CORTES),
+      "a 6 pasos por arriba no cuenta",
     ).toBe(0);
     expect(
-      countTournamentMatches([deEquipo(2100, 2700)], ruleset, null, CON_CORTES),
-      "y a dos por arriba tampoco",
+      countTournamentMatches([deEquipo(2100, 1599)], ruleset, null, CON_CORTES),
+      "ni a 6 por abajo",
     ).toBe(0);
   });
 
   it("sin cortes la condición de equipos no se puede comprobar y la partida cuenta", () => {
-    const deEquipo = match({ mode: "rm_team", rawJson: payloadEquipo(2100, 1500) });
+    const deEquipo = match({ mode: "rm_team", rawJson: payloadEquipo(2800, 2200) });
 
     expect(countTournamentMatches([deEquipo], ruleset, null, CON_CORTES)).toBe(0);
     expect(countTournamentMatches([deEquipo], ruleset, null, SIN_CORTES)).toBe(1);

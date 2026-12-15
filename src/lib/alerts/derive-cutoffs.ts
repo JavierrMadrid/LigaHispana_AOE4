@@ -308,7 +308,7 @@ async function minRatingOf(
  *
  * **Se niega a devolver cortes incompletos**: si alguna subdivisión no aparece en
  * la ladder, lanza. Es la única forma de que un hueco no se convierta en una
- * cuenta de escalones falseada, y una ladder de decenas de miles de jugadores
+ * cuenta de pasos de subdivisión falseada, y una ladder de decenas de miles de jugadores
  * tiene las dieciocho subdivisiones de sobra.
  */
 export async function deriveLadderCutoffs(options: DeriveCutoffsOptions): Promise<LadderCutoffs> {

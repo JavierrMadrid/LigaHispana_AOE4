@@ -260,8 +260,9 @@ export default async function ScoringPage() {
               <li>
                 <Check size={16} aria-hidden="true" />
                 <span>
-                  En las partidas por equipos, ningún compañero está a dos
-                  escalones o más de división del jugador.
+                  En las partidas por equipos, ninguna pareja del mismo equipo
+                  está a seis o más pasos de subdivisión (se permiten hasta
+                  cinco).
                 </span>
               </li>
               <li>
@@ -271,10 +272,16 @@ export default async function ScoringPage() {
             </ul>
 
             <p>
-              El escalón es la división (bronce, plata, oro, platino, diamante o
-              conquistador), sin el subrango I/II/III. Así, un jugador en oro
-              cuenta con compañeros en plata, oro o platino, y no con uno en
-              bronce ni con uno en diamante.
+              Se usa el <strong>rating de team ranked</strong> de cada jugador,
+              no el de 1vs1. Se evalúa el equipo entero entre sí: la distancia
+              máxima permitida entre dos miembros cualesquiera es de{" "}
+              <strong>cinco pasos de subdivisión</strong>; una pareja a{" "}
+              <strong>seis pasos o más</strong> (dos divisiones completas) deja
+              la partida sin contar para todo ese equipo. El rival se evalúa
+              aparte: puede contar aunque el otro no. Los pasos se cuentan por
+              subdivisión, incluyendo los subrangos I/II/III: Platino 1 con
+              Diamante 3 son cinco pasos y cuenta; Platino 1 con Conquistador 1
+              son seis y no cuenta.
             </p>
 
             <p className="scoring-note">

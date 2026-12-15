@@ -55,6 +55,28 @@
 .league-rules #normas > p:last-child {
   font-size: 14px;
 }
+/* Inciso de aclaración: una excepción que no es la norma general y se lee
+   fuera del flujo normal. Relleno propio y filete dorado a la izquierda; sin
+   sombra, como el resto de la cara pública. */
+.league-rules .rules-callout {
+  margin-top: 6px;
+  padding: 14px 18px;
+  border-inline-start: 2px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in oklab, var(--accent) 7%, var(--surface));
+  color: color-mix(in oklab, var(--foreground) 78%, var(--muted));
+  font-size: 14px;
+  font-style: italic;
+  line-height: 1.7;
+}
+.league-rules .rules-reading .rules-callout p {
+  line-height: inherit;
+}
+@media (max-width: 640px) {
+  .league-rules .rules-callout {
+    padding: 12px 14px;
+  }
+}
 .league-rules .league-doc a:focus-visible,
 .league-rules .league-doc summary:focus-visible {
   outline: 2px solid var(--accent);

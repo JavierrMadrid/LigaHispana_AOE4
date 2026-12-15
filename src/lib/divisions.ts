@@ -64,8 +64,8 @@ export function divisionFromRankLevel(rankLevel: string | null): DivisionId | nu
  *
  * El orden real de AoE4World va del 3 al 1 dentro de cada división y de
  * conquistador a bronce entre divisiones, y es el que hace falta para contar
- * "escalones": desde `gold_3`, tres escalones abajo es `silver_3` o inferior;
- * desde `gold_1`, tres escalones abajo es `silver_1` o inferior (los dos
+ * pasos de subdivisión: desde `gold_3`, tres pasos abajo es `silver_3` o
+ * inferior; desde `gold_1`, tres pasos abajo es `silver_1` o inferior (los dos
  * ejemplos están verificados con el cliente).
  *
  * Se escribe **entero y a mano**, y no se deduce de `DIVISIONS`, porque el paso
@@ -73,11 +73,10 @@ export function divisionFromRankLevel(rankLevel: string | null): DivisionId | nu
  * está en ningún otro sitio del proyecto: `DIVISIONS` solo sabe los seis
  * prefijos. Derivar el orden de una lista de prefijos sería inventar el dato.
  *
- * Comparar escalones es legítimo porque las subdivisiones son **globales**: el
- * motor de alertas traduce el rating del jugador y la media de la partida a la
- * misma escala de 18 subdivisiones, y lo único que cambia entre ladders es
- * **dónde cae el corte de rating** de cada subdivisión, que es lo que guarda
- * `Setting["alerts.divisionCutoffs"]`.
+ * Comparar subdivisiones es legítimo porque son **globales**: el motor de
+ * puntuación traduce el rating de cada miembro del equipo a la misma escala de 18
+ * subdivisiones con los cortes de `Setting["alerts.divisionCutoffs"]`, y lo único
+ * que cambia entre ladders es **dónde cae el corte de rating** de cada subdivisión.
  */
 export const SUBDIVISION_RANK_LEVELS = [
   "conqueror_3",
@@ -121,6 +120,8 @@ export function subdivisionIndex(rankLevel: string | null): number | null {
  * Se **deriva** de las dos listas y no se escribe a mano: si mañana el catálogo
  * cambia de tres subrangos por división, el escalón lo sigue (`divisions.ts` es el
  * único sitio donde vive el orden del catálogo). Con las listas de hoy son 18 / 6.
+ * La condición de equipos no usa esta constante para comparar: cuenta pasos de
+ * subdivisión (incluido el subrango).
  */
 export const SUBDIVISIONS_PER_DIVISION = SUBDIVISION_RANK_LEVELS.length / DIVISIONS.length;
 
@@ -130,10 +131,10 @@ export const SUBDIVISIONS_PER_DIVISION = SUBDIVISION_RANK_LEVELS.length / DIVISI
  * Recibe el índice de `subdivisionIndex()` o el que devuelve
  * `subdivisionForRating()`, y devuelve `0` para conquistador … `5` para bronce,
  * que es el orden del catálogo fuerte → débil de `SUBDIVISION_RANK_LEVELS` (y el
- * contrario del de `DIVISIONS`, que va de bronce a conquistador). Ignorar el
- * subrango es justo el punto: `gold_3` y `gold_1` son el **mismo** escalón, y
- * comparar escalones es lo que decide la condición de equipos de
- * `src/lib/ranked-match.ts`.
+ * contrario del de `DIVISIONS`, que va de bronce a conquistador). Agrupa por
+ * división sin subrango (`gold_3` y `gold_1` comparten escalón); la condición de
+ * equipos de `src/lib/ranked-match.ts` ya no compara escalones, sino pasos de
+ * subdivisión (índice de `SUBDIVISION_RANK_LEVELS`), porque el subrango cuenta.
  */
 export function divisionTier(index: number): number {
   return Math.floor(index / SUBDIVISIONS_PER_DIVISION);

@@ -4,7 +4,7 @@ import { PlayerStatus } from "@/generated/prisma/enums";
 import { getAoe4WorldConfig } from "@/lib/aoe4world/env";
 import { db } from "@/lib/db";
 import { readEditionConfig } from "@/lib/edition";
-import { countsWithinWindow, rankedMatchWhere, teammatesWithinTier } from "@/lib/ranked-match";
+import { countsWithinWindow, rankedMatchWhere, teamWithinSubdivisionDistance } from "@/lib/ranked-match";
 import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
 import { computePlayerAlerts, type AlertMatch, type AlertPlayer, type OpenStreak } from "./compute";
 import type { LadderCutoffsTable } from "./division-cutoffs";
@@ -238,7 +238,7 @@ async function evaluatePlayers(
   //
   // **Y la condición de equipos tampoco cabe** en un `where` de Prisma (necesita
   // `rawJson` y los cortes), así que se aplica aquí, con la **misma** función que
-  // aplica el motor de puntos (`teammatesWithinTier()`): el motor de alertas tiene
+  // aplica el motor de puntos (`teamWithinSubdivisionDistance()`): el motor de alertas tiene
   // que ver exactamente las partidas que puntúan, ni una más ni una menos. Sin
   // cortes cacheados la partida cuenta, que es lo que hace también el motor.
   const rows: MatchRow[] = await db.match.findMany({
@@ -289,7 +289,7 @@ async function evaluatePlayers(
     // entrada; sin ella la partida contaría, que es la degradación de siempre.
     return (
       profileId === undefined ||
-      teammatesWithinTier(row.rawJson, row.mode, {
+      teamWithinSubdivisionDistance(row.rawJson, row.mode, {
         profileId,
         cutoffs: context.cutoffs,
       })

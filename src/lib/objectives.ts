@@ -287,9 +287,12 @@ export type ObjectiveView = {
  * y mostraría el valor viejo hasta el siguiente recálculo. La v8 tampoco cambia
  * la forma, pero invalida los snapshots anteriores porque cambia la cadena de
  * desempate de los objetivos: la antigüedad pasa por delante de las victorias
- * totales y un snapshot v7 conservaba el ranking con el orden viejo.
+ * totales y un snapshot v7 conservaba el ranking con el orden viejo. La v9 tampoco
+ * cambia la forma, pero invalida el snapshot por la nueva regla de equipos
+ * equilibrados: cambia qué partidas cuentan y por tanto los valores y rankings de
+ * los objetivos; un snapshot v8 se rechaza para recalcular en vivo.
  */
-export const OBJECTIVES_SNAPSHOT_VERSION = 8;
+export const OBJECTIVES_SNAPSHOT_VERSION = 9;
 
 /**
  * La vista de objetivos tal y como se guarda: `ObjectiveView` más la marca de forma
@@ -1043,7 +1046,7 @@ export type ObjectiveMatchRow = {
  * y el agregado de la clasificación (`src/lib/ranked-match.ts`). Así los
  * objetivos cuentan exactamente las mismas partidas que las victorias, incluido el
  * **corte de inscripción**, el final de la ventana, la marca de revertida y la
- * condición de compañeros de las partidas de equipo. Los cortes rating →
+ * condición de equipos de las partidas de equipo. Los cortes rating →
  * subdivisión que esa última necesita los recibe **como argumento**: este módulo no
  * lee `Setting` (los lee `scoring.ts`, una vez por pasada, igual que el ruleset).
  *

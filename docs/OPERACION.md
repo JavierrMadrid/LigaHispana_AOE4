@@ -1112,7 +1112,7 @@ npm run alerts:cutoffs -- --show
 - **Idempotente**: `createMany({ skipDuplicates: true })` sobre `dedupeKey`; repetirlo no crea nada.
 - **Dos reglas retiradas**: `TEAMMATE_ELO_GAP` (brecha de elo) y `LOW_DIVISION_TEAM_GAME` (equipo en
   una división muy distinta) **ya no se calculan**: su caso pasó a ser la condición de equipo de la
-  puntuación (una partida con un compañero a dos escalones o más no cuenta, ver
+  puntuación (una partida por equipos con una pareja a 6 o más pasos de subdivisión no cuenta, ver
   [`PUNTUACION.md`](./PUNTUACION.md)). Sus valores del enum, sus etiquetas y sus frases se quedan
   porque hay filas históricas de `Alert` en la tabla, y las que caen en la edición activa se siguen
   pintando.
@@ -1991,7 +1991,7 @@ npm run db:cron                  # programa el reloj cada minuto
   formulario no tiene lista de países.
 - `db:window` publica `window` en `scoring.ruleset`. Sin ella la clasificación puntúa con las fechas
   de prueba del código y puede congelarse en silencio al llegar la fecha `to`.
-- `alerts:cutoffs` deriva los cortes de división de la condición de equipo. Sin ellos la condición no
+- `alerts:cutoffs` deriva los cortes de subdivisión de la condición de equipo. Sin ellos la condición no
   se aplica (las partidas de equipo cuentan) y el rastro del recálculo lo avisa: no rompe nada, pero
   el torneo puntuaría de más.
 - `backfill:objective-leads` es una herramienta manual para reconstruir el historial de liderazgos

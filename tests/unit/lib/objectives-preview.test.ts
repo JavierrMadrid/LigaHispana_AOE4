@@ -94,7 +94,7 @@ describe("previsualización de objetivos sin base de datos", () => {
     expect(objectives.options.some((option) => option.ranking.some((contender) => contender.value === 0 && !contender.eligible))).toBe(true);
     const activity = objectives.options.find((option) => option.id === "loco-por-ganar")!;
     const longName = standings!.find((player) => player.name.startsWith("Doña Leonor"))!;
-    // Su histórico contiene 80 partidas, tres excluidas por compañeros a dos escalones.
+    // Su histórico contiene 80 partidas, tres excluidas por la condición de equipos (pareja a 6 o más pasos).
     expect(activity.ranking.find((contender) => contender.profileId === longName.profileId)?.value).toBe(77);
     const noSummary = standings!.find((player) => player.name === "Baluarte")!;
     for (const id of ["ansioso", "avance-relampago-feudal", "avance-relampago-castillos", "avance-relampago-imperial", "defensor-del-pueblo"]) {

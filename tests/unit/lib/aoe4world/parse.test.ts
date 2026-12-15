@@ -189,7 +189,7 @@ describe("parseGame", () => {
     expect(parseGame({ ...MINIMO, average_rating: 1_610 })?.averageRating).toBe(1_610);
     expect(parseGame({ ...MINIMO, average_rating: "1610" })?.averageRating).toBe(1_610);
     // Sin el campo o con algo ilegible queda `null`, que es un hueco de datos y no
-    // un cero: `0` sería un rating real y con él se podrían contar escalones
+    // un cero: `0` sería un rating real y con él se podrían contar pasos de subdivisión
     // inventados.
     expect(parseGame({ ...MINIMO, average_rating: null })?.averageRating).toBeNull();
     expect(parseGame({ ...MINIMO, average_rating: "alto" })?.averageRating).toBeNull();

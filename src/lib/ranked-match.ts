@@ -4,7 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { MatchResult } from "@/generated/prisma/enums";
 import { subdivisionForRating, type LadderCutoffsTable } from "@/lib/alerts/division-cutoffs";
 import { parseTeamView } from "@/lib/aoe4world/parse";
-import { SUBDIVISIONS_PER_DIVISION, divisionTier, subdivisionIndex } from "@/lib/divisions";
+import { subdivisionIndex } from "@/lib/divisions";
 import { isRecord } from "@/lib/json";
 
 /**
@@ -35,10 +35,11 @@ import { isRecord } from "@/lib/json";
  *    solo existe si la ventana tiene fin).
  * 5. La partida **no está revertida** (`Match.revertedAt IS NULL`), que es la
  *    marca que pone el panel de admin para que una partida deje de puntuar.
- * 6. En una partida **por equipos**, ningún compañero está a **dos escalones o
- *    más** del jugador (`teammatesWithinTier()`): la partida cuenta solo si el
- *    equipo está equilibrado, y se compara cada compañero con el jugador, nunca
- *    los compañeros entre sí.
+ * 6. En una partida **por equipos**, ningún par de miembros del mismo equipo
+ *    está a **6 o más pasos de subdivisión** (`teamWithinSubdivisionDistance()`):
+ *    se evalúa el equipo entero entre sí, los subrangos I/II/III cuentan y una
+ *    pareja desequilibrada excluye la partida para todos los miembros de ese
+ *    equipo (el rival se evalúa aparte). La distancia máxima permitida es 5.
  * 7. La partida no está **excluida por falta de directo**
  *    (`Match.streamExcludedAt IS NULL`, issue 294): con el modo streamers
  *    activo, el worker marca las partidas de un aprobado con canal en las que
@@ -67,17 +68,19 @@ import { isRecord } from "@/lib/json";
  * subdivisión (`Setting["alerts.divisionCutoffs"]`), y un `where` de Prisma no lee
  * ni un JSON ni un `Setting`: compara campos con valores. Por eso **no está** en
  * `rankedMatchWhere()`, que la documenta como lo que es, y sus consumidores
- * filtran después en memoria con `teammatesWithinTier()` —es lo que hacen
- * `alerts/evaluate.ts` y `sync.ts`—. Las otras dos traducciones la llevan
- * completas: el SQL la resuelve sobre el propio `jsonb` (`teammatesWithinTierSql()`)
- * y `countsAsRanked()` con el lector de payload de `aoe4world/parse.ts`.
+ * filtran después en memoria con `teamWithinSubdivisionDistance()` —es lo que
+ * hacen `alerts/evaluate.ts` y `sync.ts`—. Las otras dos traducciones la llevan
+ * completas: el SQL la resuelve sobre el propio `jsonb`
+ * (`teamWithinSubdivisionDistanceSql()`) y `countsAsRanked()` con el lector de
+ * payload de `aoe4world/parse.ts`.
  *
  * ## La condición de equipos degrada hacia "cuenta"
  *
  * Todo lo que impida demostrar que el equipo está desequilibrado —un payload que
- * no se puede leer, un rating ausente o no numérico, el jugador fuera de `teams`,
- * o no tener los cortes de esa familia— deja la partida **contando**: no se puede
- * acusar a nadie con un dato que no existe. La ausencia de cortes se avisa, además,
+ * no se puede leer, el jugador fuera de `teams`, que no haya al menos una pareja
+ * con ratings numéricos, o no tener los cortes de esa familia— deja la partida
+ * **contando**: no se puede acusar a nadie con un dato que no existe. Los miembros
+ * sin rating numérico no participan en el cálculo. La ausencia de cortes se avisa, además,
  * en el rastro del recálculo (`Setting["scoring.lastRun"]`, ver `recomputeScores()`),
  * porque ahí es un hueco de configuración de todo el torneo, no de una partida.
  *
@@ -103,7 +106,7 @@ import { isRecord } from "@/lib/json";
  * marca de falta de directo también se queda fuera de `classificatoryWhere()`:
  * el historial la lista con 0 puntos, como una revertida, y el motor no la cuenta.
  * Lo que puntúa lo dicen `Match.points` y la clasificación. La **sexta** sigue la
- * misma regla de producto: una partida de equipo con un compañero a dos escalones
+ * misma regla de producto: una partida de equipo con una pareja a 6 o más pasos de subdivisión
  * **se queda listada** con 0 puntos en `/admin/historial`
  * (`classificatoryWhere()` no puede expresarla, así que ahí tampoco se filtra),
  * porque es el recorrido del jugador igual que una revertida.
@@ -601,14 +604,16 @@ export function formatMadridLocalInstant(iso: string): string | null {
 /* -------------------------------------------------------------------------- */
 
 /**
- * El escalón máximo que puede separar al jugador de cada compañero.
+ * La distancia máxima permitida entre dos miembros cualesquiera del mismo equipo,
+ * en pasos de subdivisión (índice de `SUBDIVISION_RANK_LEVELS`).
  *
- * `1` significa "un escalón o menos": dos o más (en cualquiera de los dos
- * sentidos) dejan la partida fuera. Es la única magnitud de la condición que no
- * sale de configuración, y por eso vive en una constante que usan **las dos**
- * traducciones que pueden aplicarla, en vez de repetirse en el SQL y en el JS.
+ * `5` permite, por ejemplo, Platino 1 con Diamante 3; `6` o más (dos divisiones
+ * completas o más) dejan la partida fuera para todo el equipo. Es la única
+ * magnitud de la condición que no sale de configuración, y por eso vive en una
+ * constante que usan **las dos** traducciones que pueden aplicarla, en vez de
+ * repetirse en el SQL y en el JS.
  */
-const MAX_TEAMMATE_TIER_DISTANCE = 1;
+const MAX_TEAM_SUBDIVISION_DISTANCE = 5;
 
 /**
  * Lo que hace falta para aplicar la condición de equipos a las partidas de **un**
@@ -620,7 +625,7 @@ const MAX_TEAMMATE_TIER_DISTANCE = 1;
  * cacheado) y porque el sitio donde se olvida una es justo donde se olvidaría la
  * otra.
  */
-export type TeamTierContext = {
+export type TeamBalanceContext = {
   /** `Player.profileId` del dueño de la partida. */
   profileId: number;
   /**
@@ -632,7 +637,7 @@ export type TeamTierContext = {
 };
 
 /**
- * ¿Ningún compañero está a dos escalones o más del jugador?
+ * ¿El equipo del jugador está dentro de la distancia máxima de subdivisiones?
  *
  * Es la condición de equipos en memoria, y la comparten `countsAsRanked()` (la
  * comprobación de una partida suelta) y el filtro del motor de alertas
@@ -640,27 +645,32 @@ export type TeamTierContext = {
  * Por eso está exportada y no enterrada en `countsAsRanked()`: el motor de alertas
  * no puede reimplementarla sin arriesgarse a discrepar del de puntos.
  *
+ * Se evalúa **todo el equipo entre sí**, no solo cada compañero contra el jugador:
+ * si cualquier pareja de miembros con rating numérico está a más de
+ * `MAX_TEAM_SUBDIVISION_DISTANCE` pasos de subdivisión, la partida no cuenta para
+ * ningún miembro de ese equipo. La distancia en una dimensión se comprueba con el
+ * rango (máximo índice menos mínimo), que es la mayor diferencia entre dos
+ * miembros. El índice es el de `SUBDIVISION_RANK_LEVELS`, así que los subrangos
+ * I/II/III cuentan: `gold_3` y `gold_1` son dos pasos distintos.
+ *
  * | Qué falta | Qué hace |
  * |---|---|
  * | Sin cortes cacheados, o sin los de esta familia | `true`: no se puede demostrar la infracción |
  * | `rawJson` ilegible, o el jugador no está en ningún equipo | `true` |
- * | Sin rating del jugador, o sin rating del compañero | `true` |
- *
- * Se compara **cada compañero con el jugador** y nunca los compañeros entre sí, y
- * el escalón ignora el subrango: `gold_3` y `gold_1` son el mismo escalón, así que
- * un compañero en oro siempre está a cero escalones sea cual sea su subrango.
+ * | Miembro sin rating numérico (o sin subdivisión resoluble) | No entra en el cálculo |
+ * | Menos de dos miembros con rating resoluble | `true`: no hay pareja que comparar |
  *
  * La familia se busca por `mode` (`Match.mode` ya viene resuelto a `rm_team` para
  * 2v2/3v3/4v4) y no por el literal de `leaderboard`: los cortes se cachean por
  * familia, así que un `rm_3v3` indexado por su literal se quedaría sin cortes.
  *
- * Una partida de 1v1 no tiene compañeros, así que la condición se cumple sola sin
- * necesidad de comprobar el modo.
+ * Una partida de 1v1 no tiene parejas dentro del equipo, así que la condición se
+ * cumple sola sin necesidad de comprobar el modo.
  */
-export function teammatesWithinTier(
+export function teamWithinSubdivisionDistance(
   rawJson: unknown,
   mode: string | null,
-  context: TeamTierContext,
+  context: TeamBalanceContext,
 ): boolean {
   const ladder = context.cutoffs === null || mode === null ? undefined : context.cutoffs[mode];
 
@@ -670,30 +680,41 @@ export function teammatesWithinTier(
 
   const team = parseTeamView(rawJson, context.profileId);
 
-  if (team === null || team.self === null || team.self.rating === null) {
+  if (team === null || team.self === null) {
     return true;
   }
 
-  const propia = subdivisionForRating(ladder, team.self.rating);
+  let minIndex: number | null = null;
+  let maxIndex: number | null = null;
+  let ratedMembers = 0;
 
-  if (propia === null) {
-    return true;
-  }
-
-  const escalonPropio = divisionTier(propia.index);
-
-  return team.teammates.every((mate) => {
-    if (mate.rating === null) {
-      return true;
+  for (const member of [team.self, ...team.teammates]) {
+    if (member.rating === null) {
+      continue;
     }
 
-    const suya = subdivisionForRating(ladder, mate.rating);
+    const subdivision = subdivisionForRating(ladder, member.rating);
 
-    return (
-      suya === null ||
-      Math.abs(divisionTier(suya.index) - escalonPropio) <= MAX_TEAMMATE_TIER_DISTANCE
-    );
-  });
+    if (subdivision === null) {
+      continue;
+    }
+
+    ratedMembers += 1;
+
+    if (minIndex === null || subdivision.index < minIndex) {
+      minIndex = subdivision.index;
+    }
+
+    if (maxIndex === null || subdivision.index > maxIndex) {
+      maxIndex = subdivision.index;
+    }
+  }
+
+  if (ratedMembers < 2 || minIndex === null || maxIndex === null) {
+    return true;
+  }
+
+  return maxIndex - minIndex <= MAX_TEAM_SUBDIVISION_DISTANCE;
 }
 
 /** Un corte de una familia, ya reducido a lo que el predicado SQL necesita. */
@@ -707,7 +728,7 @@ type SqlCutoff = {
  * Los cortes cacheados, resueltos a `{ index, minRating }` por familia.
  *
  * El `index` es el del catálogo (`subdivisionIndex()`), **no** la posición en la
- * lista: así el SQL y `subdivisionForRating()` cuentan el mismo escalón aunque el
+ * lista: así el SQL y `subdivisionForRating()` usan el mismo índice de subdivisión aunque el
  * documento guardado viniera con huecos. Las filas cuyo `rankLevel` no resuelve
  * —que `readCutoffsTable()` ya descarta al leer, así que aquí no debería haber
  * ninguna— se caen; con menos cortes, el peor caso es que la partida cuente.
@@ -735,50 +756,55 @@ function gamePlayerSql(alias: string): Prisma.Sql {
   return Prisma.sql`coalesce(${Prisma.raw(alias)} -> 'player', ${Prisma.raw(alias)})`;
 }
 
-/** El escalón al que cae `rating` con los cortes `ladder`, como expresión SQL. */
-function tierSql(rating: Prisma.Sql, ladder: Prisma.Sql): Prisma.Sql {
-  // Réplica de `subdivisionForRating()` + `divisionTier()`: el corte **más fuerte**
-  // cuyo `minRating` no supera el rating y, si ninguno lo alcanza (un rating por
-  // debajo del último corte), el más débil. El `coalesce` es ese recorte.
-  return Prisma.sql`(
-    coalesce(
-      (select min((c ->> 'index')::int) from jsonb_array_elements(${ladder}) as c
-        where (c ->> 'minRating')::numeric <= ${rating}),
-      (select max((c ->> 'index')::int) from jsonb_array_elements(${ladder}) as c)
-    ) / ${SUBDIVISIONS_PER_DIVISION}
+/** El índice de subdivisión al que cae `rating` con los cortes `ladder`, como expresión SQL. */
+function subdivisionIndexSql(rating: Prisma.Sql, ladder: Prisma.Sql): Prisma.Sql {
+  // Réplica de `subdivisionForRating()`: el corte **más fuerte** cuyo `minRating`
+  // no supera el rating y, si ninguno lo alcanza (un rating por debajo del último
+  // corte), el más débil. El `coalesce` es ese recorte. El índice es el de
+  // `SUBDIVISION_RANK_LEVELS`, sin dividir por división: los subrangos cuentan.
+  return Prisma.sql`coalesce(
+    (select min((c ->> 'index')::int) from jsonb_array_elements(${ladder}) as c
+      where (c ->> 'minRating')::numeric <= ${rating}),
+    (select max((c ->> 'index')::int) from jsonb_array_elements(${ladder}) as c)
   )`;
 }
 
 /**
  * La condición de equipos como predicado SQL, sobre `Match.rawJson`.
  *
- * Localiza el equipo que contiene a `playerTable."profileId"`, compara el escalón
- * de **cada** compañero con el del jugador y devuelve el predicado que los excluye
- * si alguno dista más de `MAX_TEAMMATE_TIER_DISTANCE`.
+ * Localiza el equipo que contiene a `playerTable."profileId"` y lo evalúa entero:
+ * si hay una pareja de miembros con rating numérico a más de
+ * `MAX_TEAM_SUBDIVISION_DISTANCE` pasos de subdivisión, el predicado excluye la
+ * partida para ese jugador (y, como cada fila se evalúa con su propio equipo, para
+ * todos los miembros de ese equipo; el rival se evalúa por separado). La distancia
+ * máxima entre dos miembros es el rango de índices (máximo menos mínimo), así que
+ * basta con `max - min`.
  *
  * Todo está escrito para que lo que no se puede leer **no excluya**:
  *
  * - `jsonb_typeof(...) = 'array'` en los dos niveles de `teams` (un payload con
- *   `teams: "esto no es una lista"` no puede reventar la consulta) y `coalesce(f,
- *   '[]'::jsonb)` para que un equipo que no es una lista no aporte jugadores.
+ *   `teams: "esto no es una lista"` no puede reventar la consulta) y un
+ *   `case ... else '[]'::jsonb` para que un equipo que no es una lista no aporte
+ *   jugadores.
  * - La forma de cada jugador se acepta envuelta en `player` o plana, igual que
  *   `parse.ts`; un elemento que no sea objeto deja `->>` en `null` sin error.
- * - Solo se compara un rating con `jsonb_typeof(...) = 'number'`, así que un
- *   `rating: null`, ausente o de texto **no** participa en la comparación.
- * - El propio jugador se identifica por `profile_id` como texto (nunca se castea a
- *   número, que reventaría con un payload raro) y los elementos sin `profile_id`
- *   cuentan como compañeros: no saber quién es no es motivo para excluir.
+ * - Solo participan ratings numéricos (número JSON o cadena numérica, la misma
+ *   tolerancia que `parseGamePlayer()`), así que un `rating: null`, ausente o de
+ *   texto no numérico no entra en el cálculo; si no queda una pareja con ratings
+ *   conocidos, `ratedCount < 2` y la partida cuenta.
+ * - El equipo del jugador se identifica por `profile_id` como texto (nunca se
+ *   castea a número, que reventaría con un payload raro). Si el jugador no aparece
+ *   en ningún equipo, no hay ningún equipo que excluir y la partida cuenta.
  * - La caché se busca por la familia de la partida (`mode`); si esa familia no está
  *   o la partida no tiene familia, **cuenta**: el `or` del principio del predicado
  *   es la degradación, y por eso no puede escribirse al revés.
- * - Si el jugador no está en ningún equipo, o no tiene rating, tampoco se excluye.
  * - Sin cortes cacheados (o sin los de la familia de esta partida) el predicado es
  *   `null` (no se añade nada a la consulta) y la partida cuenta.
  *
- * Un partido de 1v1 tiene un jugador por equipo, así que no tiene compañeros y la
+ * Un partido de 1v1 tiene un jugador por equipo, así que no hay pareja y la
  * condición se cumple sola: no hace falta comprobar el modo.
  */
-function teammatesWithinTierSql(
+function teamWithinSubdivisionDistanceSql(
   matchTable: Prisma.Sql,
   playerTable: Prisma.Sql,
   cutoffs: LadderCutoffsTable | null,
@@ -791,30 +817,41 @@ function teammatesWithinTierSql(
 
   const ladder = Prisma.sql`(${JSON.stringify(byLadder)}::jsonb -> ${matchTable}."mode")`;
   const teams = Prisma.sql`case when jsonb_typeof(${matchTable}."rawJson" -> 'teams') = 'array' then ${matchTable}."rawJson" -> 'teams' else '[]'::jsonb end`;
-  const team = Prisma.sql`case when jsonb_typeof(team) = 'array' then team else '[]'::jsonb end`;
   const profileId = Prisma.sql`${playerTable}."profileId"::text`;
+  const ratingIndex = subdivisionIndexSql(
+    Prisma.sql`(${gamePlayerSql("member")} ->> 'rating')::numeric`,
+    ladder,
+  );
+  const hasNumericRating = Prisma.sql`(
+    jsonb_typeof(${gamePlayerSql("member")} -> 'rating') = 'number'
+    or (
+      jsonb_typeof(${gamePlayerSql("member")} -> 'rating') = 'string'
+      and (${gamePlayerSql("member")} ->> 'rating') ~
+        '^[[:space:]]*[+-]?([0-9]+([.][0-9]*)?|[.][0-9]+)([eE][+-]?[0-9]+)?[[:space:]]*$'
+    )
+  )`;
 
   return Prisma.sql`(
     ${ladder} is null or not exists (
       select 1
-      from jsonb_array_elements(${teams}) as team
+      from (
+        select case when jsonb_typeof(raw_team) = 'array' then raw_team else '[]'::jsonb end as members
+        from jsonb_array_elements(${teams}) as raw_team
+      ) as team
       cross join lateral (
-        select (${gamePlayerSql("j")} ->> 'rating')::numeric as "selfRating"
-        from jsonb_array_elements(${team}) as j
-        where jsonb_typeof(${gamePlayerSql("j")} -> 'rating') = 'number'
-          and ${gamePlayerSql("j")} ->> 'profile_id' = ${profileId}
-        limit 1
-      ) as self
-      where self."selfRating" is not null and exists (
+        select count(*)::int as "ratedCount",
+               max(${ratingIndex}) as "maxIndex",
+               min(${ratingIndex}) as "minIndex"
+        from jsonb_array_elements(team.members) as member
+        where ${hasNumericRating}
+      ) as levels
+      where exists (
         select 1
-        from jsonb_array_elements(${team}) as j
-        where jsonb_typeof(${gamePlayerSql("j")} -> 'rating') = 'number'
-          and ${gamePlayerSql("j")} ->> 'profile_id' is distinct from ${profileId}
-          and abs(
-            ${tierSql(Prisma.sql`(${gamePlayerSql("j")} ->> 'rating')::numeric`, ladder)}
-            - ${tierSql(Prisma.sql`self."selfRating"`, ladder)}
-          ) > ${MAX_TEAMMATE_TIER_DISTANCE}
+        from jsonb_array_elements(team.members) as player_member
+        where ${gamePlayerSql("player_member")} ->> 'profile_id' = ${profileId}
       )
+        and levels."ratedCount" >= 2
+        and levels."maxIndex" - levels."minIndex" > ${MAX_TEAM_SUBDIVISION_DISTANCE}
     )
   )`;
 }
@@ -993,7 +1030,7 @@ export function classificatoryWhere(
  * `where` de Prisma compara campos con valores: no abre un `Json` ni conoce un
  * `Setting`. Por eso no está aquí, y quien la necesita —el motor de puntos, que va
  * por SQL, y sus consumidores de Prisma— la aplica **después**, en memoria, con
- * `teammatesWithinTier()`. Es el caso de `alerts/evaluate.ts` (filtra las
+ * `teamWithinSubdivisionDistance()`. Es el caso de `alerts/evaluate.ts` (filtra las
  * candidatas antes de dárselas al motor de alertas) y de `sync.ts` (cuenta las que
  * entran a contar).
  *
@@ -1025,14 +1062,14 @@ export function rankedMatchWhere(
  * interior no pierde ni una partida.
  *
  * `cutoffs` son los cortes rating → subdivisión por familia y hacen falta para la
- * **sexta** condición (`teammatesWithinTierSql()`), que se resuelve sobre el
+ * **sexta** condición (`teamWithinSubdivisionDistanceSql()`), que se resuelve sobre el
  * propio `jsonb`. Con `null` esa condición no se añade a la consulta y la partida
  * cuenta: no se puede demostrar la infracción (ver el docblock del módulo).
  *
  * Contraparte exacta de `rankedMatchWhere()` **salvo por la sexta condición**, que
  * el `where` de Prisma no puede escribir: aquí van familia del ruleset, partida
  * resuelta, corte de inscripción, final de la ventana, marca de revertida y los
- * compañeros del escalón. Si se añade una condición, tiene que ir en las dos (y en
+ * parejas del equipo a más pasos de subdivisión. Si se añade una condición, tiene que ir en las dos (y en
  * `countsAsRanked()`). La exclusión por objeto **no es una condición**: no se
  * añade aquí ni en ninguna de las otras dos.
  */
@@ -1045,11 +1082,11 @@ export function rankedMatchSql(
 ): Prisma.Sql {
   const modeList = Prisma.join(modes.map((mode) => Prisma.sql`${mode}`));
   const base = Prisma.sql`${matchTable}."mode" in (${modeList}) and ${matchTable}."result" is not null and ${matchTable}."finishedAt" is not null and ${matchTable}."revertedAt" is null and ${matchTable}."streamExcludedAt" is null and ${windowMatchSql(matchTable, playerTable, window)}`;
-  const tiers = teammatesWithinTierSql(matchTable, playerTable, cutoffs);
+  const teamBalance = teamWithinSubdivisionDistanceSql(matchTable, playerTable, cutoffs);
 
   // Sin cortes no se añade nada: la consulta sale exactamente como salía antes de
   // que existiera la condición de equipos, en vez de con un `and true` decorativo.
-  return tiers === null ? base : Prisma.sql`${base} and ${tiers}`;
+  return teamBalance === null ? base : Prisma.sql`${base} and ${teamBalance}`;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1097,8 +1134,8 @@ export function victoryPointsSql(matchTable: Prisma.Sql): Prisma.Sql {
  * Solo si está **resuelta**, es de una familia rankeada, **empezó después del
  * corte** del jugador, **terminó antes de que acabara la ventana**, **no está
  * revertida**, **no está excluida por falta de directo** y, en una partida por
- * equipos, **ningún compañero está a dos escalones o más** del jugador. Las siete
- * condiciones son necesarias. La exclusión por una desventaja de objeto **no** está
+ * equipos, **ninguna pareja del mismo equipo está a 6 o más pasos de subdivisión**.
+ * Las siete condiciones son necesarias. La exclusión por una desventaja de objeto **no** está
  * entre ellas: esa partida cuenta para todo y solo deja de cobrar los puntos de
  * victoria (`paysVictoryPoints()`).
  *
@@ -1116,8 +1153,8 @@ export function victoryPointsSql(matchTable: Prisma.Sql): Prisma.Sql {
  * - La marca `excludedByAwardId` **no se mira aquí**: el portador de un objeto
  *   pendiente juega partidas que cuentan; lo único que no cobran son los puntos de
  *   victoria y el bono de evento, y eso lo decide `paysVictoryPoints()`.
- * - En equipos, la condición es la de `teammatesWithinTier()`: si no se puede
- *   demostrar que el equipo está desequilibrado, la partida **cuenta**.
+ * - En equipos, la condición es la de `teamWithinSubdivisionDistance()`: si no se
+ *   puede demostrar que el equipo está desequilibrado, la partida **cuenta**.
  *
  * ## Por qué `registeredAt` es un parámetro y no parte de `match`
  *
@@ -1186,7 +1223,7 @@ export function countsAsRanked(
   /** `Player.registeredAt` del dueño de la partida, o `null` si no lo tiene. */
   registeredAt: Date | null,
   /** Quién es el jugador y qué cortes hay cacheados para la condición de equipos. */
-  context: TeamTierContext,
+  context: TeamBalanceContext,
 ): boolean {
   if (
     match.finishedAt === null ||
@@ -1202,5 +1239,5 @@ export function countsAsRanked(
     return false;
   }
 
-  return teammatesWithinTier(match.rawJson, match.mode, context);
+  return teamWithinSubdivisionDistance(match.rawJson, match.mode, context);
 }

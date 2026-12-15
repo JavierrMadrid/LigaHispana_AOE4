@@ -23,7 +23,7 @@ import {
   countsAsRanked,
   windowWhere,
   type ScoringWindow,
-  type TeamTierContext,
+  type TeamBalanceContext,
 } from "@/lib/ranked-match";
 import { readRuleset, recomputeScores, type ScoringRuleset } from "@/lib/scoring";
 import { readSyncRunTrace, type SyncRunTrace } from "@/lib/settings";
@@ -447,7 +447,7 @@ async function reportParity(
       continue;
     }
 
-    const context: TeamTierContext = {
+    const context: TeamBalanceContext = {
       profileId: entry.player.profileId,
       cutoffs,
     };

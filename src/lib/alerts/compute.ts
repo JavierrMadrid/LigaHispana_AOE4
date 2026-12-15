@@ -36,7 +36,7 @@ import {
  * que **no** rompe una racha son las partidas no clasificatorias, y eso está
  * resuelto antes de llegar aquí: la secuencia que recibe esta función ya viene
  * filtrada con `rankedMatchWhere()` **y** con la condición de equipos
- * (`teammatesWithinTier()`), que no cabe en ese filtro y la aplica quien llama.
+ * (`teamWithinSubdivisionDistance()`), que no cabe en ese filtro y la aplica quien llama.
  *
  * ## Las seis reglas de secuencia
  *
@@ -48,7 +48,7 @@ import {
  *
  * Fueron ocho: `TEAMMATE_ELO_GAP` (R4) y `LOW_DIVISION_TEAM_GAME` (R5) se
  * retiraron porque su caso pasó a ser una condición de **puntuación** —una partida
- * de equipo con un compañero a dos escalones o más no cuenta, ver
+ * de equipo con una pareja a 6 o más pasos de subdivisión no cuenta, ver
  * `src/lib/ranked-match.ts`—, así que ya no hay nada que avisar. Sus valores del
  * enum y sus frases siguen, por las filas históricas (ver `rules.ts`).
  *

@@ -242,9 +242,11 @@ export function leadChanges(
  * nunca debieron existir. Con la marca guardada en `Setting` al día, el recálculo
  * solo anexa los cambios nuevos; si no, reconstruye la edición activa desde las
  * partidas, que es la única forma de dejar el historial acorde a las reglas sin
- * depender de un script manual.
+ * depender de un script manual. La **v2** sube con la nueva regla de equipos
+ * equilibrados (5 pasos de subdivisión máximo entre miembros del mismo equipo):
+ * cambia qué partidas cuentan y hay que reconstruir la secuencia de poseedores.
  */
-export const OBJECTIVE_LEAD_HISTORY_VERSION = 1;
+export const OBJECTIVE_LEAD_HISTORY_VERSION = 2;
 
 /** Clave de `Setting` donde se guarda la versión y la edición reconstruidas. */
 export const OBJECTIVE_LEAD_HISTORY_KEY = "scoring.objectiveLeadHistory";

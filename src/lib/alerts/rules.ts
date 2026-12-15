@@ -45,8 +45,8 @@ import { isRecord } from "@/lib/json";
  *
  * `TEAMMATE_ELO_GAP` (R4) y `LOW_DIVISION_TEAM_GAME` (R5) **ya no se calculan**:
  * su caso exacto (un equipo desequilibrado) dejó de ser un aviso y pasó a ser una
- * condición de puntuación —una partida por equipos con un compañero a dos escalones
- * o más **no cuenta**; ver `src/lib/ranked-match.ts`—. Lo que se queda es su
+ * condición de puntuación —una partida por equipos con una pareja a 6 o más pasos
+ * de subdivisión **no cuenta**; ver `src/lib/ranked-match.ts`—. Lo que se queda es su
  * **etiqueta y su frase**, porque hay filas históricas del enum que el panel y el
  * informe siguen pintando: el valor del enum y `ALERT_RULE_LABELS` y
  * `alertSummary()` no se pueden borrar sin dejar esas filas sin texto.

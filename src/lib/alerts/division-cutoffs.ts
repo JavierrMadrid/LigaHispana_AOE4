@@ -11,12 +11,12 @@ import { isRecord } from "@/lib/json";
  *
  * ## Qué son y por qué hacen falta
  *
- * Traducen un `rating` al **escalón** de la ladder en el que cae, que es lo que
- * necesita la condición de equipos de `ranked-match.ts`: en una partida por equipos
- * se compara el rating de **cada compañero** con el del jugador y, si alguno está a
- * dos escalones o más, la partida no puntúa. El rating es un número y la división un
- * `rank_level` (`gold_3`), así que hace falta saber, para una ladder concreta,
- * **a partir de qué rating empieza cada subdivisión**.
+ * Traducen un `rating` a la **subdivisión** de la ladder en la que cae, que es lo
+ * que necesita la condición de equipos de `ranked-match.ts`: en una partida por
+ * equipos se compara la subdivisión de **todos los miembros entre sí** y, si hay una
+ * pareja a 6 o más pasos, la partida no puntúa para ese equipo. El rating es un
+ * número y la subdivisión un `rank_level` (`gold_3`), así que hace falta saber,
+ * para una ladder concreta, **a partir de qué rating empieza cada subdivisión**.
  *
  * La API no lo publica: `rating_min`, `rating_max` y `rank_level` se ignoran en
  * silencio en `/leaderboards/:ladder` y siempre devuelven la página 1. La única
@@ -58,7 +58,7 @@ export type LadderCutoffs = {
    * Los 18 cortes, **de la más fuerte a la más débil**.
    *
    * Tiene que estar **completo**: si una subdivisión saliera vacía en la ladder,
-   * las de detrás correrían un escalón y la comparación de escalones de la
+   * las de detrás correrían un paso y la comparación de subdivisiones de la
    * condición de equipos sería falsa sin que nada fallara. Por eso
    * `derive-cutoffs.ts` se niega a cachear una derivación incompleta.
    */
@@ -189,9 +189,9 @@ export function lowestRatingInSubdivision(
  * debajo de bronce 1) se devuelve como `bronze_1`. Se recorta a propósito: por
  * debajo de bronce 1 la ladder no dice nada, y un `average_rating` por debajo del
  * corte de bronce es un dato raro, no un comportamiento. Recortar solo puede
- * **reducir** la cuenta de escalones en un caso patológico (un jugador a un
- * escalón de bronce con una media imposible), y no cambia ninguna decisión cerca
- * del umbral de tres.
+ * **reducir** la cuenta de pasos en un caso patológico (un jugador a una
+ * subdivisión de bronce con una media imposible), y no cambia ninguna decisión cerca
+ * del umbral de seis.
  *
  * `null` si la ladder no trae la subdivisión pedida, que es como se comporta una
  * caché de cortes a medio derivar.
@@ -282,7 +282,7 @@ function readCutoff(value: unknown): LadderCutoff | null {
  * (esa ladder) y el resto sigue sirviendo.
  *
  * Una ladder se **descarta entera** si le falta alguna subdivisión, porque con un
- * catálogo incompleto la comparación de escalones de la condición de equipos
+ * catálogo incompleto la comparación de subdivisiones de la condición de equipos
  * saldría falseada sin aviso.
  * La lista de cuts viene ordenada de la más fuerte a la más débil y eso también
  * se comprueba: el orden es lo que hace que `subdivisionForRating` pueda parar en

@@ -20,11 +20,11 @@ import {
   rankedModesWhere,
   readInstant,
   scoringCutoff,
-  teammatesWithinTier,
+  teamWithinSubdivisionDistance,
   victoryPointsSql,
   windowWhere,
   type ScoringWindow,
-  type TeamTierContext,
+  type TeamBalanceContext,
 } from "@/lib/ranked-match";
 
 /**
@@ -46,21 +46,24 @@ const VENTANA: ScoringWindow = {
 /** El jugador de las fixtures de equipo: el dueño de las partidas. */
 const PERFIL = 9_000_001;
 const COMPAÑERO = 9_000_002;
-const RIVAL = 9_000_003;
+const RIVAL = 9_000_100;
 
 /**
  * Cortes inventados pero **monótonos y de la misma escala** que la ladder real: se
  * construyen hacia abajo desde `conqueror_3` en pasos de 100, así cada subdivisión
- * vale exactamente 100 de elo y las cuentas salen a mano. Con 3 subdivisiones por
- * división, un escalón son 300 de elo:
+ * vale exactamente 100 de elo y las cuentas salen a mano. El índice de subdivisión
+ * (y por tanto la distancia entre dos miembros) es el de `SUBDIVISION_RANK_LEVELS`:
  *
- * | Rating | Subdivisión | Escalón |
+ * | Rating | Subdivisión | Índice |
  * |---|---|---|
- * | 2700 | `diamond_3` | 1 |
- * | 2100 | `gold_3` | 3 |
- * | 1900 | `gold_1` | 3 (mismo escalón: manda el subrango) |
- * | 1799 | `silver_2` | 4 |
- * | 1599 | `bronze_3` | 5 |
+ * | 2800 | `conqueror_1` | 2 |
+ * | 2700 | `diamond_3` | 3 |
+ * | 2500 | `diamond_1` | 5 |
+ * | 2200 | `platinum_1` | 8 |
+ * | 2100 | `gold_3` | 9 |
+ * | 1900 | `gold_1` | 11 |
+ * | 1799 | `silver_2` | 13 |
+ * | 1599 | `bronze_3` | 15 |
  */
 const CORTES: LadderCutoffsTable = {
   rm_team: {
@@ -75,9 +78,9 @@ const CORTES: LadderCutoffsTable = {
   },
 };
 
-const CON_CORTES: TeamTierContext = { profileId: PERFIL, cutoffs: CORTES };
+const CON_CORTES: TeamBalanceContext = { profileId: PERFIL, cutoffs: CORTES };
 /** Sin cortes, la condición de equipos no se puede comprobar. */
-const SIN_CORTES: TeamTierContext = { profileId: PERFIL, cutoffs: null };
+const SIN_CORTES: TeamBalanceContext = { profileId: PERFIL, cutoffs: null };
 
 /**
  * El payload de una partida de equipo, con este jugador en el primer puesto de su
@@ -635,12 +638,15 @@ describe("las tres traducciones dicen lo mismo", () => {
     };
 
     // La condición va **después** de la ventana, sobre el propio `jsonb`: localiza
-    // los equipos, deja fuera al jugador por su `profile_id` y compara el escalón
-    // de cada compañero con el suyo. Todo con guardas para que un payload que no se
-    // puede leer no reviente la consulta.
+    // el equipo del jugador por su `profile_id` y compara los índices de subdivisión
+    // de todos sus miembros con ratings numéricos. Todo con guardas para que un
+    // payload que no se puede leer no reviente la consulta.
     expect(sql.sql).toContain('jsonb_typeof(m."rawJson" -> \'teams\') = \'array\'');
-    expect(sql.sql).toContain('is distinct from p."profileId"::text');
+    expect(sql.sql).toContain('team.members');
+    expect(sql.sql).toContain('levels."ratedCount" >= 2');
+    expect(sql.sql).toContain('levels."maxIndex" - levels."minIndex" > ?');
     expect(sql.sql).toContain('jsonb_array_elements((?::jsonb -> m."mode"))');
+    expect(sql.values).toContain(5);
     // Los cortes viajan como un `jsonb` indexado por la familia de la partida, con
     // los índices del catálogo dentro del valor: nada de umbrales escritos a mano.
     expect(sql.values).toContainEqual(
@@ -701,64 +707,110 @@ describe("la condición de equipos", () => {
     teams: [[{ player: { profile_id: PERFIL, name: "Jugador", rating: 1500 } }]],
   };
 
-  it("una partida de 1v1 no tiene compañeros, así que se cumple sola", () => {
+  it("una partida de 1v1 no tiene parejas en el equipo, así que se cumple sola", () => {
     expect(
       countsAsRanked(partidaEquipo(solo), VENTANA, null, { profileId: PERFIL, cutoffs: CORTES }),
     ).toBe(true);
   });
 
-  it("un compañero al mismo escalón o a uno cuenta", () => {
-    // 2100 (`gold_3`) y 1900 (`gold_1`) son el mismo escalón: **el subrango se
-    // ignora**, y eso es justo lo que pide la regla.
-    expect(countsAsRanked(partidaEquipo(payloadEquipo(2100, [1900])), VENTANA, null, CON_CORTES)).toBe(
-      true,
-    );
-    // 1799 (`silver_2`) está a un escalón de 2100 (`gold_3`): sigue contando.
-    expect(countsAsRanked(partidaEquipo(payloadEquipo(2100, [1799])), VENTANA, null, CON_CORTES)).toBe(
-      true,
-    );
+  it("hasta 5 pasos de subdivisión cuenta", () => {
+    // 2200 es Platino 1 (índice 8) y 2700 Diamante 3 (índice 3): 5 pasos.
+    expect(
+      countsAsRanked(partidaEquipo(payloadEquipo(2200, [2700])), VENTANA, null, CON_CORTES),
+    ).toBe(true);
+    // 2100 (`gold_3`, 9) y 1900 (`gold_1`, 11) están dentro de la misma división
+    // pero a 2 pasos: los subrangos cuentan, y siguen dentro del límite.
+    expect(
+      countsAsRanked(partidaEquipo(payloadEquipo(2100, [1900])), VENTANA, null, CON_CORTES),
+    ).toBe(true);
   });
 
-  it("a dos escalones por debajo no cuenta", () => {
-    // 1599 es bronce (escalón 5) y 2100 oro (escalón 3).
-    expect(countsAsRanked(partidaEquipo(payloadEquipo(2100, [1599])), VENTANA, null, CON_CORTES)).toBe(
-      false,
-    );
+  it("6 pasos de subdivisión excluyen la partida", () => {
+    // 2200 es Platino 1 (índice 8) y 2800 Conquistador 1 (índice 2): 6 pasos,
+    // dos divisiones completas de distancia.
+    expect(
+      countsAsRanked(partidaEquipo(payloadEquipo(2200, [2800])), VENTANA, null, CON_CORTES),
+    ).toBe(false);
+    // El mismo límite por abajo: 2100 (`gold_3`, 9) con 1599 (`bronze_3`, 15).
+    expect(
+      countsAsRanked(partidaEquipo(payloadEquipo(2100, [1599])), VENTANA, null, CON_CORTES),
+    ).toBe(false);
   });
 
-  it("a dos escalones por arriba tampoco: la regla mira las dos direcciones", () => {
-    // 2700 es diamante (escalón 1) y 2100 oro (escalón 3).
-    expect(countsAsRanked(partidaEquipo(payloadEquipo(2100, [2700])), VENTANA, null, CON_CORTES)).toBe(
-      false,
-    );
+  it("la diferencia por subrango cuenta en el límite de dos divisiones", () => {
+    // Conquistador 1 (2) con Platino 2 (7) son 5 pasos: cuenta.
+    expect(
+      countsAsRanked(partidaEquipo(payloadEquipo(2800, [2300])), VENTANA, null, CON_CORTES),
+    ).toBe(true);
+    // Conquistador 1 (2) con Platino 1 (8) son 6 pasos: no cuenta.
+    expect(
+      countsAsRanked(partidaEquipo(payloadEquipo(2800, [2200])), VENTANA, null, CON_CORTES),
+    ).toBe(false);
   });
 
-  it("basta con que uno de los compañeros esté a dos escalones", () => {
-    // 2v2 con un compañero en oro (el jugador también) y otro en bronce.
+  it("la regla es simétrica arriba y abajo", () => {
+    // 6 pasos hacia arriba (jugador abajo) y 6 hacia abajo (jugador arriba).
+    expect(
+      countsAsRanked(partidaEquipo(payloadEquipo(2200, [2800])), VENTANA, null, CON_CORTES),
+    ).toBe(false);
+    expect(
+      countsAsRanked(partidaEquipo(payloadEquipo(2800, [2200])), VENTANA, null, CON_CORTES),
+    ).toBe(false);
+  });
+
+  it("una pareja infractora excluye a todo el equipo aunque no incluya al jugador consultado", () => {
+    // 3v3: el jugador (2200, índice 8) está a 3 pasos de cada compañero (2500
+    // índice 5 y 1900 índice 11), pero esos dos compañeros están a 6 pasos entre sí.
     const tres = {
       game_id: 9_000_010,
       started_at: "2026-09-20T12:00:00.000Z",
       leaderboard: "rm_3v3",
       teams: [
         [
-          { player: { profile_id: PERFIL, name: "Jugador", rating: 2100 } },
-          { player: { profile_id: COMPAÑERO, name: "Compañero", rating: 2050 } },
-          { player: { profile_id: COMPAÑERO + 1, name: "Otro", rating: 1000 } },
+          { player: { profile_id: PERFIL, name: "Jugador", rating: 2200 } },
+          { player: { profile_id: COMPAÑERO, name: "Compañero", rating: 2500 } },
+          { player: { profile_id: COMPAÑERO + 1, name: "Otro", rating: 1900 } },
+        ],
+        [
+          { player: { profile_id: RIVAL, name: "Rival", rating: 2200 } },
+          { player: { profile_id: RIVAL + 1, name: "Rival 2", rating: 2500 } },
+          { player: { profile_id: RIVAL + 2, name: "Rival 3", rating: 1900 } },
         ],
       ],
     };
 
     expect(countsAsRanked(partidaEquipo(tres), VENTANA, null, CON_CORTES)).toBe(false);
-    // 1000 se recorta al último corte (`bronze_1`), que sigue estando a dos
-    // escalones de oro: el recorte no la salva.
-    expect(teammatesWithinTier(tres, "rm_team", CON_CORTES)).toBe(false);
+    expect(teamWithinSubdivisionDistance(tres, "rm_team", CON_CORTES)).toBe(false);
+    // El equipo rival se evalúa de forma independiente: Rival 2200 (8), Rival 2
+    // 2500 (5) y Rival 3 1900 (11) también tienen la pareja 5/11 a 6 pasos, pero si
+    // cambiamos al tercero a 2000 (10), el rival queda dentro de 5 pasos y cuenta
+    // aunque el equipo del jugador siga desequilibrado.
+    const rivalEquilibrado = {
+      ...tres,
+      teams: [
+        tres.teams[0],
+        [
+          { player: { profile_id: RIVAL, name: "Rival", rating: 2200 } },
+          { player: { profile_id: RIVAL + 1, name: "Rival 2", rating: 2500 } },
+          { player: { profile_id: RIVAL + 2, name: "Rival 3", rating: 2000 } },
+        ],
+      ],
+    };
+
+    expect(teamWithinSubdivisionDistance(rivalEquilibrado, "rm_team", CON_CORTES)).toBe(false);
+    expect(
+      teamWithinSubdivisionDistance(rivalEquilibrado, "rm_team", {
+        profileId: RIVAL,
+        cutoffs: CORTES,
+      }),
+    ).toBe(true);
   });
 
   it("los cortes se buscan por la familia de la partida", () => {
     // Unos cortes solo de `rm_solo` no sirven para una partida de equipo, así que
     // la partida cuenta: es lo mismo que le pasa a una familia sin cortes.
     expect(
-      countsAsRanked(partidaEquipo(payloadEquipo(2100, [1000])), VENTANA, null, {
+      countsAsRanked(partidaEquipo(payloadEquipo(2800, [2200])), VENTANA, null, {
         profileId: PERFIL,
         cutoffs: { rm_solo: CORTES.rm_team! },
       }),
@@ -767,7 +819,7 @@ describe("la condición de equipos", () => {
 
   it("sin cortes cacheados cuenta, y es la degradación de todo el módulo", () => {
     expect(
-      countsAsRanked(partidaEquipo(payloadEquipo(2100, [1000])), VENTANA, null, SIN_CORTES),
+      countsAsRanked(partidaEquipo(payloadEquipo(2800, [2200])), VENTANA, null, SIN_CORTES),
     ).toBe(true);
   });
 
@@ -794,12 +846,17 @@ describe("la condición de equipos", () => {
         CON_CORTES,
       ),
     ).toBe(true);
-    // El jugador está, pero sin rating con el que comparar.
-    expect(countsAsRanked(partidaEquipo(payloadEquipo(null, [1000])), VENTANA, null, CON_CORTES)).toBe(
+    // El jugador está, pero sin rating: con un solo compañero no hay pareja.
+    expect(countsAsRanked(partidaEquipo(payloadEquipo(null, [2500])), VENTANA, null, CON_CORTES)).toBe(
       true,
     );
+    // En 3v3 sin rating del jugador, los dos compañeros con rating sí forman pareja
+    // y pueden demostrar el desequilibrio (2500 índice 5 y 1900 índice 11).
+    expect(
+      countsAsRanked(partidaEquipo(payloadEquipo(null, [2500, 1900])), VENTANA, null, CON_CORTES),
+    ).toBe(false);
     // El compañero está, pero sin rating: no se puede demostrar la infracción.
-    expect(countsAsRanked(partidaEquipo(payloadEquipo(2100, [null])), VENTANA, null, CON_CORTES)).toBe(
+    expect(countsAsRanked(partidaEquipo(payloadEquipo(2800, [null])), VENTANA, null, CON_CORTES)).toBe(
       true,
     );
   });
@@ -812,8 +869,8 @@ describe("la condición de equipos", () => {
       started_at: "2026-09-20T12:00:00.000Z",
       teams: [
         [
-          { profile_id: PERFIL, name: "Jugador", rating: 2100 },
-          { profile_id: COMPAÑERO, name: "Compañero", rating: 1000 },
+          { profile_id: PERFIL, name: "Jugador", rating: 2800 },
+          { profile_id: COMPAÑERO, name: "Compañero", rating: 2200 },
         ],
       ],
     };

@@ -14,9 +14,10 @@ import { createAoe4WorldClient } from "@/lib/aoe4world/client";
  *
  * ## Por qué es un script y no parte del sincronizador
  *
- * Una partida por equipos solo puntúa si **cada compañero está a un escalón o
- * menos** del jugador, y para comparar escalones hace falta saber, en la familia
- * **de esa partida** (`rm_team`), a partir de qué rating empieza cada subdivisión.
+ * Una partida por equipos solo puntúa si **todo el equipo está a 5 pasos de
+ * subdivisión o menos entre sí**, y para comparar subdivisiones hace falta saber,
+ * en la familia **de esa partida** (`rm_team`), a partir de qué rating empieza
+ * cada subdivisión.
  * La API no lo publica: `rating_min`, `rating_max` y `rank_level` los ignora en
  * silencio, así que hay que recorrer la ladder con `?page=N` y quedarse con el
  * rating más bajo de cada bloque (el final del bloque, no su principio; ver

@@ -45,7 +45,7 @@ import {
   syncDailyObjectAwards,
   type SyncDailyObjectAwardsResult,
 } from "@/lib/object-awards";
-import { countsAsRanked, type TeamTierContext } from "@/lib/ranked-match";
+import { countsAsRanked, type TeamBalanceContext } from "@/lib/ranked-match";
 import {
   recomputeScores,
   readRuleset,
@@ -1154,7 +1154,7 @@ function countsForTournament(
   match: NormalizedMatch,
   ruleset: Pick<ScoringRuleset, "window">,
   registeredAt: Date | null,
-  context: TeamTierContext,
+  context: TeamBalanceContext,
 ): boolean {
   return countsAsRanked({ ...match, revertedAt: null }, ruleset.window, registeredAt, context);
 }
@@ -1169,7 +1169,8 @@ function countsForTournament(
  *
  * Una partida cuenta solo si está **resuelta**, es de una familia rankeada,
  * empezó dentro del corte del jugador (`max(window.from, registeredAt)`), antes
- * del fin de la ventana y —en equipos— con los compañeros a un escalón o menos.
+ * del fin de la ventana y —en equipos— con todas las parejas a 5 pasos de
+ * subdivisión o menos.
  * Una fila en curso (`finishedAt === null`) no cuenta todavía: contará en la
  * pasada que la resuelva.
  *
@@ -1181,7 +1182,7 @@ export function countTournamentMatches(
   matches: readonly NormalizedMatch[],
   ruleset: Pick<ScoringRuleset, "window">,
   registeredAt: Date | null,
-  context: TeamTierContext,
+  context: TeamBalanceContext,
 ): number {
   let counted = 0;
 
@@ -1210,7 +1211,7 @@ async function persistMatches(
   matches: NormalizedMatch[],
   ruleset: Pick<ScoringRuleset, "window">,
   registeredAt: Date | null,
-  context: TeamTierContext,
+  context: TeamBalanceContext,
 ): Promise<{ inserted: number; updated: number; counted: number }> {
   if (matches.length === 0) {
     return { inserted: 0, updated: 0, counted: 0 };
@@ -1375,7 +1376,7 @@ async function reconcileUnfinishedMatches(
       abandonedGameIds: [],
       firstAbandonedStartedAt: null,
     };
-    const context: TeamTierContext = { profileId: player.profileId, cutoffs };
+    const context: TeamBalanceContext = { profileId: player.profileId, cutoffs };
     let playerError: string | null = null;
 
     try {
@@ -1827,7 +1828,7 @@ async function runBulkStep(
       }
 
       try {
-        const context: TeamTierContext = { profileId, cutoffs };
+        const context: TeamBalanceContext = { profileId, cutoffs };
         const persisted = await persistMatches(
           player.id,
           matches,
@@ -1967,7 +1968,7 @@ async function runBackfillStep(
         matches.push(normalized.match);
       }
 
-      const context: TeamTierContext = { profileId: candidate.profileId, cutoffs };
+      const context: TeamBalanceContext = { profileId: candidate.profileId, cutoffs };
       const persisted = await persistMatches(
         candidate.id,
         matches,

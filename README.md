@@ -103,8 +103,9 @@ respaldo. El detalle está en [`docs/OBJETOS.md`](docs/OBJETOS.md).
 - **Eventos puntuales**: ventanas programadas antes del torneo en las que cada victoria paga un
   multiplicador, aplicado solo a los puntos por victoria. Algunos exigen estar en el Discord al
   empezar el evento.
-- **Equipos equilibrados**: una partida por equipos solo cuenta si ningún compañero está a dos
-  escalones o más de división del jugador, por encima o por debajo.
+- **Equipos equilibrados**: una partida por equipos solo cuenta si ninguna pareja de miembros del
+  mismo equipo está a 6 o más pasos de subdivisión (se permiten hasta 5); si la hay, no cuenta para
+  ningún miembro de ese equipo. Los subrangos I/II/III cuentan.
 - **Transparencia**: la organización vigila comportamientos que podrían inflar la clasificación
   (abandonar para bajar de elo, rivales repetidos…) y avisa para revisarlos.
 - **Directos**: se detecta si un participante está transmitiendo en Twitch, YouTube o Kick.

@@ -131,8 +131,8 @@ export function AlertRulesDialog({ thresholds, fallback }: AlertRulesDialogProps
               cierre con el conteo que tenga. Las de total se crean al alcanzar el
               umbral. Solo cuentan las partidas clasificatorias resueltas y no
               revertidas: las que no puntúan quedan fuera de la racha y no la rompen
-              (por ejemplo, una de equipo con un compañero a dos escalones o más de
-              división). Cada umbral avisa una sola vez. En cambio, las tres del
+              (por ejemplo, una de equipo con una pareja a seis o más pasos de
+              subdivisión). Cada umbral avisa una sola vez. En cambio, las tres del
               resumen no son rachas: cada partida que cumple su criterio lleva su
               propia alerta, y si el hallazgo se repite en otra partida, hay otra. Un
               dato que no se pudo leer no cuenta como cero: si falta, la regla de esa

@@ -23,8 +23,8 @@ Una partida puntúa si cumple **todo** esto:
   objetivos. Sin ninguna muestra nunca se excluye. El margen que se aplica es el vigente cuando la
   partida se resuelve: cambiarlo no reevalúa las ya resueltas. Verificar el VOD a mano la devuelve al
   torneo.
-- **Equipo equilibrado** (solo partidas por equipos): ningún compañero está a **dos escalones o
-  más** de división del jugador (ver abajo).
+- **Equipo equilibrado** (solo partidas por equipos): ninguna pareja del mismo equipo está a
+  **6 o más pasos de subdivisión** de distancia (ver abajo).
 - El jugador está `APPROVED`.
 
 El filtro de partida es **uno solo**: vive en `src/lib/ranked-match.ts` y decide las victorias por
@@ -48,28 +48,34 @@ aparte, solo para el objetivo `Victorias` y el bono de eventos (`paysVictoryPoin
 
 Ese módulo tiene tres formas —`countsAsRanked()` fila a fila, `rankedMatchWhere()` como filtro de
 Prisma y `rankedMatchSql()` como predicado SQL—, pero la condición de equipo solo cabe en **dos**:
-necesita el JSON de la partida y los cortes de división, y un `where` de Prisma no lee ni un `Json`
+necesita el JSON de la partida y los cortes de subdivisión, y un `where` de Prisma no lee ni un `Json`
 ni un `Setting`. Quien lo usa filtra después en memoria con la misma función, así que las partidas
 que puntúan son las mismas en las tres.
 
 ### La condición de equipo
 
-En una partida **por equipos** (2v2, 3v3 y 4v4), la partida solo cuenta si **ningún compañero está a
-dos escalones o más** del jugador, por arriba o por abajo. Se compara **cada compañero contra el
-jugador** y nunca los compañeros entre sí, y el escalón es la **división** (bronce, plata, oro,
-platino, diamante, conquistador): el subrango I/II/III no cuenta, así que un compañero en oro está a
-cero escalones tanto si es `gold_3` como si es `gold_1`.
+En una partida **por equipos** (2v2, 3v3 y 4v4), se evalúa **todo el equipo entre sí** con el
+`rating` de team ranked (`rawJson.teams[].player.rating`) traducido a **subdivisión** con los cortes
+de `Setting["alerts.divisionCutoffs"]`. La distancia máxima permitida entre dos miembros cualesquiera
+del mismo equipo es de **5 pasos de subdivisión**; si hay una pareja con **6 o más pasos** (dos
+divisiones completas o más), la partida **no cuenta para ningún miembro de ese equipo**. El equipo
+rival se evalúa de forma independiente.
 
-- Ejemplo: jugador en **oro** → cuenta con compañeros en plata, oro o platino; **no** cuenta con un
-  compañero en bronce ni con uno en diamante (dos escalones).
-- Es **por participante**: la misma partida puede contar para un jugador y no para otro, y para el
-  que no cuenta no da ni puntos, ni victorias, ni partidas, ni objetivos.
-- La condición **degrada hacia "cuenta"**: si no se puede leer el rating del jugador o de algún
-  compañero (payload malformado, rating ausente, el jugador no aparece en el equipo) o no hay cortes
-  de división cacheados, la partida **cuenta**. No se puede demostrar la infracción con un dato que
-  no existe. Cuando faltan los cortes, el rastro del recálculo
-  (`Setting["scoring.lastRun"]`) lo dice.
-- Los cortes rating → división se derivan a mano con `npm run alerts:cutoffs` y se cachean en
+Los pasos se cuentan sobre el índice de `SUBDIVISION_RANK_LEVELS`, así que el **subrango I/II/III
+cuenta**: Platino 1 con Diamante 3 son 5 pasos (cuenta); Platino 1 con Conquistador 1 son 6 (no
+cuenta); Platino 2 con Conquistador 1 son 5 (cuenta); Conquistador 1 con Oro 3 son 7 (no cuenta).
+
+- La exclusión es **de todo el equipo**: aunque la pareja desequilibrada no incluya al jugador
+  consultado, la partida no le da ni puntos, ni victorias, ni partidas, ni objetivos a ningún
+  miembro de ese equipo. Cada equipo se evalúa por separado, así que el rival puede contar aunque el
+  otro no.
+- Los miembros **sin rating numérico no entran en el cálculo**; si con los ratings conocidos no se
+  puede formar una pareja, la partida cuenta.
+- La condición **degrada hacia "cuenta"**: si no se puede leer el payload, el jugador no aparece en
+  ningún equipo, faltan ratings o no hay cortes de subdivisión cacheados, la partida **cuenta**. No
+  se puede demostrar la infracción con un dato que no existe. Cuando faltan los cortes, el rastro
+  del recálculo (`Setting["scoring.lastRun"]`) lo dice.
+- Los cortes rating → subdivisión se derivan a mano con `npm run alerts:cutoffs` y se cachean en
   `Setting["alerts.divisionCutoffs"]`. Sin ellos la comprobación no se aplica (ver arriba), así que
   conviene derivarlos antes de que el torneo empiece a puntuar en serio.
 - Estas partidas **no salen en el historial**: no son una ganancia y no hay puntos que anular. El

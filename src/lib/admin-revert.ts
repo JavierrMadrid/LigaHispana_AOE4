@@ -18,7 +18,7 @@ import {
   type CamposEditables,
   type PlayerField,
 } from "@/lib/player-fields";
-import { countsAsRanked, type TeamTierContext } from "@/lib/ranked-match";
+import { countsAsRanked, type TeamBalanceContext } from "@/lib/ranked-match";
 import { readRuleset, recomputeScores, type ScoringRuleset } from "@/lib/scoring";
 import { deletePlayerSyncState } from "@/lib/settings";
 
@@ -148,7 +148,7 @@ export type MatchForScoring = {
   finishedAt: Date | null;
   /** `Player.registeredAt` del dueño, o `null` si no lo tiene: el corte de la regla. */
   registeredAt: Date | null;
-  /** El payload de la partida: sin él no se puede ver si un compañero estaba a dos escalones. */
+  /** El payload de la partida: sin él no se puede ver si el equipo tenía una pareja a 6 o más pasos de subdivisión. */
   rawJson: unknown;
   playerName: string;
   playerProfileId: number;
@@ -176,7 +176,7 @@ export function countsWithoutRevertMark(
   ruleset: Pick<ScoringRuleset, "window">,
   cutoffs: LadderCutoffsTable | null,
 ): boolean {
-  const context: TeamTierContext = { profileId: match.playerProfileId, cutoffs };
+  const context: TeamBalanceContext = { profileId: match.playerProfileId, cutoffs };
 
   return countsAsRanked({ ...match, revertedAt: null }, ruleset.window, match.registeredAt, context);
 }

@@ -114,10 +114,29 @@ export default async function RulesPage() {
                 <strong className="font-semibold text-foreground">
                   equipos equilibrados
                 </strong>
-                : si algún compañero está a dos escalones o más de división del
-                jugador, por encima o por debajo, esa partida no puntúa para él.
-                El escalón es la división (bronce, plata, oro, platino, diamante
-                o conquistador), sin subrango.
+                . Se usa el{" "}
+                <strong className="font-semibold text-foreground">
+                  rating de team ranked
+                </strong>{" "}
+                de cada jugador, no el de 1vs1, y se evalúa el equipo entero
+                entre sí: se compara a todos sus miembros por parejas y la
+                distancia máxima entre dos miembros cualesquiera es de{" "}
+                <strong className="font-semibold text-foreground">
+                  cinco pasos de subdivisión
+                </strong>
+                .
+              </p>
+              <p>
+                La distancia se mide en pasos de subdivisión, contando divisiones
+                y subrangos I/II/III. Así, Platino 1 con Diamante 3 son cinco
+                pasos y cuenta; Platino 1 con Conquistador 1 son seis pasos (dos
+                divisiones completas) y no cuenta. Si hay una pareja a seis pasos
+                o más, la partida no puntúa para{" "}
+                <strong className="font-semibold text-foreground">
+                  ningún miembro de ese equipo
+                </strong>
+                . El equipo rival se evalúa aparte: puede contar aunque el otro
+                no.
               </p>
             </div>
           </section>
@@ -368,53 +387,65 @@ export default async function RulesPage() {
                 <strong className="font-semibold text-foreground">rendición</strong> del
                 rival no da ningún objeto de forma automática: el resumen de la partida
                 no dice cuánto faltaba para la victoria sagrada ni para la maravilla,
-                así que el objeto sale solo de la victoria que lo desbloquea.
+                así que no se puede conceder solo. La excepción revisada a mano de abajo
+                es la única forma de pedir una Reliquia pagana o un Monumento por
+                rendición; la Moneda del Rey falsificada no se concede nunca así.
               </p>
-              <p>
-                Hay una{" "}
-                <strong className="font-semibold text-foreground">
-                  excepción revisada a mano
-                </strong>{" "}
-                para la{" "}
-                <strong className="font-semibold text-foreground">
-                  Reliquia pagana
-                </strong>{" "}
-                y el{" "}
-                <strong className="font-semibold text-foreground">Monumento</strong>: si
-                el rival se rinde cuando faltaban{" "}
-                <strong className="font-semibold text-foreground">
-                  5 minutos o menos
-                </strong>{" "}
-                para completar la{" "}
-                <strong className="font-semibold text-foreground">
-                  victoria por maravilla
-                </strong>{" "}
-                o{" "}
-                <strong className="font-semibold text-foreground">
-                  3 minutos o menos
-                </strong>{" "}
-                para la{" "}
-                <strong className="font-semibold text-foreground">
-                  victoria sagrada
-                </strong>
-                , el jugador contacta con la organización por el{" "}
-                <strong className="font-semibold text-foreground">
-                  canal del evento en Discord
-                </strong>{" "}
-                o por un{" "}
-                <strong className="font-semibold text-foreground">privado</strong>. Un
-                admin revisa el{" "}
-                <strong className="font-semibold text-foreground">
-                  VOD del directo
-                </strong>
-                , que tiene que seguir disponible en la plataforma donde se emitió, y,
-                si los tiempos encajan, le entrega el objeto a mano desde el panel. El
-                tiempo no se comprueba solo. La{" "}
-                <strong className="font-semibold text-foreground">
-                  Moneda del Rey falsificada
-                </strong>{" "}
-                no tiene esta excepción.
-              </p>
+              <aside
+                className="rules-callout"
+                aria-label="Excepción por rendición"
+              >
+                <p>
+                  Hay una{" "}
+                  <strong className="font-semibold text-foreground">
+                    excepción revisada a mano
+                  </strong>{" "}
+                  para la{" "}
+                  <strong className="font-semibold text-foreground">
+                    Reliquia pagana
+                  </strong>{" "}
+                  y el{" "}
+                  <strong className="font-semibold text-foreground">
+                    Monumento
+                  </strong>
+                  : si el rival se rinde cuando faltaban{" "}
+                  <strong className="font-semibold text-foreground">
+                    5 minutos o menos
+                  </strong>{" "}
+                  para completar la{" "}
+                  <strong className="font-semibold text-foreground">
+                    victoria por maravilla
+                  </strong>{" "}
+                  (Monumento) o{" "}
+                  <strong className="font-semibold text-foreground">
+                    3 minutos o menos
+                  </strong>{" "}
+                  para la{" "}
+                  <strong className="font-semibold text-foreground">
+                    victoria sagrada o religiosa
+                  </strong>{" "}
+                  (Reliquia pagana), el jugador contacta con la organización por
+                  el{" "}
+                  <strong className="font-semibold text-foreground">
+                    canal del evento en Discord
+                  </strong>{" "}
+                  o por un{" "}
+                  <strong className="font-semibold text-foreground">
+                    privado
+                  </strong>
+                  . Un admin revisa el{" "}
+                  <strong className="font-semibold text-foreground">
+                    VOD del directo
+                  </strong>
+                  , que tiene que seguir disponible en la plataforma donde se
+                  emitió, y, si los tiempos encajan, le entrega el objeto a mano
+                  desde el panel. El tiempo no se comprueba solo. La{" "}
+                  <strong className="font-semibold text-foreground">
+                    Moneda del Rey falsificada
+                  </strong>{" "}
+                  no tiene esta excepción.
+                </p>
+              </aside>
             </div>
 
             <h3 className="mt-6 font-semibold text-foreground">Desventajas</h3>

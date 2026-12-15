@@ -188,9 +188,12 @@ export const LEGACY_RULESET_VERSION = 3;
  * La **v8** es por la reconstrucción versionada del historial de liderazgos
  * (`ObjectiveLeadEvent`) tras cambiar el desempate de los objetivos: sin el salto el
  * worker podría saltarse el recálculo y la marca de versión no se comprobaría hasta
- * la siguiente partida.
+ * la siguiente partida. La **v9** es por la nueva regla de equipos equilibrados
+ * (distancia máxima de 5 pasos de subdivisión entre dos miembros del mismo equipo):
+ * cambia qué partidas cuentan para todos los objetivos y la clasificación, así que
+ * hay que forzar el recálculo aunque no haya partidas nuevas.
  */
-export const SCORING_CACHE_VERSION = 8;
+export const SCORING_CACHE_VERSION = 9;
 
 /**
  * Etiqueta de la regla activa; aparece en `breakdown` y en la vista pública.
@@ -1133,7 +1136,7 @@ export type RecomputeScoresResult = {
   ruleSetVersion: number;
   /**
    * Lo que el recálculo ha tenido que dejar dicho: hoy, solo que no hay cortes de
-   * división cacheados, con lo que la condición de compañeros de las partidas de
+   * división cacheados, con lo que la condición de equipos de las partidas de
    * equipo no se ha podido aplicar (esas partidas cuentan). Es la misma forma que
    * los avisos de `mergeRuleset()` —frases en español dentro del rastro—, y se
    * registran en el log con el prefijo `[scoring]`.
@@ -1586,7 +1589,7 @@ export async function recomputeScores(): Promise<RecomputeScoresResult> {
   const warnings =
     cutoffs === null
       ? [
-          "sin cortes de división cacheados: las partidas de equipo no se comprueban contra el escalón de sus compañeros y cuentan (derívalos con `npm run alerts:cutoffs`)",
+          "sin cortes de división cacheados: las partidas de equipo no se comprueban contra la distancia de subdivisiones del equipo y cuentan (derívalos con `npm run alerts:cutoffs`)",
         ]
       : [];
 
@@ -1617,9 +1620,9 @@ export async function recomputeScores(): Promise<RecomputeScoresResult> {
       // El predicado del `case` es el de `rankedMatchSql()`, o sea **el mismo** que
       // usa el agregado y la carga de objetivos: familia del ruleset, partida
       // resuelta, `startedAt` después del corte del jugador y antes de `window.to`,
-      // no revertida y con los compañeros del equipo a un escalón o menos. Una
+      // no revertida y con todo el equipo dentro de 5 pasos de subdivisión. Una
       // partida anterior a la inscripción del jugador, o fuera de la ventana, o
-      // revertida, o con un compañero a dos escalones o más, acaba con `points = 0`
+      // revertida, o con una pareja del equipo a 6 o más pasos, acaba con `points = 0`
       // sin más que por no pasar el filtro, y por eso deshacer un revert devuelve
       // los puntos sin tener que tocar esta fila a mano.
       //

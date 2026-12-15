@@ -16,9 +16,9 @@ import {
  * Son datos, no cálculo, y por eso lo que se comprueba no es que devuelvan lo
  * correcto caso a caso sino las invariantes de las que depende el resto: que el
  * prefijo de cada división sea el que usa AoE4World, que el orden fuerte → débil
- * sea el que hace que "un escalón" signifique algo, y que el escalón agrupe las
- * subdivisiones de tres en tres (la condición de equipos de `ranked-match.ts`
- * ignora el subrango).
+ * sea el que hace que "un paso de subdivisión" signifique algo, y que la utilidad
+ * de escalón agrupe las subdivisiones de tres en tres. La condición de equipos de
+ * `ranked-match.ts` usa el índice de subdivisión (el subrango cuenta).
  */
 
 describe("DIVISIONS", () => {
@@ -101,16 +101,16 @@ describe("SUBDIVISION_RANK_LEVELS", () => {
 });
 
 describe("subdivisionIndex", () => {
-  it("el índice crece al bajar, y eso es lo que hace la comparación de escalones", () => {
-    // La condición de equipos resta índices para saber si dos ratings están en el
-    // mismo escalón, así que "un escalón por debajo" son tres posiciones de
-    // diferencia: desde `gold_3` es `silver_3`, y desde `gold_1` es `silver_1`.
-    const escalones = (jugador: string, partida: string) =>
+  it("el índice crece al bajar, y eso es lo que mide la distancia en pasos", () => {
+    // La condición de equipos resta índices de subdivisión, así que una división
+    // son tres pasos y el subrango también cuenta: desde `gold_3` a `silver_3`
+    // hay tres pasos, y `gold_3` con `gold_1` está a dos.
+    const pasos = (jugador: string, partida: string) =>
       (subdivisionIndex(partida) ?? -1) - (subdivisionIndex(jugador) ?? -1);
 
-    expect(escalones("gold_3", "silver_3")).toBe(3);
-    expect(escalones("gold_1", "silver_1")).toBe(3);
-    expect(escalones("gold_3", "gold_1")).toBe(2);
+    expect(pasos("gold_3", "silver_3")).toBe(3);
+    expect(pasos("gold_1", "silver_1")).toBe(3);
+    expect(pasos("gold_3", "gold_1")).toBe(2);
   });
 
   it("la lista de constantes y la posición que devuelve son la misma", () => {
@@ -122,7 +122,7 @@ describe("subdivisionIndex", () => {
   it("un valor que no está en la lista devuelve `null`, no `-1`", () => {
     // `null` es "no se puede comparar", y la condición de equipos lo trata como
     // "no se puede demostrar la infracción" (la partida cuenta); un `-1` se leería
-    // como el escalón más fuerte de todos.
+    // como la subdivisión más fuerte de todas.
     for (const valor of [null, "", "  ", "gold_4", "oro_2"]) {
       expect(subdivisionIndex(valor), String(valor)).toBeNull();
     }
@@ -135,8 +135,8 @@ describe("subdivisionIndex", () => {
 
 describe("divisionTier", () => {
   it("agrupa las subdivisiones de tres en tres, de conquistador a bronce", () => {
-    // Es lo que hace que dos subrangos de la misma división (`gold_3` y `gold_1`)
-    // sean **el mismo escalón**: la condición de equipos ignora el subrango.
+    // Agrupa dos subrangos de la misma división (`gold_3` y `gold_1`) en el mismo
+    // escalón; la condición de equipos no usa esta función.
     expect(divisionTier(subdivisionIndex("conqueror_3") ?? -1)).toBe(0);
     expect(divisionTier(subdivisionIndex("diamond_2") ?? -1)).toBe(1);
     expect(divisionTier(subdivisionIndex("platinum_1") ?? -1)).toBe(2);
