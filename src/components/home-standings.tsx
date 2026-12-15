@@ -26,7 +26,7 @@ import { DivisionIcon, divisionLabel } from "@/components/division-icon";
 import { LeagueIcon, rankLevelToLeague } from "@/components/league-icon";
 import { ObjectiveIcon } from "@/components/objective-icon";
 import { ObjectIcon } from "@/components/object-icon";
-import { OBJECT_CATALOG, objectPenaltyText } from "@/lib/objects";
+import { limitObjectBadges, OBJECT_CATALOG, objectPenaltyText } from "@/lib/objects";
 import { countryFlagUrl } from "@/lib/flag";
 import { normalizeSearchText as normalize } from "@/lib/format";
 import { HomeDivisionFilter } from "@/components/home-division-filter";
@@ -90,13 +90,17 @@ export function HomePlayerChannels({
  * nombran el objeto, el origen, el estado y la desventaja con palabras, no solo
  * con color. El color va por origen: verde si lo ganó y rojo si se lo enviaron.
  * Un objeto ganado puede estar pendiente de lanzar o devuelto con desventaja
- * activa, y el texto lo distingue. Sin objetos no se pinta nada.
+ * activa, y el texto lo distingue. Un mismo tipo puede salir dos veces si conviven
+ * un objeto lanzable y una desventaja activa. La fila admite hasta 6 iconos (3
+ * lanzables y 3 desventajas); `limitObjectBadges()` lo garantiza. Sin objetos no se
+ * pinta nada.
  */
 function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
-  if (!objects.length) return null;
+  const visible = limitObjectBadges(objects, (badge) => badge.role);
+  if (!visible.length) return null;
   return (
     <span className="home-objects">
-      {objects.map((badge) => {
+      {visible.map((badge) => {
         const object = OBJECT_CATALOG[badge.kind];
         const penalty =
           badge.role === "disadvantage" && badge.penaltyId
@@ -109,7 +113,7 @@ function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
             : `${object.name}: ${origin},${badge.origin === "won" ? " devuelto," : ""} desventaja activa.${penalty ? ` ${penalty}` : ""}`;
         return (
           <span
-            key={badge.kind}
+            key={`${badge.kind}-${badge.role}`}
             className="home-object"
             data-role={badge.role}
             data-origin={badge.origin}

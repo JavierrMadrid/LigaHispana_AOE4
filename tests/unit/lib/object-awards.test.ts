@@ -130,11 +130,12 @@ function makeMatch(overrides: Partial<FakeMatch> & { id: string; playerId: strin
 
 function fakeClient(input: {
   award: FakeAward;
+  otherAwards?: FakeAward[];
   matches?: FakeMatch[];
   players?: string[];
   throws?: FakeThrow[];
 }) {
-  const awards = [input.award];
+  const awards = [input.award, ...(input.otherAwards ?? [])];
   const matches = (input.matches ?? []).map((match) => ({ ...match }));
   const throws = (input.throws ?? []).map((row) => ({ ...row }));
   const players = new Set(input.players ?? ["ganador", "objetivo", "portador"]);
@@ -309,6 +310,57 @@ function fakeClient(input: {
 }
 
 describe("throwObject y la nueva semántica de la desventaja", () => {
+  it("permite lanzar a quien ya tiene un objeto del mismo tipo ganado sin lanzar", async () => {
+    const { client, state } = fakeClient({
+      award: makeAward(),
+      otherAwards: [
+        makeAward({
+          id: "award-2",
+          day: new Date("2026-12-08T00:00:00.000Z"),
+          winnerId: "objetivo",
+          holderId: "objetivo",
+          heldSince: null,
+        }),
+      ],
+    });
+
+    const result = await throwObject({
+      client,
+      awardId: "award-1",
+      toId: "objetivo",
+      now: NOW,
+      random: () => 0.5,
+    });
+
+    expect(result.returned).toBe(false);
+    expect(state.awards[0]?.holderId).toBe("objetivo");
+    expect(state.awards[0]?.heldSince).toEqual(NOW);
+  });
+
+  it("bloquea el lanzamiento si el objetivo ya tiene una desventaja activa del mismo tipo", async () => {
+    const { client } = fakeClient({
+      award: makeAward(),
+      otherAwards: [
+        makeAward({
+          id: "award-2",
+          winnerId: "otro",
+          holderId: "objetivo",
+          heldSince: OLD,
+        }),
+      ],
+    });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: NOW,
+        random: () => 0.5,
+      }),
+    ).rejects.toThrow(/desventaja activa de ese tipo/);
+  });
+
   it("un premio ganado sin lanzar no bloquea partidas y al lanzarlo sin devolución activa al receptor", async () => {
     const { client, state } = fakeClient({
       award: makeAward(),

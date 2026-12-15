@@ -1,6 +1,7 @@
 import type { ObjectKind, ObjectNoticeKind } from "@/generated/prisma/enums";
 import {
   diagnoseThrowBlock,
+  limitObjectBadges,
   OBJECT_CATALOG,
   objectPenaltyText,
   type KindApplication,
@@ -212,6 +213,8 @@ export type AwardChoiceInput = {
   awardId: string;
   kind: ObjectKind;
   penaltyId: string;
+  /** Papel del objeto: lanzable si el portador lo ganó sin lanzar, desventaja si está activa. */
+  role: "throwable" | "disadvantage";
   /** Día UTC del premio; desempata dos premios con el mismo tipo y desventaja. */
   day?: Date | null;
 };
@@ -284,9 +287,10 @@ function awardChoiceDisambiguator(award: AwardChoiceInput, duplicatedDay: boolea
  *
  * El servicio le pasa solo los premios **pendientes y no perdidos**; aquí se filtra
  * por el texto escrito y se ordena por el catálogo (el orden de los tres objetos),
- * que es estable y no depende del plan de la consulta. Si dos premios producen el
- * mismo rótulo (mismo tipo y desventaja), se añade el día UTC y, si coincide o
- * falta, un prefijo estable del id del premio.
+ * que es estable y no depende del plan de la consulta. Se aplica el mismo tope que la
+ * web: como máximo 3 lanzables (poseídos) y 3 desventajas activas, 6 opciones. Si dos
+ * premios producen el mismo rótulo (mismo tipo y desventaja), se añade el día UTC y,
+ * si coincide o falta, un prefijo estable del id del premio.
  */
 export function awardChoices(
   awards: readonly AwardChoiceInput[],
@@ -302,7 +306,7 @@ export function awardChoices(
     byBase.set(base, group);
   }
 
-  return bases
+  const ordered = bases
     .map(({ award, base }) => {
       const group = byBase.get(base) ?? [];
 
@@ -331,7 +335,9 @@ export function awardChoices(
       (a, b) =>
         orderOfKind(a.award.kind) - orderOfKind(b.award.kind) ||
         compareIds(a.award.awardId, b.award.awardId),
-    )
+    );
+
+  return limitObjectBadges(ordered, (item) => item.award.role)
     .slice(0, AUTOCOMPLETE_MAX_CHOICES)
     .map(({ award, name }) => ({ name, value: award.awardId }));
 }
@@ -350,8 +356,8 @@ function targetBlockSuffix(reason: ObjectThrowBlockReason): string {
   switch (reason) {
     case "same-object-today":
       return "ya le lanzaste este objeto hoy";
-    case "same-kind-open":
-      return "ya tiene un objeto de este tipo";
+    case "same-kind-active":
+      return "ya tiene una desventaja activa de este tipo";
     case "same-kind-received-today":
       return "ya recibió uno de este tipo hoy";
   }
@@ -362,8 +368,9 @@ function targetBlockSuffix(reason: ObjectThrowBlockReason): string {
  * reglas que ya existen, y los bloqueados **anotados** con el motivo.
  *
  * Se descarta el propio portador. Quien ya recibió **este** objeto hoy, quien ya
- * tiene un objeto de **este tipo** abierto o recibido hoy (`sameKindBlocked()`, issue
- * 225) sigue apareciendo en el desplegable con un sufijo que explica el bloqueo; al
+ * tiene una **desventaja activa** de este tipo o recibió hoy uno de este tipo
+ * (`sameKindBlocked()`, issue 225) sigue apareciendo en el desplegable con un sufijo
+ * que explica el bloqueo; un objeto ganado sin lanzar del mismo tipo no bloquea. Al
  * elegirlo, el comando responde el motivo exacto sin crear borrador. Es el mismo
  * criterio que aplica `throwObject()` al confirmar.
  *

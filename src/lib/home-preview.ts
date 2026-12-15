@@ -42,8 +42,9 @@ const FIRST_ROWS_ACTIVITY = [
   { platform: "youtube", isLive: false, isPlaying: false },
   { platform: "twitch", isLive: true, isPlaying: false },
 ] as const;
-// Objetos activos de las dos primeras filas de la demo: una con uno y otra con los
-// tres del catálogo, una desventaja incluida, para revisar el icono junto al nombre.
+// Objetos activos de las dos primeras filas de la demo: una con uno y otra con el
+// máximo de seis (tres lanzables y tres desventajas), para revisar los iconos junto
+// al nombre y que la fila aguante el tope.
 const FIRST_ROWS_OBJECTS: readonly (readonly ObjectBadge[])[] = [
   [
     {
@@ -56,6 +57,12 @@ const FIRST_ROWS_OBJECTS: readonly (readonly ObjectBadge[])[] = [
   [
     {
       kind: ObjectKind.RELIQUIA,
+      role: "disadvantage",
+      origin: "received",
+      penaltyId: "sin-unidades-monasterio",
+    },
+    {
+      kind: ObjectKind.RELIQUIA,
       role: "throwable",
       origin: "won",
       penaltyId: "sin-recoger-reliquias",
@@ -65,6 +72,18 @@ const FIRST_ROWS_OBJECTS: readonly (readonly ObjectBadge[])[] = [
       role: "disadvantage",
       origin: "received",
       penaltyId: "sin-militares-5min",
+    },
+    {
+      kind: ObjectKind.MONEDA,
+      role: "throwable",
+      origin: "won",
+      penaltyId: "sin-2tc",
+    },
+    {
+      kind: ObjectKind.MONUMENTO,
+      role: "disadvantage",
+      origin: "received",
+      penaltyId: "sin-murallas",
     },
     {
       kind: ObjectKind.MONUMENTO,

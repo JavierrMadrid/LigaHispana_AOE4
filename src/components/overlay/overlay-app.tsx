@@ -13,7 +13,7 @@ import type {
   OverlayObjetoActivo,
   OverlayObjetoEvento,
 } from "@/lib/overlay-api";
-import { OBJECT_CATALOG, OBJECT_KINDS } from "@/lib/objects";
+import { limitObjectBadges, OBJECT_CATALOG, OBJECT_KINDS } from "@/lib/objects";
 import { countryFlagUrl } from "@/lib/flag";
 import {
   overlayEventCompleted,
@@ -496,20 +496,26 @@ function RankingRow({
  * El glifo es decorativo y el sentido va en el texto accesible: el nombre del
  * objeto, el origen, el estado y, en una desventaja, lo que impide. El color va
  * por origen: verde si lo ganó y rojo si lo recibió; la frase lo dice con
- * palabras, así que el color solo refuerza. Sin objetos no se pinta nada.
+ * palabras, así que el color solo refuerza. Un mismo objeto puede aparecer dos veces
+ * si conviven un objeto lanzable y una desventaja activa de ese tipo. La fila admite
+ * hasta 6 iconos (3 lanzables y 3 desventajas); `limitObjectBadges()` lo garantiza.
+ * Sin objetos no se pinta nada.
  */
 function RankingObjectBadges({
   objetos,
 }: {
   objetos: readonly OverlayObjetoActivo[];
 }) {
-  if (objetos.length === 0) {
+  const visibles = limitObjectBadges(objetos, (item) =>
+    item.rol === "desventaja" ? "disadvantage" : "throwable",
+  );
+  if (visibles.length === 0) {
     return null;
   }
 
   return (
     <span className="flex shrink-0 items-center gap-0.5">
-      {objetos.map((item) => {
+      {visibles.map((item) => {
         const Glifo = OBJETO_GLYPH[item.objeto] ?? Diamond;
         const nombre = OBJETO_NOMBRE[item.objeto] ?? item.objeto;
         const origen = item.origen === "ganado" ? "ganado" : "recibido";
@@ -521,7 +527,7 @@ function RankingObjectBadges({
 
         return (
           <span
-            key={item.objeto}
+            key={`${item.objeto}-${item.rol}`}
             className={`flex items-center ${tono}`}
             data-origen={item.origen}
             title={texto}

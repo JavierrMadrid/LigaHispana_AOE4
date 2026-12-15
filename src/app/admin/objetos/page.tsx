@@ -33,6 +33,7 @@ import {
   OBJECT_CATALOG,
   sameKindBlocked,
   sameTargetBlocked,
+  type KindApplication,
 } from "@/lib/objects";
 import { FulfillForm, type FulfillMatchOption } from "./fulfill-form";
 import { GrantForm, type GrantCandidateOption, type GrantKindOption } from "./grant-form";
@@ -232,7 +233,7 @@ function OpenAwardCard({
   now,
 }: {
   award: ObjectAwardAdminView;
-  /** Todos los premios de la ventana: la regla de un objeto de cada tipo los mira. */
+  /** Todos los premios de la ventana: la regla de desventaja activa del mismo tipo los mira. */
   allAwards: ObjectAwardAdminView[];
   targets: ObjectThrowTargetView[];
   matches: ObjectAwardMatchView[];
@@ -247,18 +248,33 @@ function OpenAwardCard({
     at: item.at,
   }));
 
-  const kindApplications = allAwards.flatMap((item) =>
-    item.holder === null
-      ? []
-      : [
-          {
-            kind: item.kind,
-            holderId: item.holder.playerId,
-            at: item.heldSince ?? item.day,
-            pending: item.pending,
-          },
-        ],
-  );
+  const kindApplications: KindApplication[] = [];
+
+  for (const item of allAwards) {
+    if (item.holder !== null && item.heldSince !== null && item.disadvantageActive) {
+      kindApplications.push({
+        kind: item.kind,
+        holderId: item.holder.playerId,
+        at: item.heldSince,
+        pending: true,
+        disadvantageActive: true,
+      });
+    }
+
+    for (const thrown of item.throws) {
+      if (thrown.returned) {
+        continue;
+      }
+
+      kindApplications.push({
+        kind: item.kind,
+        holderId: thrown.to.playerId,
+        at: thrown.at,
+        pending: false,
+        disadvantageActive: false,
+      });
+    }
+  }
 
   const available: ThrowTargetOption[] = [];
   const blockedNames: string[] = [];
@@ -395,7 +411,7 @@ function OpenAwardCard({
                 className="text-xs text-muted"
                 title={blockedNames.length > 0 ? blockedNames.join(", ") : undefined}
               >
-                Sin destinos disponibles hoy.
+                Sin destinos disponibles.
               </p>
             ) : null}
 

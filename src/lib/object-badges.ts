@@ -2,7 +2,7 @@ import "server-only";
 
 import { ObjectKind } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
-import { OBJECT_KINDS, type ObjectOrigin } from "@/lib/objects";
+import { limitObjectBadges, OBJECT_KINDS, type ObjectOrigin } from "@/lib/objects";
 
 /**
  * El **icono de objeto** de una fila de la clasificación (issue 243): qué objeto
@@ -87,15 +87,17 @@ export type ObjectBadgeSource = {
  * Los badges de los premios **de un mismo portador**, en el orden del catálogo.
  *
  * Se descarta lo que no se puede atribuir a nadie (`holderId` a `null`) y lo que ya
- * no está activo (`exitedAt` informado). Un jugador puede tener varios objetos
- * activos —uno por tipo, por `sameKindBlocked()`— y salen todos.
- *
- * Si por un fallo de datos aparecieran dos del mismo tipo, se queda uno: manda el
- * de `disadvantage`, que es el que está bloqueando partidas. Sin esa deduplicación
- * el mismo objeto se pintaría dos veces.
+ * no está activo (`exitedAt` informado). Un jugador puede tener a la vez un objeto
+ * lanzable y una desventaja activa **del mismo tipo** (issue 225): esos dos salen
+ * como dos badges, primero la desventaja y después el lanzable. Dentro de cada papel
+ * se queda un solo badge por tipo para no repetir el mismo icono. El resultado se
+ * limita a 6 iconos como máximo: 3 lanzables (poseídos) y 3 desventajas activas.
  */
 export function objectBadges(awards: readonly ObjectBadgeSource[]): ObjectBadge[] {
-  const byKind = new Map<ObjectKind, ObjectBadge>();
+  const byKind = new Map<
+    ObjectKind,
+    { throwable?: ObjectBadge; disadvantage?: ObjectBadge }
+  >();
 
   for (const award of awards) {
     if (award.holderId === null || award.exitedAt !== null) {
@@ -108,17 +110,32 @@ export function objectBadges(awards: readonly ObjectBadgeSource[]): ObjectBadge[
       origin: award.holderId === award.winnerId ? "won" : "received",
       penaltyId: award.penaltyId,
     };
+    const current = byKind.get(award.kind) ?? {};
 
-    const current = byKind.get(award.kind);
-
-    if (current === undefined || (current.role === "throwable" && badge.role === "disadvantage")) {
-      byKind.set(award.kind, badge);
+    if (badge.role === "disadvantage") {
+      if (current.disadvantage === undefined) {
+        current.disadvantage = badge;
+      }
+    } else if (current.throwable === undefined) {
+      current.throwable = badge;
     }
+
+    byKind.set(award.kind, current);
   }
 
-  return [...byKind.values()].sort(
-    (a, b) => OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind),
-  );
+  const ordered = OBJECT_KINDS.flatMap((kind) => {
+    const current = byKind.get(kind);
+
+    if (current === undefined) {
+      return [];
+    }
+
+    return [current.disadvantage, current.throwable].filter(
+      (badge): badge is ObjectBadge => badge !== undefined,
+    );
+  });
+
+  return limitObjectBadges(ordered, (badge) => badge.role);
 }
 
 /**

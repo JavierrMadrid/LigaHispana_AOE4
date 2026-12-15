@@ -70,14 +70,31 @@ describe("sameKindBlocked", () => {
     holderId: string,
     iso: string,
     pending: boolean,
-  ) => ({ kind, holderId, at: at(iso), pending });
+    disadvantageActive = pending,
+  ) => ({ kind, holderId, at: at(iso), pending, disadvantageActive });
 
-  it("bloquea si el objetivo ya tiene uno pendiente del mismo tipo, aunque sea de otro día", () => {
+  it("bloquea si el objetivo ya tiene una desventaja activa del mismo tipo, aunque sea de otro día", () => {
     const aplicados = [aplicado(ObjectKind.RELIQUIA, "ana", "2026-11-03T22:00:00.000Z", true)];
 
     expect(
       sameKindBlocked(aplicados, ObjectKind.RELIQUIA, "ana", at("2026-11-04T10:00:00.000Z")),
     ).toBe(true);
+  });
+
+  it("no bloquea si el objetivo solo tiene un objeto del mismo tipo ganado sin lanzar, aunque sea del mismo día", () => {
+    const aplicados = [
+      aplicado(
+        ObjectKind.RELIQUIA,
+        "ana",
+        "2026-11-04T09:00:00.000Z",
+        true,
+        false,
+      ),
+    ];
+
+    expect(
+      sameKindBlocked(aplicados, ObjectKind.RELIQUIA, "ana", at("2026-11-04T10:00:00.000Z")),
+    ).toBe(false);
   });
 
   it("bloquea si ya le llegó hoy uno del mismo tipo, aunque ya lo haya cumplido", () => {
@@ -115,7 +132,8 @@ describe("diagnoseThrowBlock", () => {
     holderId: string,
     iso: string,
     pending: boolean,
-  ) => ({ kind, holderId, at: at(iso), pending });
+    disadvantageActive = pending,
+  ) => ({ kind, holderId, at: at(iso), pending, disadvantageActive });
 
   it("sin bloqueos devuelve null", () => {
     expect(
@@ -146,7 +164,7 @@ describe("diagnoseThrowBlock", () => {
     );
   });
 
-  it("explica que ya tiene un objeto de este tipo abierto, aunque sea de otro día", () => {
+  it("explica que ya tiene una desventaja activa de este tipo, aunque sea de otro día", () => {
     const block = diagnoseThrowBlock({
       kind: ObjectKind.MONEDA,
       throws: [],
@@ -158,10 +176,31 @@ describe("diagnoseThrowBlock", () => {
       targetName: "Ana",
     });
 
-    expect(block?.reason).toBe("same-kind-open");
+    expect(block?.reason).toBe("same-kind-active");
     expect(block?.text).toBe(
-      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene un objeto de ese tipo abierto.",
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene una desventaja activa de ese tipo.",
     );
+  });
+
+  it("no bloquea si solo tiene un objeto de este tipo ganado sin lanzar", () => {
+    expect(
+      diagnoseThrowBlock({
+        kind: ObjectKind.MONEDA,
+        throws: [],
+        applications: [
+          aplicado(
+            ObjectKind.MONEDA,
+            "ana",
+            "2026-11-04T09:00:00.000Z",
+            true,
+            false,
+          ),
+        ],
+        toId: "ana",
+        day,
+        targetName: "Ana",
+      }),
+    ).toBeNull();
   });
 
   it("explica que ya recibió hoy un objeto de este tipo aunque ya lo haya cumplido", () => {

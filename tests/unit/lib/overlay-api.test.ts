@@ -1055,6 +1055,18 @@ describe("overlayStanding", () => {
 });
 
 describe("overlayObjetosActivos", () => {
+  it("conserva un lanzable y una desventaja del mismo objeto", () => {
+    const objetos = overlayObjetosActivos([
+      { kind: ObjectKind.MONEDA, role: "disadvantage", origin: "received", penaltyId: "sin-2tc" },
+      { kind: ObjectKind.MONEDA, role: "throwable", origin: "won", penaltyId: "sin-militares-5min" },
+    ]);
+
+    expect(objetos.map((item) => [item.objeto, item.rol])).toEqual([
+      ["moneda", "desventaja"],
+      ["moneda", "lanzable"],
+    ]);
+  });
+
   it("conserva el orden del catálogo y publica el texto, no el id", () => {
     const objetos = overlayObjetosActivos([
       { kind: ObjectKind.RELIQUIA, role: "disadvantage", origin: "received", penaltyId: "sin-victoria-sagrada" },

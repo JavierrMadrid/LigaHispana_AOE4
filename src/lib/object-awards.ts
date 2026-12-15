@@ -771,8 +771,9 @@ export type ObjectThrowBlockers = {
   /** Todos los lanzamientos del objeto, para `objectLost()` y la regla Y. */
   throws: ObjectThrowRow[];
   /**
-   * Objetos del mismo tipo que ya tiene abiertos (aunque los tenga ganados sin lanzar)
-   * o que le llegaron hoy mediante un lanzamiento aceptado.
+   * Desventajas activas del mismo tipo que ya tiene abiertas o lanzamientos aceptados
+   * hoy. Un objeto ganado sin lanzar no entra: no bloquea recibir una desventaja del
+   * mismo tipo.
    */
   applications: KindApplication[];
 };
@@ -791,7 +792,7 @@ export async function readObjectThrowBlockers(
   award: { id: string; kind: ObjectKind },
   now: Date,
 ): Promise<ObjectThrowBlockers> {
-  const [throws, pendingSameKind, receivedToday] = await Promise.all([
+  const [throws, openSameKind, receivedToday] = await Promise.all([
     client.objectThrow.findMany({
       where: { awardId: award.id },
       select: { fromId: true, toId: true, at: true, returned: true },
@@ -813,17 +814,18 @@ export async function readObjectThrowBlockers(
       returned: item.returned,
     })),
     applications: [
-      ...pendingSameKind.flatMap((item) =>
+      ...openSameKind.flatMap((item) =>
         item.holderId === null
           ? []
           : [
               {
                 kind: item.kind,
                 holderId: item.holderId,
-                // Un premio ganado sin lanzar no tiene heldSince: su day es el respaldo
-                // para la fecha, igual que en el panel.
+                // Un premio ganado sin lanzar no tiene heldSince y no bloquea; su day
+                // queda solo como respaldo de fecha.
                 at: item.heldSince ?? item.day,
                 pending: true,
+                disadvantageActive: item.heldSince !== null,
               },
             ],
       ),
@@ -832,6 +834,7 @@ export async function readObjectThrowBlockers(
         holderId: item.toId,
         at: item.at,
         pending: false,
+        disadvantageActive: false,
       })),
     ],
   };
@@ -862,8 +865,9 @@ export type ThrowObjectResult = {
  * Valida, en este orden: que el premio exista, que tenga portador y siga abierto, que el
  * objetivo no sea el portador, que el objeto no se haya **perdido** en un lanzamiento
  * anterior (se devolvió), que ese objetivo no haya recibido ya el objeto hoy (regla Y) y
- * que el objetivo no tenga ya un objeto de ese tipo (issue 225: ni abierto ni recibido
- * hoy). Se puede lanzar tanto un objeto ganado sin lanzar (`heldSince = null`) como uno
+ * que el objetivo no tenga ya una desventaja activa de ese tipo (issue 225: un objeto
+ * ganado sin lanzar del mismo tipo no bloquea; sí una desventaja activa o un objeto
+ * del mismo tipo recibido hoy). Se puede lanzar tanto un objeto ganado sin lanzar (`heldSince = null`) como uno
  * con desventaja activa. Los errores son `Error` con el texto en español que el panel
  * enseñará tal cual.
  *
@@ -926,9 +930,10 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
     );
   }
 
-  // Regla Y y regla de un objeto de cada tipo aplicado (issue 225): ni dos
-  // pendientes del mismo tipo sobre el mismo jugador, ni dos que le hayan llegado
-  // el mismo día UTC. El diagnóstico distingue el motivo para que el bot lo explique.
+  // Regla Y y regla del mismo tipo (issue 225): ni dos desventajas activas del
+  // mismo tipo sobre el mismo jugador, ni dos objetos del mismo tipo que le hayan
+  // llegado el mismo día UTC. Un objeto ganado sin lanzar no bloquea. El diagnóstico
+  // distingue el motivo para que el bot lo explique.
   const block = diagnoseThrowBlock({
     kind: award.kind,
     throws,

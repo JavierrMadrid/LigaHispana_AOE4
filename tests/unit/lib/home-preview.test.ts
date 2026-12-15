@@ -109,4 +109,14 @@ describe("clasificación de desarrollo para carga completa", () => {
     expect(firstRows.some((row) => !row.twitchChannel && !row.youtubeChannel && !row.kickChannel)).toBe(true);
     expect(firstRows.some((row) => !isLive(row) && (row.twitchChannel || row.youtubeChannel || row.kickChannel))).toBe(true);
   });
+
+  it("incluye una fila de demo con el máximo de 6 objetos: 3 lanzables y 3 desventajas", () => {
+    const rows = createHomeStressRows();
+    const full = rows.find((row) => row.objects.length === 6);
+
+    expect(full).toBeDefined();
+    expect(full?.objects.filter(({ role }) => role === "throwable")).toHaveLength(3);
+    expect(full?.objects.filter(({ role }) => role === "disadvantage")).toHaveLength(3);
+    expect(rows.every((row) => row.objects.length <= 6)).toBe(true);
+  });
 });
