@@ -68,7 +68,9 @@ info:
     del rol. `objeto` es el id en minúsculas, el mismo que `objeto.id` de `/objetos`, y
     `desventaja` es el **texto** del catálogo (las retiradas conservan su texto), con `""` si el
     id guardado ya no existe o si el premio aún no tiene desventaja asignada.
-    Solo se publica lo activo y en manos del jugador; un jugador tiene como mucho uno de cada tipo.
+    Solo se publica lo activo y en manos del jugador; como máximo salen 6 objetos (3 lanzables y 3
+    desventajas activas, uno por tipo y papel). Un jugador puede llevar dos del mismo tipo si
+    conviven un objeto lanzable y una desventaja activa (primero la desventaja).
 
     `rango` es anulable: `null` cuando el jugador no tiene ELO, división o subrango conocido.
     `racha` es la racha del torneo, **firmada**: positiva = victorias seguidas, negativa = derrotas
@@ -646,8 +648,10 @@ components:
           type: array
           description: |
             Objetos que el jugador porta ahora, activos. Vacío si no tiene ninguno o si el modo de
-            objetos está apagado. Va también en los vecinos. Un jugador tiene como mucho uno de cada
-            tipo, en el orden del catálogo.
+            objetos está apagado. Va también en los vecinos. Como máximo 6 (3 lanzables y 3
+            desventajas activas, uno por tipo y papel). Un jugador puede llevar dos del mismo
+            tipo si conviven un objeto lanzable y una desventaja activa; salen en el orden del
+            catálogo y, si coinciden en tipo, primero la desventaja y después el lanzable.
           items:
             $ref: '#/components/schemas/ObjetoActivo'
       additionalProperties: false

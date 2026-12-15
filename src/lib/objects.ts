@@ -104,6 +104,41 @@ export const OBJECT_KINDS = [
 ] as const;
 
 /**
+ * Tope de iconos de objeto activo que la interfaz pinta por participante: como
+ * mucho 3 lanzables (poseídos) y 3 desventajas activas, es decir, uno de cada tipo
+ * y papel. En total, 6 iconos.
+ */
+export const MAX_OBJECT_BADGES_PER_ROLE = 3;
+export const MAX_OBJECT_BADGES = MAX_OBJECT_BADGES_PER_ROLE * 2;
+
+/**
+ * Aplica el tope de la interfaz sin cambiar el orden de entrada: conserva los
+ * primeros 3 badges de cada papel y descarta el resto. Sirve para que la web y el
+ * overlay nunca pinten más de 6 iconos aunque reciban una lista más larga.
+ */
+export function limitObjectBadges<T>(
+  badges: readonly T[],
+  roleOf: (badge: T) => "throwable" | "disadvantage",
+): T[] {
+  const visible: T[] = [];
+  let throwables = 0;
+  let disadvantages = 0;
+
+  for (const badge of badges) {
+    if (roleOf(badge) === "throwable") {
+      if (throwables >= MAX_OBJECT_BADGES_PER_ROLE) continue;
+      throwables += 1;
+    } else {
+      if (disadvantages >= MAX_OBJECT_BADGES_PER_ROLE) continue;
+      disadvantages += 1;
+    }
+    visible.push(badge);
+  }
+
+  return visible;
+}
+
+/**
  * Los únicos objetos que admiten el **alta manual por rendición**: la Moneda no se
  * ve afectada por la excepción y solo la entrega el worker.
  */
@@ -686,39 +721,45 @@ export function sameTargetBlocked(
  * Un objeto en poder de alguien o que le llegó ese día.
  *
  * No es el `ObjectAward` ni el `ObjectThrow`, sino lo que la regla de "un objeto de
- * cada tipo" necesita: el tipo, a quién afecta, cuándo y si sigue abierto en su poder.
+ * cada tipo" necesita: el tipo, a quién afecta, cuándo y si es una desventaja activa
+ * o un lanzamiento aceptado.
  */
 export type KindApplication = {
   kind: ObjectKind;
   /** A quién pertenece: el portador del premio o el destino de un lanzamiento. */
   holderId: string;
   /**
-   * Cuándo le llegó: el `heldSince` del premio, su `day` como respaldo si lo tiene sin
-   * lanzar, o el `at` del lanzamiento.
+   * Cuándo le llegó: el `heldSince` del premio con desventaja activa, su `day` como
+   * respaldo, o el `at` del lanzamiento aceptado.
    */
   at: Date;
   /**
-   * `true` si el premio sigue abierto en ese portador (aunque lo tenga ganado sin
-   * lanzar); `false` si fue un lanzamiento aceptado.
+   * `true` si es un premio abierto en ese portador; `false` si fue un lanzamiento
+   * aceptado.
    */
   pending: boolean;
+  /**
+   * Solo cuenta en los premios abiertos: `true` si tienen desventaja activa
+   * (`heldSince` informado). Un objeto ganado sin lanzar tiene `false` y no bloquea
+   * que su portador reciba una desventaja del mismo tipo.
+   */
+  disadvantageActive: boolean;
 };
 
 /**
- * La regla de **un objeto de cada tipo en poder de un jugador a la vez y recibido
- * como mucho una vez por día UTC** (issue 225).
+ * La regla de **una desventaja activa del mismo tipo y un objeto recibido del mismo
+ * tipo como mucho una vez por día UTC** (issue 225).
  *
- * Puede haber varios premios del mismo tipo el mismo día (uno por persona), y un
- * premio de un día anterior sigue abierto y se puede lanzar al día siguiente: sin esta
- * regla el mismo jugador podría acabar con dos objetos del mismo tipo encima. Se
- * bloquea en los dos sentidos que tiene la frase: mientras uno siga **abierto** en
- * ese jugador, y si ya **le llegó hoy** uno del mismo tipo, aunque ya lo haya cumplido.
+ * Un participante puede tener a la vez un objeto ganado sin lanzar de un tipo y
+ * recibir la desventaja de otro objeto del mismo tipo: el objeto que guarda para
+ * lanzar ya no bloquea. Solo bloquea que el objetivo tenga ya una **desventaja
+ * activa** de ese tipo (un premio abierto con `heldSince` informado, aunque sea de
+ * otro día) o que hoy (día UTC) ya le haya llegado uno del mismo tipo mediante un
+ * lanzamiento aceptado, aunque ya lo haya cumplido.
  *
- * **Ganar no aplica la desventaja**, pero un objeto ganado sin lanzar ya está en manos
- * del jugador y cuenta como abierto (`pending`): la regla evita que acumule dos
- * objetos del mismo tipo, no solo dos desventajas activas. Cuenta tanto el premio
- * abierto (`pending`) como el lanzamiento aceptado, y **no** cuenta los devueltos: un
- * lanzamiento devuelto nunca llegó al objetivo.
+ * Cuenta el premio abierto con desventaja activa (`pending` y `disadvantageActive`) y
+ * el lanzamiento aceptado (`pending` a `false`); **no** cuentan los objetos ganados sin
+ * lanzar ni los lanzamientos devueltos, porque nunca llegaron al objetivo.
  */
 export function sameKindBlocked(
   applications: readonly KindApplication[],
@@ -732,7 +773,9 @@ export function sameKindBlocked(
     (item) =>
       item.kind === kind &&
       item.holderId === toId &&
-      (item.pending || objectDay(item.at).getTime() === targetDay),
+      (item.pending
+        ? item.disadvantageActive
+        : objectDay(item.at).getTime() === targetDay),
   );
 }
 
@@ -740,14 +783,14 @@ export function sameKindBlocked(
  * El motivo por el que un lanzamiento está bloqueado para un receptor.
  *
  * - `same-object-today`: ya recibió **este mismo** objeto hoy (regla Y).
- * - `same-kind-open`: ya tiene un objeto **de este tipo** abierto, aunque sea de otro
- *   día (pendiente, ganado sin lanzar o con desventaja activa).
+ * - `same-kind-active`: ya tiene una **desventaja activa** de este tipo, aunque sea de
+ *   otro día. Un objeto ganado sin lanzar del mismo tipo no bloquea.
  * - `same-kind-received-today`: ya recibió un objeto de este tipo hoy mediante un
  *   lanzamiento aceptado, aunque ya lo haya cumplido.
  */
 export type ObjectThrowBlockReason =
   | "same-object-today"
-  | "same-kind-open"
+  | "same-kind-active"
   | "same-kind-received-today";
 
 /** Diagnóstico de un bloqueo: motivo estable y texto en español listo para enseñar. */
@@ -788,14 +831,18 @@ export function diagnoseThrowBlock(
     return null;
   }
 
-  const hasOpen = input.applications.some(
-    (item) => item.kind === input.kind && item.holderId === input.toId && item.pending,
+  const hasActive = input.applications.some(
+    (item) =>
+      item.kind === input.kind &&
+      item.holderId === input.toId &&
+      item.pending &&
+      item.disadvantageActive,
   );
 
-  if (hasOpen) {
+  if (hasActive) {
     return {
-      reason: "same-kind-open",
-      text: `No puedes lanzarle «${name}» a ${target}: ya tiene un objeto de ese tipo abierto.`,
+      reason: "same-kind-active",
+      text: `No puedes lanzarle «${name}» a ${target}: ya tiene una desventaja activa de ese tipo.`,
     };
   }
 

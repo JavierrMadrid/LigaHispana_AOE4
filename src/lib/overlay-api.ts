@@ -296,8 +296,9 @@ const OVERLAY_OBJETO_ORIGEN: Record<ObjectBadgeOrigin, OverlayObjetoOrigen> = {
  * Los objetos activos de una fila → la forma pública de `objetos`.
  *
  * Puro y aparte de `overlayStanding` para poder probarlo sin base de datos. El
- * orden lo trae ya el mapeo interno (el del catálogo), así que aquí no se reordena
- * ni se deduplica nada. El texto sale de `objectPenaltyText()`, la misma resolución
+ * orden lo trae ya el mapeo interno (el del catálogo, con la desventaja antes que el
+ * lanzable cuando coinciden en tipo), así que aquí no se reordena ni se deduplica
+ * nada. El texto sale de `objectPenaltyText()`, la misma resolución
  * que usa el feed de eventos: una redacción nueva no reescribe el histórico y un id
  * que el catálogo ya no tiene no se inventa.
  */

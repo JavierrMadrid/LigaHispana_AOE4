@@ -118,8 +118,7 @@ El origen es independiente del rol: un objeto `ganado` puede ser `lanzable` (sin
 
 - Solo se publica lo **activo** (`exitedAt` a `null`) y lo que está en manos del jugador
   (`holderId`): un objeto que ya lanzó no le queda a él.
-- Un jugador tiene como mucho uno de cada tipo, en el orden del catálogo. `[]` si no tiene
-  ninguno o si el modo de objetos está apagado (al apagarlo se cierran los pendientes).
+- Como máximo salen **6 objetos**: 3 lanzables y 3 desventajas activas, uno por tipo y papel. Un jugador puede llevar dos del mismo tipo si conviven: un objeto lanzable y una desventaja activa. Salen en el orden del catálogo y, si coinciden en tipo, primero la desventaja y después el lanzable. `[]` si no tiene ninguno o si el modo de objetos está apagado (al apagarlo se cierran los pendientes).
 - No se publica el **id** de la desventaja ni ningún otro campo del premio: solo el texto.
 - La consulta es **una** para la fila pedida y sus vecinos.
 

@@ -20,7 +20,7 @@ type ThrowFormProps = {
   holderName: string;
   /** Destinos que hoy no están bloqueados, ya ordenados por puesto. */
   targets: ThrowTargetOption[];
-  /** Nombres que hoy no pueden recibirlo: ya lo recibieron o ya tienen uno del tipo. */
+  /** Nombres que no pueden recibirlo: ya lo recibieron, ya recibieron uno del tipo hoy o ya tienen una desventaja activa de ese tipo. */
   blockedNames: string[];
 };
 
@@ -88,7 +88,7 @@ export function ThrowForm({
 
       {blockedNames.length > 0 ? (
         <p className="text-xs text-muted">
-          No disponibles hoy: {blockedNames.join(", ")}.
+          No disponibles: {blockedNames.join(", ")}.
         </p>
       ) : null}
 

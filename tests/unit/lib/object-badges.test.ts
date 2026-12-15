@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { ObjectKind } from "@/generated/prisma/enums";
 import { objectBadges, type ObjectBadgeSource } from "@/lib/object-badges";
+import {
+  limitObjectBadges,
+  MAX_OBJECT_BADGES,
+  MAX_OBJECT_BADGES_PER_ROLE,
+} from "@/lib/objects";
 
 /**
  * El icono de objeto de una fila de la clasificación (issue 243).
@@ -87,28 +92,94 @@ describe("objectBadges", () => {
     ]);
   });
 
-  it("dos premios del mismo tipo no duplican el badge y manda la desventaja", () => {
+  it("conserva el lanzable y la desventaja del mismo tipo, con la desventaja primero", () => {
     const desventaja = {
       kind: ObjectKind.MONEDA,
       role: "disadvantage" as const,
       origin: "won" as const,
       penaltyId: "sin-barcos-pesqueros",
     };
+    const lanzable = {
+      kind: ObjectKind.MONEDA,
+      role: "throwable" as const,
+      origin: "won" as const,
+      penaltyId: "sin-barcos-pesqueros",
+    };
 
-    // El mismo par en los dos órdenes: la deduplicación no depende de cuál llegue
-    // antes, que es lo que cambiaría el plan de la consulta.
+    // El orden de entrada no cambia el resultado: siempre desventaja y después lanzable.
     expect(
       objectBadges([
-        award(),
+        award({ penaltyId: "sin-barcos-pesqueros" }),
         award({ thrown: true, penaltyId: "sin-barcos-pesqueros" }),
       ]),
-    ).toEqual([desventaja]);
+    ).toEqual([desventaja, lanzable]);
 
     expect(
       objectBadges([
         award({ thrown: true, penaltyId: "sin-barcos-pesqueros" }),
-        award(),
+        award({ penaltyId: "sin-barcos-pesqueros" }),
       ]),
-    ).toEqual([desventaja]);
+    ).toEqual([desventaja, lanzable]);
+  });
+
+  it("dos premios del mismo tipo y papel no duplican el badge", () => {
+    const badges = objectBadges([
+      award(),
+      award({ penaltyId: "sin-barcos-pesqueros" }),
+    ]);
+
+    expect(badges).toHaveLength(1);
+    expect(badges[0]?.role).toBe("throwable");
+  });
+
+  it("admite como máximo 6 badges: 3 lanzables y 3 desventajas", () => {
+    const catalog = [
+      { kind: ObjectKind.RELIQUIA, penaltyId: "sin-recoger-reliquias" },
+      { kind: ObjectKind.MONEDA, penaltyId: "sin-2tc" },
+      { kind: ObjectKind.MONUMENTO, penaltyId: "sin-fuertes" },
+    ] as const;
+    const awards: ObjectBadgeSource[] = [];
+
+    for (const { kind, penaltyId } of catalog) {
+      awards.push(award({ kind, penaltyId }));
+      awards.push(award({ kind, penaltyId, winnerId: "otro", holderId: "ganador" }));
+      // Repetidos del mismo tipo y papel: no suman iconos.
+      awards.push(award({ kind, penaltyId }));
+      awards.push(award({ kind, penaltyId, winnerId: "otro", holderId: "ganador" }));
+    }
+
+    const badges = objectBadges(awards);
+
+    expect(badges).toHaveLength(MAX_OBJECT_BADGES);
+    expect(badges).toHaveLength(6);
+    expect(badges.filter(({ role }) => role === "throwable")).toHaveLength(3);
+    expect(badges.filter(({ role }) => role === "disadvantage")).toHaveLength(3);
+    expect(badges.map(({ kind, role }) => `${kind}-${role}`)).toEqual([
+      `${ObjectKind.RELIQUIA}-disadvantage`,
+      `${ObjectKind.RELIQUIA}-throwable`,
+      `${ObjectKind.MONEDA}-disadvantage`,
+      `${ObjectKind.MONEDA}-throwable`,
+      `${ObjectKind.MONUMENTO}-disadvantage`,
+      `${ObjectKind.MONUMENTO}-throwable`,
+    ]);
+  });
+
+  it("limitObjectBadges conserva como máximo 3 de cada papel, sin cambiar el orden", () => {
+    const badges = [
+      { id: "t1", role: "throwable" as const },
+      { id: "d1", role: "disadvantage" as const },
+      { id: "t2", role: "throwable" as const },
+      { id: "t3", role: "throwable" as const },
+      { id: "d2", role: "disadvantage" as const },
+      { id: "t4", role: "throwable" as const },
+      { id: "d3", role: "disadvantage" as const },
+      { id: "d4", role: "disadvantage" as const },
+    ];
+
+    expect(MAX_OBJECT_BADGES_PER_ROLE).toBe(3);
+    expect(MAX_OBJECT_BADGES).toBe(6);
+    expect(limitObjectBadges(badges, (badge) => badge.role).map(({ id }) => id)).toEqual([
+      "t1", "d1", "t2", "t3", "d2", "d3",
+    ]);
   });
 });

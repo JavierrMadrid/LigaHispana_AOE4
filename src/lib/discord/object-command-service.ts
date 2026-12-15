@@ -267,8 +267,8 @@ async function readLosableAwards(holderId: string): Promise<LosableAward[]> {
  * Las opciones del autocompletado de una de las dos opciones del comando.
  *
  * **Nunca lanza**: un fallo se queda en el log y devuelve la lista vacía, que es lo
- * que Discord necesita para no romper el desplegable. El filtro por texto y el tope
- * de 25 los aplica `object-command.ts`.
+ * que Discord necesita para no romper el desplegable. El filtro por texto y el tope de
+ * 25 opciones los aplica `object-command.ts`.
  */
 export async function handleObjectAutocomplete(input: {
   userId: string | null;

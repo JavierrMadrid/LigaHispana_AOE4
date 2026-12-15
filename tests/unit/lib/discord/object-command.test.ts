@@ -255,14 +255,51 @@ describe("awardChoices", () => {
     ]);
   });
 
-  it("no devuelve más de 25", () => {
+  it("lista todos los premios abiertos, aunque haya más de 3 lanzables", () => {
+    const varios = [
+      {
+        awardId: "m1",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-2tc",
+        day: new Date("2026-12-08T00:00:00.000Z"),
+      },
+      {
+        awardId: "m2",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-barcos-pesqueros",
+        day: new Date("2026-12-09T00:00:00.000Z"),
+      },
+      {
+        awardId: "m3",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-2tc",
+        day: new Date("2026-12-10T00:00:00.000Z"),
+      },
+      { awardId: "r1", kind: "RELIQUIA" as const, penaltyId: "sin-recoger-reliquias" },
+      { awardId: "o1", kind: "MONUMENTO" as const, penaltyId: "sin-fuertes" },
+    ];
+
+    expect(awardChoices(varios, null).map((choice) => choice.value)).toEqual([
+      "r1",
+      "m1",
+      "m2",
+      "m3",
+      "o1",
+    ]);
+  });
+
+  it("recorta a 25 opciones, el máximo que acepta Discord", () => {
+    const kinds = [
+      { kind: "RELIQUIA" as const, penaltyId: "sin-recoger-reliquias" },
+      { kind: "MONEDA" as const, penaltyId: "sin-2tc" },
+      { kind: "MONUMENTO" as const, penaltyId: "sin-fuertes" },
+    ];
     const muchos = Array.from({ length: 40 }, (_, index) => ({
-      awardId: `a${index}`,
-      kind: "MONEDA" as const,
-      penaltyId: "sin-2tc",
+      awardId: `p${String(index).padStart(2, "0")}`,
+      ...kinds[index % kinds.length],
     }));
 
-    expect(awardChoices(muchos, null)).toHaveLength(AUTOCOMPLETE_MAX_CHOICES);
+    expect(awardChoices(muchos, null)).toHaveLength(25);
   });
 });
 
@@ -348,12 +385,18 @@ describe("targetChoices", () => {
     ).toHaveLength(jugadores.length);
   });
 
-  it("anota a quien ya tiene un objeto del mismo tipo abierto", () => {
-    // Issue 225: dos del mismo tipo a la vez, ni pendientes ni recibidos hoy.
+  it("anota a quien ya tiene una desventaja activa del mismo tipo", () => {
+    // Issue 225: dos desventajas activas del mismo tipo no, ni recibidos hoy.
     const aplicaciones = {
       ...sinBloqueos,
       applications: [
-        { kind: "MONEDA" as const, holderId: "p4", at: new Date("2026-12-08T10:00:00.000Z"), pending: true },
+        {
+          kind: "MONEDA" as const,
+          holderId: "p4",
+          at: new Date("2026-12-08T10:00:00.000Z"),
+          pending: true,
+          disadvantageActive: true,
+        },
       ],
     };
     const opciones = targetChoices({
@@ -365,15 +408,44 @@ describe("targetChoices", () => {
 
     expect(opciones.map((choice) => choice.value)).toEqual(["p3", "p2", "p1", "p4"]);
     expect(opciones.find((choice) => choice.value === "p4")?.name).toBe(
-      "Beta · #2 — no puede: ya tiene un objeto de este tipo",
+      "Beta · #2 — no puede: ya tiene una desventaja activa de este tipo",
     );
+  });
+
+  it("no anota a quien solo tiene un objeto del mismo tipo ganado sin lanzar", () => {
+    const soloLanzable = {
+      ...sinBloqueos,
+      applications: [
+        {
+          kind: "MONEDA" as const,
+          holderId: "p4",
+          at: new Date("2026-12-10T10:00:00.000Z"),
+          pending: true,
+          disadvantageActive: false,
+        },
+      ],
+    };
+    const opciones = targetChoices({
+      holderId: "p9",
+      candidates: jugadores,
+      query: null,
+      blockers: soloLanzable,
+    });
+
+    expect(opciones.find((choice) => choice.value === "p4")?.name).toBe("Beta · #2");
   });
 
   it("anota a quien recibió hoy otro objeto del mismo tipo", () => {
     const recibidoHoy = {
       ...sinBloqueos,
       applications: [
-        { kind: "MONEDA" as const, holderId: "p1", at: AHORA, pending: false },
+        {
+          kind: "MONEDA" as const,
+          holderId: "p1",
+          at: AHORA,
+          pending: false,
+          disadvantageActive: false,
+        },
       ],
     };
     const opciones = targetChoices({
@@ -439,6 +511,7 @@ describe("targetChoices", () => {
         holderId: `p${index}`,
         at: new Date("2026-12-08T10:00:00.000Z"),
         pending: true,
+        disadvantageActive: true,
       })),
     };
     const soloUnLibre = muchos.map((candidate, index) => ({
@@ -583,10 +656,12 @@ describe("textos", () => {
     const objetoPerdido = draftFailureText(
       "El objeto se perdió al devolverse el lanzamiento: la desventaja sigue pendiente y ya no se puede volver a lanzar.",
     );
-    const objetivoInvalido = draftFailureText("Ese jugador ya tiene un objeto de ese tipo hoy.");
+    const objetivoInvalido = draftFailureText(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene una desventaja activa de ese tipo.",
+    );
 
     expect(objetoPerdido).toContain("ya no se puede volver a lanzar");
-    expect(objetivoInvalido).toContain("ya tiene un objeto de ese tipo hoy");
+    expect(objetivoInvalido).toContain("ya tiene una desventaja activa de ese tipo");
     for (const texto of [objetoPerdido, objetivoInvalido]) {
       expect(texto).toContain("No se ha lanzado nada");
       expect(texto).toContain("El objeto sigue como estaba");
@@ -632,11 +707,11 @@ describe("textos", () => {
 
   it("el fallo con el motivo nuevo del lanzamiento se muestra tal cual", () => {
     const texto = draftFailureText(
-      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene un objeto de ese tipo abierto.",
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene una desventaja activa de ese tipo.",
     );
 
     expect(texto).toContain(
-      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene un objeto de ese tipo abierto.",
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene una desventaja activa de ese tipo.",
     );
     expect(texto).toContain("puedes reintentarlo con los botones");
   });
