@@ -42,6 +42,7 @@ export {
   alertDetails,
   alertSummary,
   buildTriggeredAlert,
+  formatAlertCount,
   ALERTS_RULESET_KEY,
   ALERTS_RULESET_VERSION,
   ALERTS_RULE_LABEL,

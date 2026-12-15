@@ -11,6 +11,7 @@ import {
   alertDetails,
   alertSummary,
   buildTriggeredAlert,
+  formatAlertCount,
   hasStreamChannel,
   mergeAlertsRuleset,
   minutos,
@@ -97,6 +98,25 @@ describe("los minutos", () => {
     // Los umbrales son segundos y quien los retoca puede poner 330.
     expect(minutos(330)).toBe("5,5 minutos");
     expect(minutos(90)).toBe("1,5 minutos");
+  });
+});
+
+describe("formatAlertCount", () => {
+  it("militar y recursos en segundos: min:ss desde 60 y solo segundos por debajo", () => {
+    for (const rule of ["NO_MILITARY_GAP", "NO_RESOURCES_GAP"] as const) {
+      expect(formatAlertCount(rule, 0)).toBe("0 s");
+      expect(formatAlertCount(rule, 45)).toBe("45 s");
+      expect(formatAlertCount(rule, 60)).toBe("1:00");
+      expect(formatAlertCount(rule, 320)).toBe("5:20");
+      expect(formatAlertCount(rule, 399)).toBe("6:39");
+    }
+  });
+
+  it("el resto de reglas conserva el número tal cual", () => {
+    expect(formatAlertCount("SHORT_MATCH_STREAK", 2)).toBe("2");
+    expect(formatAlertCount("SUMMARY_NOT_REVIEWED", 4)).toBe("4");
+    // MISSING_LADDER_MATCHES cuenta minutos: no se formatea como tiempo.
+    expect(formatAlertCount("MISSING_LADDER_MATCHES", 320)).toBe("320");
   });
 });
 
