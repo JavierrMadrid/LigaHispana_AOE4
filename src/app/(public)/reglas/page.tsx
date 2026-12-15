@@ -664,7 +664,7 @@ export default async function RulesPage() {
               </p>
               <p>
                 Un mismo objetivo no puede recibir el mismo objeto dos veces el mismo
-                día UTC, ni tener dos objetos del mismo tipo en su poder, ni recibir uno
+                día UTC, ni tener dos desventajas activas del mismo tipo, ni recibir uno
                 del mismo tipo ese día.
               </p>
             </div>
