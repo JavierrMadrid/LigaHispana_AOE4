@@ -12,7 +12,12 @@ import {
   getAdminParticipants,
   type AdminAlertRow,
 } from "@/lib/admin";
-import { ALERT_KIND_LABELS, ALERT_RULE_LABELS, DEFAULT_ALERTS_RULESET } from "@/lib/alerts";
+import {
+  ALERT_KIND_LABELS,
+  ALERT_RULE_LABELS,
+  DEFAULT_ALERTS_RULESET,
+  formatAlertCount,
+} from "@/lib/alerts";
 import { requireAdmin } from "@/lib/auth";
 import { aoe4WorldGameUrl, aoe4WorldProfileUrl, formatAbsoluteTime } from "@/lib/format";
 import { TableScroller } from "@/components/admin/table";
@@ -176,7 +181,8 @@ export default async function AlertsPage({ searchParams }: PageProps<"/admin/ale
                   <caption className="sr-only">
                     Alertas de comportamiento de la edición activa: fecha, jugador, regla,
                     sujeto de la alerta (rival o compañero), partida que la ancla con su
-                    fecha e id, detalle del hallazgo y número de partidas. Por debajo de la
+                    fecha e id, detalle del hallazgo y conteo (partidas, aldeanos o tiempo
+                    según la regla). Por debajo de la
                     pantalla grande la fecha, el jugador, la regla, el sujeto y la partida
                     se leen bajo el detalle.
                   </caption>
@@ -447,7 +453,7 @@ function AlertRow({ alert }: { alert: AdminAlertRow }) {
       </td>
 
       <td className="px-3 py-2 text-right align-top font-medium tabular-nums text-foreground">
-        {alert.count}
+        {formatAlertCount(alert.rule, alert.count)}
       </td>
     </tr>
   );

@@ -681,6 +681,30 @@ export function minutos(seconds: number): string {
 }
 
 /**
+ * Formatea el valor `count` de una alerta para la columna Conteo del panel.
+ *
+ * Solo `NO_MILITARY_GAP` y `NO_RESOURCES_GAP` miden en segundos: a partir de
+ * 60 se leen como `min:ss` y por debajo como segundos. El resto conserva el
+ * número tal cual (partidas, aldeanos, minutos de `MISSING_LADDER_MATCHES`…).
+ */
+export function formatAlertCount(rule: AlertsRuleName, count: number): string {
+  const value = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
+
+  if (rule !== "NO_MILITARY_GAP" && rule !== "NO_RESOURCES_GAP") {
+    return String(value);
+  }
+
+  if (value < 60) {
+    return `${value} s`;
+  }
+
+  const minutes = Math.floor(value / 60);
+  const seconds = value % 60;
+
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+/**
  * La frase de una alerta, en la forma en que se pinta.
  *
  * El `switch` es exhaustivo sobre las reglas y no tiene `default`: si mañana
