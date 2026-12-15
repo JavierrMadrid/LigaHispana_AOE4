@@ -840,6 +840,32 @@ export async function readObjectThrowBlockers(
   };
 }
 
+/**
+ * Los bloqueos de lanzamiento de varios premios abiertos para el panel, leídos con
+ * la misma `readObjectThrowBlockers()` que el backend y el bot.
+ *
+ * No se puede reutilizar la lista de `listObjectAwardsForAdmin()`: solo trae los
+ * últimos 14 días y una desventaja activa o un lanzamiento aceptado hoy sobre un
+ * premio anterior sigue bloqueando el destino.
+ */
+export async function readObjectThrowBlockersForAdmin(
+  options: ObjectAwardsOptions & {
+    awards: ReadonlyArray<{ id: string; kind: ObjectKind }>;
+    now?: Date;
+  },
+): Promise<Map<string, ObjectThrowBlockers>> {
+  const client = options.client ?? db;
+  const now = options.now ?? new Date();
+  const entries = await Promise.all(
+    options.awards.map(async (award) => {
+      const blockers = await readObjectThrowBlockers(client, award, now);
+      return [award.id, blockers] as const;
+    }),
+  );
+
+  return new Map(entries);
+}
+
 export type ThrowObjectOptions = ObjectAwardsOptions & {  awardId: string;
   /** `Player.id` del objetivo del lanzamiento. */
   toId: string;

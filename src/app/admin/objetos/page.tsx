@@ -26,14 +26,15 @@ import {
   type ObjectAwardMatchView,
   type ObjectAwardNoticeView,
   type ObjectAwardPlayerView,
+  type ObjectThrowBlockers,
   type ObjectThrowTargetView,
+  readObjectThrowBlockersForAdmin,
 } from "@/lib/object-awards";
 import {
   MANUAL_GRANT_KINDS,
   OBJECT_CATALOG,
   sameKindBlocked,
   sameTargetBlocked,
-  type KindApplication,
 } from "@/lib/objects";
 import { FulfillForm, type FulfillMatchOption } from "./fulfill-form";
 import { GrantForm, type GrantCandidateOption, type GrantKindOption } from "./grant-form";
@@ -56,11 +57,11 @@ export const metadata: Metadata = {
 export default async function AdminObjectsPage() {
   await requireAdmin();
 
+  const now = new Date();
   const [data, grantCandidates] = await Promise.all([
-    readObjects(),
+    readObjects(now),
     readGrantCandidates(),
   ]);
-  const now = new Date();
 
   return (
     <div className="flex flex-col gap-6">
@@ -99,6 +100,7 @@ export default async function AdminObjectsPage() {
                   awards={data.awards}
                   targets={data.targets}
                   matchesByAward={data.matchesByAward}
+                  blockersByAward={data.blockersByAward}
                   now={now}
                 />
                 <ManualGrantSection candidates={grantCandidates} />
@@ -121,6 +123,8 @@ type ObjectsRead = {
   targets: ObjectThrowTargetView[];
   /** Partidas del portador por premio; solo se piden para los abiertos. */
   matchesByAward: Map<string, ObjectAwardMatchView[]>;
+  /** Bloqueos de lanzamiento por premio; se leen sin la ventana del historial. */
+  blockersByAward: Map<string, ObjectThrowBlockers>;
   objectsEnabled: boolean;
 };
 
@@ -128,7 +132,7 @@ type ObjectsRead = {
  * Las lecturas del panel y la puerta del modo, juntas. Un fallo de cualquiera
  * degrada la página entera para no enseñar una lista vacía que parezca real.
  */
-async function readObjects(): Promise<ObjectsRead | null> {
+async function readObjects(now: Date): Promise<ObjectsRead | null> {
   try {
     const [awards, targets, objectsEnabled] = await Promise.all([
       listObjectAwardsForAdmin(),
@@ -137,9 +141,13 @@ async function readObjects(): Promise<ObjectsRead | null> {
     ]);
 
     const openIds = awards.filter((award) => award.pending).map((award) => award.id);
-    const matchLists = await Promise.all(
-      openIds.map((awardId) => listAwardMatchesForAdmin({ awardId })),
-    );
+    const throwable = awards
+      .filter((award) => award.canThrow)
+      .map((award) => ({ id: award.id, kind: award.kind }));
+    const [matchLists, blockersByAward] = await Promise.all([
+      Promise.all(openIds.map((awardId) => listAwardMatchesForAdmin({ awardId }))),
+      readObjectThrowBlockersForAdmin({ awards: throwable, now }),
+    ]);
 
     return {
       awards,
@@ -148,6 +156,7 @@ async function readObjects(): Promise<ObjectsRead | null> {
       matchesByAward: new Map(
         openIds.map((awardId, index) => [awardId, matchLists[index]]),
       ),
+      blockersByAward,
     };
   } catch (error) {
     logDatabaseFailure("admin/objetos", error);
@@ -178,11 +187,13 @@ function OpenObjectsSection({
   awards,
   targets,
   matchesByAward,
+  blockersByAward,
   now,
 }: {
   awards: ObjectAwardAdminView[];
   targets: ObjectThrowTargetView[];
   matchesByAward: Map<string, ObjectAwardMatchView[]>;
+  blockersByAward: Map<string, ObjectThrowBlockers>;
   now: Date;
 }) {
   const open = awards.filter((award) => award.pending);
@@ -209,7 +220,7 @@ function OpenObjectsSection({
             <OpenAwardCard
               key={award.id}
               award={award}
-              allAwards={awards}
+              blockers={blockersByAward.get(award.id) ?? { throws: [], applications: [] }}
               targets={targets}
               matches={matchesByAward.get(award.id) ?? []}
               now={now}
@@ -227,14 +238,14 @@ function OpenObjectsSection({
  */
 function OpenAwardCard({
   award,
-  allAwards,
+  blockers,
   targets,
   matches,
   now,
 }: {
   award: ObjectAwardAdminView;
-  /** Todos los premios de la ventana: la regla de desventaja activa del mismo tipo los mira. */
-  allAwards: ObjectAwardAdminView[];
+  /** Bloqueos leídos con la misma regla que el backend, sin la ventana del historial. */
+  blockers: ObjectThrowBlockers;
   targets: ObjectThrowTargetView[];
   matches: ObjectAwardMatchView[];
   now: Date;
@@ -242,52 +253,18 @@ function OpenAwardCard({
   const holder = award.holder;
   const penalty = award.penalty.text ?? award.penalty.id;
 
-  const throwsForRules = award.throws.map((item) => ({
-    fromId: item.from.playerId,
-    toId: item.to.playerId,
-    at: item.at,
-  }));
-
-  const kindApplications: KindApplication[] = [];
-
-  for (const item of allAwards) {
-    if (item.holder !== null && item.heldSince !== null && item.disadvantageActive) {
-      kindApplications.push({
-        kind: item.kind,
-        holderId: item.holder.playerId,
-        at: item.heldSince,
-        pending: true,
-        disadvantageActive: true,
-      });
-    }
-
-    for (const thrown of item.throws) {
-      if (thrown.returned) {
-        continue;
-      }
-
-      kindApplications.push({
-        kind: item.kind,
-        holderId: thrown.to.playerId,
-        at: thrown.at,
-        pending: false,
-        disadvantageActive: false,
-      });
-    }
-  }
-
   const available: ThrowTargetOption[] = [];
   const blockedNames: string[] = [];
 
-  if (holder !== null) {
+  if (holder !== null && award.canThrow) {
     for (const target of targets) {
       if (target.playerId === holder.playerId) {
         continue;
       }
 
       if (
-        sameTargetBlocked(throwsForRules, target.playerId, now) ||
-        sameKindBlocked(kindApplications, award.kind, target.playerId, now)
+        sameTargetBlocked(blockers.throws, target.playerId, now) ||
+        sameKindBlocked(blockers.applications, award.kind, target.playerId, now)
       ) {
         blockedNames.push(target.name);
       } else {

@@ -219,7 +219,7 @@ describe("diagnoseThrowBlock", () => {
     );
   });
 
-  it("prioriza el mismo objeto cuando coincide con un objeto abierto del mismo tipo", () => {
+  it("prioriza el mismo objeto cuando coincide con una desventaja activa del mismo tipo", () => {
     const block = diagnoseThrowBlock({
       kind: ObjectKind.MONEDA,
       throws: [{ toId: "ana", at: at("2026-11-04T09:00:00.000Z") }],

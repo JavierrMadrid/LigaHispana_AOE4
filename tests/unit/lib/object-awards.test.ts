@@ -6,6 +6,7 @@ import {
   autoFulfillObjectAwards,
   compareObjectThrowTargets,
   fulfillObject,
+  readObjectThrowBlockersForAdmin,
   throwObject,
   type ObjectAwardsClient,
 } from "@/lib/object-awards";
@@ -308,6 +309,66 @@ function fakeClient(input: {
     client: client as unknown as ObjectAwardsClient,
   };
 }
+
+describe("readObjectThrowBlockersForAdmin", () => {
+  it("incluye desventajas activas y lanzamientos de hoy aunque el premio sea anterior a la ventana del historial", async () => {
+    const activeOld = makeAward({
+      id: "award-old-active",
+      day: new Date("2026-11-01T00:00:00.000Z"),
+      winnerId: "ganador",
+      holderId: "objetivo",
+      heldSince: new Date("2026-11-01T10:00:00.000Z"),
+    });
+    const closedOld = makeAward({
+      id: "award-old-closed",
+      day: new Date("2026-11-02T00:00:00.000Z"),
+      winnerId: "ganador",
+      holderId: "objetivo",
+      heldSince: new Date("2026-11-02T10:00:00.000Z"),
+      exitedAt: new Date("2026-11-03T10:00:00.000Z"),
+    });
+    const { client } = fakeClient({
+      award: makeAward(),
+      otherAwards: [activeOld, closedOld],
+      throws: [
+        {
+          id: "throw-old",
+          awardId: "award-old-closed",
+          fromId: "objetivo",
+          toId: "tercero",
+          at: new Date("2026-12-10T09:00:00.000Z"),
+          roll: 0.5,
+          returned: false,
+        },
+      ],
+    });
+
+    const blockers = await readObjectThrowBlockersForAdmin({
+      client,
+      awards: [{ id: "award-1", kind: ObjectKind.MONEDA }],
+      now: NOW,
+    });
+
+    expect(blockers.get("award-1")?.applications).toEqual(
+      expect.arrayContaining([
+        {
+          kind: ObjectKind.MONEDA,
+          holderId: "objetivo",
+          at: new Date("2026-11-01T10:00:00.000Z"),
+          pending: true,
+          disadvantageActive: true,
+        },
+        {
+          kind: ObjectKind.MONEDA,
+          holderId: "tercero",
+          at: new Date("2026-12-10T09:00:00.000Z"),
+          pending: false,
+          disadvantageActive: false,
+        },
+      ]),
+    );
+  });
+});
 
 describe("throwObject y la nueva semántica de la desventaja", () => {
   it("permite lanzar a quien ya tiene un objeto del mismo tipo ganado sin lanzar", async () => {
