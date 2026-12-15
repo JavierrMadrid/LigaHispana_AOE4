@@ -169,8 +169,8 @@ El overlay del stream lee de una API pública de solo lectura, sin autenticació
 | Endpoint | Devuelve |
 |---|---|
 | `GET /api/v0/participantes` | Los participantes aprobados (`id`, `alias`, país y avatar). Admite `?id=`. |
-| `GET /api/v0/clasificacion` | La fila de un participante y hasta dos vecinos, con su feed de objetivos. |
-| `GET /api/v0/eventos` | Los últimos objetivos cumplidos o progresados de un participante. Admite `?id=` y `?limite=`. |
+| `GET /api/v0/clasificacion` | La fila de un participante y hasta dos vecinos, con la foto actual de sus objetivos. |
+| `GET /api/v0/eventos` | Los últimos objetivos cumplidos o progresados vigentes de un participante. Admite `?id=` y `?limite=`. |
 | `GET /api/v0/objetos` | Los últimos eventos de objetos de un participante: recibidos, lanzados y devueltos. Admite `?id=` y `?limite=`. |
 | `GET /api/v0/objetivos` | El catálogo de objetivos activos con puntos, métrica e icono. |
 

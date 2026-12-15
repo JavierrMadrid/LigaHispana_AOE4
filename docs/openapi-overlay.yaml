@@ -12,37 +12,37 @@ info:
       A[Inicio] --> B[GET /participantes]
       B --> C[GET /objetivos]
       C --> D["GET /clasificacion?id=Y"]
-      D --> E["Guardar la fecha/hora más reciente como Z"]
-      E --> F["Esperar 30 segundos"]
-      F --> G["GET /clasificacion?id=Y&desde=Z"]
-      G --> H{¿Continuar actualizando?}
-      H -->|Sí| E
-      H -->|No| I[Fin]
+      D --> E["Esperar 30 segundos"]
+      E --> F["GET /clasificacion?id=Y"]
+      F --> G{¿Continuar actualizando?}
+      G -->|Sí| E
+      G -->|No| H[Fin]
     ```
 
-    Donde `Y` es el identificador del participante y `Z` es la fecha/hora del último evento
-    procesado en formato ISO 8601 con zona, por ejemplo `2026-10-24T14:30:00Z`. El overlay debe
-    sondear cada 30 segundos: el dato de fondo cambia con las pasadas del sincronizador (una cada
-    1-3 minutos) y la clasificación se recalcula al final de la pasada que trae algo nuevo, así que
-    pedir más a menudo no adelanta nada.
+    Donde `Y` es el identificador del participante. El overlay debe sondear cada 30 segundos: el dato
+    de fondo cambia con las pasadas del sincronizador (una cada 1-3 minutos) y la clasificación se
+    recalcula al final de la pasada que trae algo nuevo, así que pedir más a menudo no adelanta nada.
 
-    La primera llamada sin `desde` devuelve la foto completa (el último evento de cada objetivo).
-    Las siguientes, con `desde`, devuelven solo lo nuevo. El parámetro `desde` se interpreta de
-    forma inclusiva (`>=`) y el cliente debe deduplicar los eventos por `id` + `fechahora`, porque
-    dos eventos pueden compartir instante.
+    El parámetro `desde` se acepta por compatibilidad y se ignora: cada llamada devuelve la foto
+    actual completa de `eventos_objetivos`. El cliente debe sustituir su mapa por el recibido en cada
+    sondeo (no fusionarlo) para poder retirar objetivos reseteados.
 
     `eventos_objetivos` sale de `ObjectiveProgressEvent`, que escribe `recomputeScores()` al final de
-    cada pasada del motor que tiene algo que recalcular (una cada 1-3 minutos). Los logros y las
-    competiciones aparecen **en vivo**, con el retraso de esa pasada, no solo al cierre de la edición. La primera pasada de una edición siembra
-    `cumplido` y `progresado`; no hay `perdido` en la siembra, porque no había nada que perder. `at`
-    es el instante del pase, salvo la siembra de un logro con la ventana ya cerrada, que usa el
-    cierre de la ventana.
+    cada pasada del motor que tiene algo que recalcular (una cada 1-3 minutos), reconciliado con
+    `ObjectiveProgressState` de la edición activa. Los logros y las competiciones aparecen **en vivo**,
+    con el retraso de esa pasada, no solo al cierre de la edición. La primera pasada de una edición
+    siembra `cumplido` y `progresado`; no hay `perdido` en la siembra, porque no había nada que
+    perder. `at` es el instante del pase, salvo la siembra de un logro con la ventana ya cerrada, que
+    usa el cierre de la ventana.
 
     `eventos_objetivos` es un mapa cuyas claves son los identificadores de objetivo. Cada objetivo
     aparece como máximo una vez y su valor contiene `tipo`, `fechahora`, `progreso` y, si procede,
-    `repeticion`. El backend agrupa los eventos por objetivo y envía únicamente el evento más
-    reciente; si un objetivo se cumplió y se perdió en el mismo turno, prevalece el más reciente.
-    Solo aparecen objetivos activos.
+    `repeticion`. Solo aparecen objetivos activos con estado actual vigente: un positivo histórico de
+    un objetivo que volvió a 0 sin completar (una racha rota) se descarta; un `perdido` de competición
+    se conserva aunque no tenga estado. Si el último evento no coincide con el estado actual se
+    publica un evento con los valores actuales (`cumplido` si completado, `progresado` si avance),
+    reutilizando la `fechahora` del último evento o `updatedAt` si no había, para no cambiar la clave
+    ni disparar animaciones falsas.
 
     `perdido` existe únicamente para objetivos `volatil: true` (las competiciones). Un logro
     revertido no genera evento, porque un logro no se des-cumple. `perdido` nunca lleva
@@ -55,7 +55,7 @@ info:
 
     Una bajada de progreso no genera evento (no hay un tipo `retrocedido`): actualiza el estado
     interno y la siguiente subida vuelve a anotarse. En competiciones, perder el liderazgo sí genera
-    `perdido`.
+    `perdido`. La API expone la foto actual conciliada con ese estado.
 
     La clasificación devuelve hasta tres filas: en un extremo, dos vecinos del lado disponible
     cuando existan; en una posición intermedia, uno por encima y uno por debajo. Solo la fila
@@ -85,9 +85,10 @@ info:
 
     `/eventos` devuelve los últimos eventos **positivos** (`cumplido` y `progresado`) de un
     participante, de más reciente a más antiguo. `perdido` no entra: no se celebra. Se filtra por
-    la edición activa y por los objetivos activos. La lista puede repetir un objetivo (es una
-    secuencia, no un mapa); el overlay deduplica por objetivo cuando pinta «los últimos». El
-    límite es de 1 a 20 y vale 3 por defecto.
+    la edición activa, por los objetivos activos y por los que tienen estado actual vigente en
+    `ObjectiveProgressState`: un objetivo reseteado a 0 sin completar no devuelve sus positivos
+    históricos. La lista puede repetir un objetivo (es una secuencia, no un mapa); el overlay
+    deduplica por objetivo cuando pinta «los últimos». El límite es de 1 a 20 y vale 3 por defecto.
 
     `/objetos` devuelve los últimos eventos de objetos de un participante —recibir un objeto,
     lanzarlo para que se aplique al rival y lanzarlo para que se devuelva— en orden ascendente por
@@ -97,7 +98,7 @@ info:
     publica: el objeto nunca llegó a afectarle.
 
     Todas las respuestas, también las de error, llevan `Cache-Control: no-store`.
-  version: 1.6.0
+  version: 1.7.0
   contact:
     name: Equipo de la Liga Hispana
 servers:
@@ -217,8 +218,9 @@ paths:
         '200':
           description: |
             Eventos positivos de la edición activa, de más reciente a más antiguo. Solo `cumplido`
-            y `progresado`, solo de objetivos activos. La lista puede estar vacía. A igualdad de
-            instante se ordena por id de objetivo ascendente.
+            y `progresado`, solo de objetivos activos y con estado actual vigente: un objetivo
+            reseteado a 0 sin completar no devuelve sus eventos positivos históricos. La lista puede
+            estar vacía. A igualdad de instante se ordena por id de objetivo ascendente.
           headers:
             Cache-Control:
               description: El feed no se sirve desde caché para el polling del overlay.
@@ -271,8 +273,8 @@ paths:
         - name: desde
           in: query
           description: |
-            Fecha y hora desde la que se consultan los eventos de objetivos, en ISO 8601 con zona.
-            Inclusiva (`>=`). Sin este parámetro se devuelve la foto completa de la edición.
+            Fecha y hora en ISO 8601 con zona. Se acepta por compatibilidad pero se ignora: la
+            respuesta es siempre la foto actual completa de `eventos_objetivos`.
           required: false
           schema:
             type: string
@@ -307,8 +309,8 @@ paths:
                   El primer elemento colindante, si existe, está por encima del participante
                   solicitado; el último, si existe, está por debajo. Solo el elemento cuyo id
                   coincide con el parámetro `id` contiene `eventos_objetivos`. Los demás elementos
-                  tienen un mapa vacío. Cada objetivo aparece como máximo una vez y se conserva el
-                  evento más reciente.
+                  tienen un mapa vacío. Cada objetivo aparece como máximo una vez con el evento
+                  coherente con su estado actual; los objetivos sin estado vigente no aparecen.
                 items:
                   $ref: '#/components/schemas/Clasificacion'
               example:
@@ -751,15 +753,16 @@ components:
     EventosObjetivos:
       type: object
       description: |
-        Mapa indexado por id de objetivo. Cada objetivo aparece como máximo una vez y se
-        conserva únicamente su evento más reciente. Los vecinos de la clasificación llevan un mapa
-        vacío. Solo aparecen objetivos activos.
+        Mapa indexado por id de objetivo con la foto actual reconciliada con
+        `ObjectiveProgressState`. Cada objetivo aparece como máximo una vez; los vecinos de la
+        clasificación llevan un mapa vacío. Solo aparecen objetivos activos con estado vigente: un
+        positivo histórico de un objetivo resetado a 0 se descarta y un `perdido` se conserva.
       additionalProperties:
         $ref: '#/components/schemas/EventoObjetivo'
 
     EventoObjetivo:
       type: object
-      description: Evento más reciente de un objetivo.
+      description: Evento actual de un objetivo, coherente con su estado en `ObjectiveProgressState`.
       oneOf:
         - $ref: '#/components/schemas/EventoObjetivoCumplido'
         - $ref: '#/components/schemas/EventoObjetivoPerdido'

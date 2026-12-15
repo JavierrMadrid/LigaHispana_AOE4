@@ -1,7 +1,7 @@
 # API para el overlay
 
 Contrato de lectura que consume el overlay del stream. El esquema formal, para generadores y
-validadores, está en [`openapi-overlay.yaml`](./openapi-overlay.yaml) (OpenAPI 3.2.1, versión 1.6.0).
+validadores, está en [`openapi-overlay.yaml`](./openapi-overlay.yaml) (OpenAPI 3.2.1, versión 1.7.0).
 Este documento es la versión humana: qué hay, qué significa cada campo y qué se puede esperar.
 
 ## Base
@@ -63,7 +63,7 @@ sesión: no están en el `matcher` del Proxy.
 | Aspecto | Comportamiento |
 |---|---|
 | `id` | **Obligatorio**. 400 si falta o no es válido. |
-| `desde` | Opcional, ISO 8601 **con zona** (`2026-10-24T14:30:00Z` o `+02:00`). Inclusivo (`>=`). |
+| `desde` | Opcional, ISO 8601 **con zona** (`2026-10-24T14:30:00Z` o `+02:00`). Se valida pero **se ignora**: cada respuesta devuelve la foto actual completa de `eventos_objetivos`. |
 | 200 | De 1 a 3 filas, en orden de posición. |
 | 404 | No hay fila publicada para ese participante (o no está aprobado). |
 | 503 | La base de datos no responde. |
@@ -88,7 +88,7 @@ sesión: no están en el `matcher` del Proxy.
 | `rango` | `Player.elo` + `rankLevel` | `null` sin ladder. |
 | `victorias` / `derrotas` | `wins` y `matches - wins` | |
 | `racha` | `PlayerScore.streak` | Firmada: ver abajo. `null` sin partidas. Nunca 0. |
-| `eventos_objetivos` | `ObjectiveProgressEvent` | Último evento por objetivo. `{}` en los vecinos. |
+| `eventos_objetivos` | `ObjectiveProgressEvent` + `ObjectiveProgressState` | Foto actual por objetivo, reconciliada con su estado. `{}` en los vecinos. |
 | `objetos` | `ObjectAward` activo | Objetos que **porta**: objeto, papel, origen y desventaja. `[]` en las filas sin objeto. |
 
 ### `objetos`
@@ -153,8 +153,10 @@ Nunca vale `0`. No es la racha de la ladder de AoE4World.
 
 ### `eventos_objetivos`
 
-Mapa `id de objetivo → evento más reciente`. Solo aparecen objetivos **activos** (los desactivados
-por la organización se descartan).
+Mapa `id de objetivo → evento de la foto actual`. Solo aparecen objetivos **activos** (los
+desactivados por la organización se descartan) y con **estado actual vigente** en
+`ObjectiveProgressState`: si el progreso vuelve a 0 sin completar (una racha rota), el objetivo
+desaparece del mapa en lugar de conservar su último positivo viejo.
 
 | `tipo` | Cuándo | `progreso` | `repeticion` |
 |---|---|---|---|
@@ -177,9 +179,20 @@ competiciones aparecen **en vivo**, con el retraso de esa pasada, no solo al cie
 - `at` es el instante del pase, salvo la siembra de un logro con la ventana ya cerrada, que usa
   `window.to`.
 
-**`desde` y la fusión.** La primera llamada sin `desde` devuelve la foto completa (el último evento
-de cada objetivo). Las siguientes, con `desde`, devuelven solo lo nuevo. El cliente debe **fusionar
-y deduplicar** por `id` + `fechahora`: dos eventos pueden compartir instante.
+**Reconciliación con el estado actual.** El feed es *append-only* y una bajada no deja evento, así
+que el último positivo de un objetivo puede no describir su estado de ahora. La API lee también
+`ObjectiveProgressState` de la edición activa: si el último evento coincide en `progreso.propio` y
+`repeticion` (y su `tipo` no contradice `completed`), se publica tal cual; si no, se publica un
+evento con los valores actuales (`cumplido` si está completado, `progresado` si solo hay avance)
+reutilizando la `fechahora` del último evento —o `updatedAt` si no había— para no cambiar la clave
+del evento ni disparar animaciones falsas. Un `perdido` de competición se conserva aunque no tenga
+estado; un positivo histórico sin estado se descarta.
+
+**`desde` y la sustitución.** `desde` se acepta por compatibilidad y se ignora: cada llamada
+devuelve la **foto actual completa** (el estado conciliado de cada objetivo). El cliente debe
+**sustituir** su mapa por el recibido en cada sondeo, no fusionarlo, para que desaparezcan los
+objetivos reseteados; dentro de la respuesta no hay dos eventos del mismo objetivo. Su clave sigue
+siendo `id` + `fechahora`.
 
 **Una bajada no se publica.** Revertir una partida (o anularla) actualiza el estado interno pero no
 genera evento: el contrato no tiene un tipo `retrocedido`. La siguiente subida vuelve a anotarse; en
@@ -255,8 +268,10 @@ competiciones, perder el liderazgo sí genera `perdido`.
 | 503 | La base de datos no responde. |
 
 Solo aparecen `cumplido` y `progresado`: un `perdido` no se celebra y no entra en
-el feed. Se filtra por la **edición activa** y por los objetivos que la
-organización no ha apagado, igual que `eventos_objetivos` de `/clasificacion`.
+el feed. Se filtra por la **edición activa**, por los objetivos que la
+organización no ha apagado y por los que tienen **estado actual vigente** en
+`ObjectiveProgressState`, igual que `eventos_objetivos` de `/clasificacion`: un
+objetivo reseteado a 0 sin completar no devuelve sus eventos positivos históricos.
 
 Un mismo objetivo puede repetirse si tiene varias anotaciones entre los eventos
 pedidos (por ejemplo, `victorias` con cada victoria): la lista es una secuencia,

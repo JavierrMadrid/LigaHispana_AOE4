@@ -305,7 +305,9 @@ clasificación y después de calcular los objetivos, con el mismo cerrojo:
   siguiente partida. La v2 fue por el feed del overlay, que no se sembraría sin el salto; la v3, por
   el catálogo de 94 objetivos (Vikingos y Escoceses), y la v4, por el catálogo de 120 objetivos (la
   prueba de concepto de subobjetivos, familia `maestro`).
-- **La API del overlay lee `ObjectiveProgressEvent`**: polling recomendado de 30 s. El dato cambia al
+- **La API del overlay lee `ObjectiveProgressEvent` y `ObjectiveProgressState`**: polling recomendado
+  de 30 s. El feed es la historia y el estado es la foto de ahora; la API reconcilia `eventos_objetivos`
+  con el estado actual y filtra en `/eventos` los positivos de objetivos reseteados. El dato cambia al
   ritmo de las pasadas del sincronizador (1-3 min), así que pedir más a menudo no adelanta nada.
 - **El feed se escribe en cada recálculo**: los logros y las competiciones aparecen **en vivo**, con
   el retraso de la pasada (1-3 min), no solo al cierre de la edición. El contrato publicado está en
@@ -1935,9 +1937,10 @@ npm run verify:overlay-api   # solo lectura, contra DATABASE_URL
 
 Comprueba que los lectores de `src/lib/overlay-api.ts` —los mismos que sirven `/api/v0`— coinciden
 con la base: participantes aprobados y su orden, catálogo activo con puntos y `max_progreso`, vecinos
-de la clasificación, reparto de puntos, `rango`, `racha`, el feed de `ObjectiveProgressEvent` con y
-sin `desde`, y la coherencia entre `ObjectiveProgressState` y su último evento. **No escribe ni borra
-nada.**
+de la clasificación, reparto de puntos, `rango`, `racha`, la foto actual de `eventos_objetivos`
+reconciliada con `ObjectiveProgressState` (con y sin `desde`, que se ignora), el feed de `/eventos`
+filtrado por estado vigente y la coherencia entre `ObjectiveProgressState` y su último evento. **No
+escribe ni borra nada.**
 
 ### Medidas de AoE4World
 
