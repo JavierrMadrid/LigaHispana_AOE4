@@ -157,9 +157,9 @@ describe("resolveObjectDraftClick", () => {
 
 describe("awardChoices", () => {
   const premios = [
-    { awardId: "a3", kind: "MONUMENTO" as const, penaltyId: "sin-fuertes", role: "throwable" as const },
-    { awardId: "a1", kind: "RELIQUIA" as const, penaltyId: "sin-recoger-reliquias", role: "throwable" as const },
-    { awardId: "a2", kind: "MONEDA" as const, penaltyId: "sin-2tc", role: "throwable" as const },
+    { awardId: "a3", kind: "MONUMENTO" as const, penaltyId: "sin-fuertes" },
+    { awardId: "a1", kind: "RELIQUIA" as const, penaltyId: "sin-recoger-reliquias" },
+    { awardId: "a2", kind: "MONEDA" as const, penaltyId: "sin-2tc" },
   ];
 
   it("enseña el objeto y su desventaja, y viaja el id del premio", () => {
@@ -189,14 +189,12 @@ describe("awardChoices", () => {
         awardId: "a1",
         kind: "MONEDA" as const,
         penaltyId: "sin-2tc",
-        role: "throwable" as const,
         day: new Date("2026-12-09T00:00:00.000Z"),
       },
       {
         awardId: "a2",
         kind: "MONEDA" as const,
         penaltyId: "sin-2tc",
-        role: "throwable" as const,
         day: new Date("2026-12-10T00:00:00.000Z"),
       },
     ];
@@ -219,21 +217,18 @@ describe("awardChoices", () => {
         awardId: "0f3b8c4e-aaaa",
         kind: "MONEDA" as const,
         penaltyId: "sin-2tc",
-        role: "throwable" as const,
         day: new Date("2026-12-10T00:00:00.000Z"),
       },
       {
         awardId: "9a7c6b5d-bbbb",
         kind: "MONEDA" as const,
         penaltyId: "sin-2tc",
-        role: "throwable" as const,
         day: new Date("2026-12-10T00:00:00.000Z"),
       },
       {
         awardId: "11223344-cccc",
         kind: "MONEDA" as const,
         penaltyId: "sin-2tc",
-        role: "throwable" as const,
       },
     ];
 
@@ -246,9 +241,9 @@ describe("awardChoices", () => {
 
   it("distingue varios objetos de distinto tipo y del mismo tipo con distinta desventaja", () => {
     const varios = [
-      { awardId: "a1", kind: "MONEDA" as const, penaltyId: "sin-2tc", role: "throwable" as const },
-      { awardId: "a2", kind: "MONEDA" as const, penaltyId: "sin-barcos-pesqueros", role: "throwable" as const },
-      { awardId: "a3", kind: "MONUMENTO" as const, penaltyId: "sin-fuertes", role: "throwable" as const },
+      { awardId: "a1", kind: "MONEDA" as const, penaltyId: "sin-2tc" },
+      { awardId: "a2", kind: "MONEDA" as const, penaltyId: "sin-barcos-pesqueros" },
+      { awardId: "a3", kind: "MONUMENTO" as const, penaltyId: "sin-fuertes" },
     ];
 
     const nombres = awardChoices(varios, null).map((choice) => choice.name);
@@ -260,26 +255,51 @@ describe("awardChoices", () => {
     ]);
   });
 
-  it("admite como máximo 6 opciones: 3 lanzables y 3 desventajas activas", () => {
-    const muchos = Array.from({ length: 20 }, (_, index) => [
+  it("lista todos los premios abiertos, aunque haya más de 3 lanzables", () => {
+    const varios = [
       {
-        awardId: `t${index}`,
+        awardId: "m1",
         kind: "MONEDA" as const,
         penaltyId: "sin-2tc",
-        role: "throwable" as const,
+        day: new Date("2026-12-08T00:00:00.000Z"),
       },
       {
-        awardId: `d${index}`,
-        kind: "RELIQUIA" as const,
-        penaltyId: "sin-recoger-reliquias",
-        role: "disadvantage" as const,
+        awardId: "m2",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-barcos-pesqueros",
+        day: new Date("2026-12-09T00:00:00.000Z"),
       },
-    ]).flat();
-    const opciones = awardChoices(muchos, null);
+      {
+        awardId: "m3",
+        kind: "MONEDA" as const,
+        penaltyId: "sin-2tc",
+        day: new Date("2026-12-10T00:00:00.000Z"),
+      },
+      { awardId: "r1", kind: "RELIQUIA" as const, penaltyId: "sin-recoger-reliquias" },
+      { awardId: "o1", kind: "MONUMENTO" as const, penaltyId: "sin-fuertes" },
+    ];
 
-    expect(opciones).toHaveLength(6);
-    expect(opciones.filter(({ value }) => value.startsWith("t"))).toHaveLength(3);
-    expect(opciones.filter(({ value }) => value.startsWith("d"))).toHaveLength(3);
+    expect(awardChoices(varios, null).map((choice) => choice.value)).toEqual([
+      "r1",
+      "m1",
+      "m2",
+      "m3",
+      "o1",
+    ]);
+  });
+
+  it("recorta a 25 opciones, el máximo que acepta Discord", () => {
+    const kinds = [
+      { kind: "RELIQUIA" as const, penaltyId: "sin-recoger-reliquias" },
+      { kind: "MONEDA" as const, penaltyId: "sin-2tc" },
+      { kind: "MONUMENTO" as const, penaltyId: "sin-fuertes" },
+    ];
+    const muchos = Array.from({ length: 40 }, (_, index) => ({
+      awardId: `p${String(index).padStart(2, "0")}`,
+      ...kinds[index % kinds.length],
+    }));
+
+    expect(awardChoices(muchos, null)).toHaveLength(25);
   });
 });
 

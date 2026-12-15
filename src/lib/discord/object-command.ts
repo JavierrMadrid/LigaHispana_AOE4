@@ -1,7 +1,6 @@
 import type { ObjectKind, ObjectNoticeKind } from "@/generated/prisma/enums";
 import {
   diagnoseThrowBlock,
-  limitObjectBadges,
   OBJECT_CATALOG,
   objectPenaltyText,
   type KindApplication,
@@ -213,8 +212,6 @@ export type AwardChoiceInput = {
   awardId: string;
   kind: ObjectKind;
   penaltyId: string;
-  /** Papel del objeto: lanzable si el portador lo ganó sin lanzar, desventaja si está activa. */
-  role: "throwable" | "disadvantage";
   /** Día UTC del premio; desempata dos premios con el mismo tipo y desventaja. */
   day?: Date | null;
 };
@@ -285,12 +282,14 @@ function awardChoiceDisambiguator(award: AwardChoiceInput, duplicatedDay: boolea
 /**
  * Las opciones de `objeto`: los premios que el portador puede lanzar.
  *
- * El servicio le pasa solo los premios **pendientes y no perdidos**; aquí se filtra
- * por el texto escrito y se ordena por el catálogo (el orden de los tres objetos),
- * que es estable y no depende del plan de la consulta. Se aplica el mismo tope que la
- * web: como máximo 3 lanzables (poseídos) y 3 desventajas activas, 6 opciones. Si dos
- * premios producen el mismo rótulo (mismo tipo y desventaja), se añade el día UTC y,
- * si coincide o falta, un prefijo estable del id del premio.
+ * El servicio le pasa todos los premios **abiertos y no perdidos** del portador; aquí
+ * se filtra por el texto escrito y se ordena por el catálogo (el orden de los tres
+ * objetos), que es estable y no depende del plan de la consulta. No se aplica el tope
+ * de 6 iconos de la web: un participante puede acumular más de 3 lanzables y todos
+ * tienen que salir para poder lanzarlos desde Discord. Solo se recorta al máximo de
+ * opciones que acepta Discord (25). Si dos premios producen el mismo rótulo (mismo
+ * tipo y desventaja), se añade el día UTC y, si coincide o falta, un prefijo estable
+ * del id del premio.
  */
 export function awardChoices(
   awards: readonly AwardChoiceInput[],
@@ -337,7 +336,7 @@ export function awardChoices(
         compareIds(a.award.awardId, b.award.awardId),
     );
 
-  return limitObjectBadges(ordered, (item) => item.award.role)
+  return ordered
     .slice(0, AUTOCOMPLETE_MAX_CHOICES)
     .map(({ award, name }) => ({ name, value: award.awardId }));
 }

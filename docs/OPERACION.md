@@ -1397,8 +1397,9 @@ conserva el mismo lanzamiento como respaldo.
   recálculo.
 - **Objeto y objetivo claros.** La opción `objeto` muestra siempre tipo y desventaja
   y, si dos premios comparten rótulo, añade el día UTC o un prefijo estable del id. Lista
-  como máximo 6 opciones: 3 lanzables (poseídos) y 3 desventajas activas, el mismo tope
-  que la web. La opción `objetivo` **no oculta** a los bloqueados: los deja al final con el motivo
+  todos los premios lanzables del portador, hasta el máximo de 25 opciones de Discord;
+  el tope de 6 iconos de la web y el overlay no se aplica aquí. La opción `objetivo`
+  **no oculta** a los bloqueados: los deja al final con el motivo
   (`— no puede: ya tiene una desventaja activa de este tipo`, `— ya recibió uno de este tipo hoy` o
   `— ya le lanzaste este objeto hoy`).
 - **Bloqueo antes del borrador.** Al ejecutar el comando se comprueban los bloqueos del

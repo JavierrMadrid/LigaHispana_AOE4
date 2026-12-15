@@ -230,7 +230,6 @@ type LosableAward = {
   awardId: string;
   kind: ObjectKind;
   penaltyId: string;
-  role: "throwable" | "disadvantage";
   day: Date;
 };
 
@@ -249,7 +248,6 @@ async function readLosableAwards(holderId: string): Promise<LosableAward[]> {
       id: true,
       kind: true,
       penaltyId: true,
-      winnerId: true,
       day: true,
       throws: { where: { returned: true }, select: { id: true }, take: 1 },
     },
@@ -261,7 +259,6 @@ async function readLosableAwards(holderId: string): Promise<LosableAward[]> {
       awardId: row.id,
       kind: row.kind,
       penaltyId: row.penaltyId,
-      role: row.winnerId === holderId ? "throwable" : "disadvantage",
       day: row.day,
     }));
 }
@@ -270,8 +267,8 @@ async function readLosableAwards(holderId: string): Promise<LosableAward[]> {
  * Las opciones del autocompletado de una de las dos opciones del comando.
  *
  * **Nunca lanza**: un fallo se queda en el log y devuelve la lista vacía, que es lo
- * que Discord necesita para no romper el desplegable. El filtro por texto, el tope de
- * 3 lanzables y 3 desventajas y el de 25 los aplica `object-command.ts`.
+ * que Discord necesita para no romper el desplegable. El filtro por texto y el tope de
+ * 25 opciones los aplica `object-command.ts`.
  */
 export async function handleObjectAutocomplete(input: {
   userId: string | null;
