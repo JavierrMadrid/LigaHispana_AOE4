@@ -64,21 +64,22 @@ import { isRecord } from "@/lib/json";
  * Los `pbgid` de cada unidad que cuenta como aldeano, y por qué son conjuntos.
  *
  * Un `pbgid` identifica una **variación** concreta (una civilización, una mejora
- * o una variante de DLC), no un tipo genérico: el aldeano de la liga tiene 22, y
- * los de las dos civilizaciones con aldeano propio son uno más cada uno. La lista
- * está contrastada contra `github.com/aoe4world/data` (`units/unified/*.json`,
- * campo `variations[].pbgid`). Un DLC que añada una civilización con aldeano
- * nuevo dejará su id fuera hasta que se actualice esta lista, y eso solo puede
- * **infravalorar** las pérdidas: ningún id de aquí es de otra unidad.
+ * o una variante de DLC), no un tipo genérico. La lista tiene los 24 `pbgid`
+ * vigentes de `units/unified/villager.json` de `github.com/aoe4world/data`
+ * (campo `variations[].pbgid`), incluidos los aldeanos propios de escoceses
+ * (`3688161`) y vikingos (`2680983`). El dorado y el montado van aparte porque
+ * sus pérdidas se cuentan por separado. Un DLC que añada una civilización con
+ * aldeano nuevo dejará su id fuera hasta que se actualice esta lista, y eso solo
+ * puede **infravalorar** las pérdidas: ningún id de aquí es de otra unidad.
  *
  * Vive en este módulo y `summary.ts` los **re-exporta** para no romper los
  * imports existentes: los usan el recuento de pérdidas y el lector de anomalías, y
  * son el mismo dato.
  */
 export const VILLAGER_PBGIDS: ReadonlySet<number> = new Set([
-  129272, 132227, 133491, 134753, 136078, 137283, 166425, 199747, 2046469, 2359463, 2803786,
-  3729183, 3989658, 5000017, 5000197, 5786526, 6094899, 7287301, 7761185, 7788969, 9001047,
-  9003964,
+  129272, 132227, 133491, 134753, 136078, 137283, 166425, 199747, 2046469, 2359463, 2680983,
+  2803786, 3688161, 3729183, 3989658, 5000017, 5000197, 5786526, 6094899, 7287301, 7761185,
+  7788969, 9001047, 9003964,
 ]);
 
 /** El aldeano dorado: aldeano propio de su civilización, que se cuenta aparte. */
@@ -179,13 +180,28 @@ export type SummaryAnomalyWindow = {
 };
 
 /**
+ * Versión de la evidencia compacta del summary.
+ *
+ * Se guarda dentro del JSON para no reinterpretar datos antiguos: la versión 1
+ * (sin `version` o calculada con el criterio anterior de "sin máximo nuevo") se
+ * lee como desconocida y no genera alertas. El relleno de las filas antiguas se
+ * hace con `npm run backfill:summary-anomalies`.
+ */
+export const SUMMARY_ANOMALIES_VERSION = 2;
+
+/**
  * La evidencia compacta que se guarda de un summary (`Match.summaryAnomalies`).
  *
  * Se guarda esto y no el payload entero porque lo que el motor de alertas necesita
- * son exactamente estos cuatro datos, y el payload del summary no está en
+ * son exactamente estos datos, y el payload del summary no está en
  * `rawJson` (viene de otra ruta, ver `summary.ts`).
  */
 export type SummaryAnomalies = {
+  /**
+   * Versión de la forma y del criterio de cálculo. El lector solo acepta la
+   * versión actual (`SUMMARY_ANOMALIES_VERSION`).
+   */
+  version: typeof SUMMARY_ANOMALIES_VERSION;
   /**
    * ¿El `buildOrder` era una lista? Si no lo era, no hay forma de saber cuándo se
    * creó el primer aldeano y la regla de aldeanos **no se evalúa**: `false` no
@@ -201,10 +217,9 @@ export type SummaryAnomalies = {
    */
   firstVillagerSeconds: number | null;
   /**
-   * Los tramos en que la puntuación militar **no superó** el valor con el que
-   * empezaba cada uno (no hizo un máximo nuevo), con longitud positiva y de mayor a
-   * menor. `null` si la serie no se pudo leer; lista vacía si se leyó y no hay
-   * ninguno.
+   * Los tramos en que la puntuación militar **no subió** respecto al muestreo
+   * anterior, con longitud positiva y de mayor a menor. `null` si la serie no se
+   * pudo leer; lista vacía si se leyó y no hay ninguno.
    *
    * Es una **lista** y no solo el tramo más largo porque la gracia inicial se
    * descuenta después: el tramo más largo puede empezar antes de la gracia y dejar
@@ -214,8 +229,8 @@ export type SummaryAnomalies = {
    */
   militaryNoGrowth: SummaryAnomalyWindow[] | null;
   /**
-   * El tramo más largo en que la suma de recursos recolectados no superó el valor
-   * con el que empezó. `null` si la serie no se pudo leer.
+   * El tramo más largo en que la suma de recursos recolectados no subió respecto
+   * al muestreo anterior. `null` si la serie no se pudo leer.
    */
   noResourceGain: SummaryAnomalyWindow | null;
 };
@@ -283,14 +298,14 @@ function closeAtEndOfSeries(
 }
 
 /**
- * Todos los tramos maximales en que la serie **no supera** el valor con el que
- * empezó cada uno, con longitud positiva y de mayor a menor.
+ * Todos los tramos maximales en que la serie **no sube** respecto al muestreo
+ * anterior, con longitud positiva y de mayor a menor.
  *
- * El criterio es "no hace un máximo nuevo", no "baja": en cuanto el valor supera
- * el listón con el que arrancó el tramo, el tramo se cierra y empieza otro con el
- * nuevo listón. Así una serie que oscila por debajo del nivel inicial cuenta como
- * un solo silencio —que es lo que se quiere medir— y una que sube y baja sin
- * superarse a sí misma no se parte en trozos.
+ * Una subida es `series[i] > series[i-1]`. Cada subida cierra el tramo abierto en
+ * el punto anterior (`timestamps[i-1]`, último punto confirmado sin subida) y abre
+ * uno nuevo en `timestamps[i]`. Así una serie que baja y luego sube sin recuperar
+ * el máximo anterior no cuenta como un silencio largo: las subidas intermedias
+ * parten el tramo. Una serie plana o que solo baja sí forma un tramo continuo.
  *
  * **No se queda con el más largo**: el militar necesita todos, porque la gracia
  * inicial se descuenta después y un tramo corto que empieza tarde puede ser el único
@@ -301,7 +316,7 @@ function closeAtEndOfSeries(
  * medir. Y si hay empate, el orden es el cronológico, porque el `sort` de JS es
  * estable y dos tramos iguales valen lo mismo.
  */
-function nonRisingWindows(
+function noRiseWindows(
   timestamps: readonly number[],
   series: readonly number[],
   durationSeconds: number | null,
@@ -321,19 +336,19 @@ function nonRisingWindows(
   };
 
   let startIndex = 0;
-  let reference = series[0] ?? 0;
 
   for (let index = 1; index < length; index += 1) {
+    const previous = series[index - 1] ?? 0;
     const value = series[index] ?? 0;
 
-    if (value <= reference) {
+    if (value <= previous) {
       continue;
     }
 
-    // El valor superó el listón: el tramo se cierra en el punto anterior.
+    // Hubo una subida respecto al muestreo anterior: el tramo sin subida se cierra
+    // en el punto anterior y el siguiente empieza aquí.
     consider(timestamps[startIndex] ?? 0, timestamps[index - 1] ?? 0);
     startIndex = index;
-    reference = value;
   }
 
   // El último tramo llega al final de la serie; solo ese puede cerrarse en el
@@ -403,16 +418,17 @@ export function parseSummaryAnomalies(
       : null;
 
   return {
+    version: SUMMARY_ANOMALIES_VERSION,
     buildOrderReadable: buildOrder !== null,
     firstVillagerSeconds: buildOrder === null ? null : firstVillagerSeconds(buildOrder),
     militaryNoGrowth:
       timestamps === null || military === null
         ? null
-        : nonRisingWindows(timestamps, military, durationSeconds).slice(0, MAX_MILITARY_WINDOWS),
+        : noRiseWindows(timestamps, military, durationSeconds).slice(0, MAX_MILITARY_WINDOWS),
     noResourceGain:
       timestamps === null || totals === null
         ? null
-        : (nonRisingWindows(timestamps, totals, durationSeconds)[0] ?? null),
+        : (noRiseWindows(timestamps, totals, durationSeconds)[0] ?? null),
   };
 }
 
@@ -487,12 +503,17 @@ function readOptionalWindows(value: unknown): SummaryAnomalyWindow[] | null | un
  *
  * Es la frontera de lo guardado: lo escribe el worker con la forma de
  * `SummaryAnomalies`, pero el motor de alertas **no se fía** de que siga intacto
- * (una fila escrita por una versión anterior, un `update` a mano). Si la forma no
- * es exacta devuelve `null`, que para quien evalúa significa "desconocido" y no
- * genera ninguna alerta: ante la duda no se acusa a nadie.
+ * (una fila escrita por una versión anterior, un `update` a mano). Exige la
+ * versión actual: una evidencia de la versión 1 (sin `version` o calculada con el
+ * criterio antiguo) devuelve `null`, que para quien evalúa significa "desconocido"
+ * y no genera ninguna alerta: ante la duda no se acusa a nadie.
  */
 export function readSummaryAnomalies(value: unknown): SummaryAnomalies | null {
-  if (!isRecord(value) || typeof value.buildOrderReadable !== "boolean") {
+  if (
+    !isRecord(value) ||
+    value.version !== SUMMARY_ANOMALIES_VERSION ||
+    typeof value.buildOrderReadable !== "boolean"
+  ) {
     return null;
   }
 
@@ -515,6 +536,7 @@ export function readSummaryAnomalies(value: unknown): SummaryAnomalies | null {
   }
 
   return {
+    version: SUMMARY_ANOMALIES_VERSION,
     buildOrderReadable: value.buildOrderReadable,
     firstVillagerSeconds: firstVillager,
     militaryNoGrowth,

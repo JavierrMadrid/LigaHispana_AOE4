@@ -60,9 +60,9 @@ import {
  *
  * Aparte de las rachas y los acumulados hay cuatro reglas que no miran la secuencia
  * de partidas sino **dentro de cada partida** (`summaryAlerts()`): no creó aldeanos
- * en el arranque, pasó una ventana sin que la puntuación militar hiciera un máximo
- * nuevo y pasó una ventana sin recolectar —las tres, `MATCH_DETECTED`, una alerta
- * por partida y regla, con la partida como ancla—, más un estado del jugador
+ * en el arranque, pasó una ventana sin que la puntuación militar subiera respecto al
+ * muestreo anterior y pasó una ventana sin recolectar —las tres, `MATCH_DETECTED`,
+ * una alerta por partida y regla, con la partida como ancla—, más un estado del jugador
  * (`SUMMARY_NOT_REVIEWED`) con las partidas que se intentaron leer y nunca dieron
  * una respuesta concluyente. La evidencia sale de `Match.summaryAnomalies` y se
  * valida con `readSummaryAnomalies()`.
@@ -524,8 +524,8 @@ function unreviewedMatches(
  * Las cuatro reglas que salen del **resumen** de la partida.
  *
  * Tres son hallazgos de una partida (`MATCH_DETECTED`): no creó aldeanos en el
- * arranque, pasó una ventana sin que la puntuación militar hiciera un máximo nuevo
- * y pasó una ventana sin recolectar. La cuarta es de **estado** del jugador
+ * arranque, pasó una ventana sin que la puntuación militar subiera respecto al
+ * muestreo anterior y pasó una ventana sin recolectar. La cuarta es de **estado** del jugador
  * (`SUMMARY_NOT_REVIEWED`): sus partidas se intentaron leer y nunca hubo respuesta
  * concluyente.
  *
@@ -540,7 +540,7 @@ function unreviewedMatches(
  * ## La gracia del militar
  *
  * Una partida empieza con el explorador y la puntuación militar arranca en 13: no
- * hacer un máximo nuevo en los primeros minutos es lo normal mientras se abre. Por
+ * subir en los primeros minutos es lo normal mientras se abre. Por
  * eso el tramo se recorta por delante con `noMilitaryGraceSeconds`, y lo que se mide
  * —y se guarda como `count`— es lo que queda **después** de la gracia.
  */

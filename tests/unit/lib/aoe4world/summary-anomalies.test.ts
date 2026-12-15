@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   GILDED_VILLAGER_PBGID,
   MOUNTED_VILLAGER_PBGID,
+  SUMMARY_ANOMALIES_VERSION,
+  VILLAGER_PBGIDS,
   parseSummaryAnomalies,
   readSummaryAnomalies,
   type SummaryAnomalies,
@@ -25,6 +27,13 @@ const PROFILE = 21_050_396;
 const OTRO_PROFILE = 7_328_774;
 
 const VILLAGER_PBGID = 129272;
+
+/** Los 24 `pbgid` vigentes de `units/unified/villager.json` de aoe4world/data. */
+const VILLAGER_PBGIDS_ACTUALES = [
+  129272, 132227, 133491, 134753, 136078, 137283, 166425, 199747, 2046469, 2359463, 2680983,
+  2803786, 3688161, 3729183, 3989658, 5000017, 5000197, 5786526, 6094899, 7287301, 7761185,
+  7788969, 9001047, 9003964,
+];
 
 /** Una lista de instantes cada 20 s, como la del resumen real. */
 function cada20(segundos: number): number[] {
@@ -91,9 +100,36 @@ describe("aldeanos", () => {
     );
 
     expect(anomalies).toMatchObject({
+      version: SUMMARY_ANOMALIES_VERSION,
       buildOrderReadable: true,
       firstVillagerSeconds: 21,
     });
+  });
+
+  it("reconoce los aldeanos de escoceses y vikingos, y todos los pbgid actuales", () => {
+    expect(VILLAGER_PBGIDS.size).toBe(24);
+    expect(VILLAGER_PBGIDS_ACTUALES).toHaveLength(24);
+
+    for (const pbgid of VILLAGER_PBGIDS_ACTUALES) {
+      expect(VILLAGER_PBGIDS.has(pbgid), String(pbgid)).toBe(true);
+      expect(
+        parseSummaryAnomalies(
+          payload({ buildOrder: [{ pbgid, type: "unit", finished: [0, 22] }] }),
+          PROFILE,
+        )?.firstVillagerSeconds,
+        String(pbgid),
+      ).toBe(22);
+    }
+
+    // Los dos que faltaban en la lista anterior: escoceses y vikingos.
+    expect(parseSummaryAnomalies(
+      payload({ buildOrder: [{ pbgid: 3688161, finished: [0, 22] }] }),
+      PROFILE,
+    )?.firstVillagerSeconds).toBe(22);
+    expect(parseSummaryAnomalies(
+      payload({ buildOrder: [{ pbgid: 2680983, finished: [0, 22] }] }),
+      PROFILE,
+    )?.firstVillagerSeconds).toBe(22);
   });
 
   it("con solo los aldeanos iniciales a 0 devuelve `null`, no cero", () => {
@@ -178,7 +214,7 @@ describe("puntuación militar", () => {
     expect(anomalies?.militaryNoGrowth).toEqual([{ fromSeconds: 0, toSeconds: 620 }]);
   });
 
-  it("una serie que hace un máximo nuevo en cada punto no tiene ningún tramo", () => {
+  it("una serie que sube en cada punto no tiene ningún tramo", () => {
     const anomalies = parseSummaryAnomalies(
       payload({
         duration: 600,
@@ -190,6 +226,36 @@ describe("puntuación militar", () => {
     );
 
     expect(anomalies?.militaryNoGrowth).toEqual([]);
+  });
+
+  it("una serie que baja y se recupera con subidas no genera un tramo largo", () => {
+    // La serie cae del máximo inicial y luego sube sin recuperarlo. El criterio
+    // antiguo ("sin máximo nuevo") marcaba toda la partida; con el de ahora, la
+    // subida de 234 a 252 cierra el único tramo sin subida a los 60 s.
+    const largos = cada20(1000);
+    const inicial = [789, 711, 336, 234];
+    const military = largos.map((_, index) =>
+      index < inicial.length ? inicial[index]! : 252 + (index - inicial.length + 1) * 20,
+    );
+
+    const anomalies = parseSummaryAnomalies(
+      payload({ duration: 1000, resources: recursos(largos, { military }) }),
+      PROFILE,
+    );
+
+    expect(anomalies?.militaryNoGrowth).toEqual([{ fromSeconds: 0, toSeconds: 60 }]);
+  });
+
+  it("una serie que solo baja sí forma un único tramo sin subidas", () => {
+    const largos = cada20(600);
+    const military = largos.map((_, index) => 789 - index * 10);
+
+    const anomalies = parseSummaryAnomalies(
+      payload({ duration: 600, resources: recursos(largos, { military }) }),
+      PROFILE,
+    );
+
+    expect(anomalies?.militaryNoGrowth).toEqual([{ fromSeconds: 0, toSeconds: 600 }]);
   });
 
   it("sin la serie, la lista es `null` y no una lista vacía", () => {
@@ -264,6 +330,48 @@ describe("recursos recolectados", () => {
     expect(anomalies?.noResourceGain).toEqual({ fromSeconds: 100, toSeconds: 300 });
   });
 
+  it("unos recursos que bajan y vuelven a subir no generan un silencio falso", () => {
+    // Caso real: la suma cae de 5540 a 4990 y vuelve a 5440. El criterio antiguo
+    // ("sin máximo nuevo") marcaba un tramo larguísimo; ahora la subida a 5440
+    // cierra el único tramo sin subida a los 20 s.
+    // La suma de las cuatro series pasa por 5540, 4990 y 5440 mientras la madera
+    // sube en cada punto.
+    const food = (index: number) => {
+      if (index === 0) return 5540;
+      if (index === 1) return 4980;
+      if (index === 2) return 5420;
+
+      return 5420 + (index - 2) * 50;
+    };
+
+    const anomalies = parseSummaryAnomalies(
+      payload({
+        duration: 400,
+        resources: recursos(timestamps, {
+          food,
+          wood: (index) => index * 10,
+        }),
+      }),
+      PROFILE,
+    );
+
+    expect(anomalies?.noResourceGain).toEqual({ fromSeconds: 0, toSeconds: 20 });
+  });
+
+  it("una serie plana de al menos 120 s sí es un silencio", () => {
+    const total = (index: number) => (index <= 7 ? 100 : 100 + (index - 7) * 10);
+
+    const anomalies = parseSummaryAnomalies(
+      payload({
+        duration: 400,
+        resources: recursos(timestamps, { food: total }),
+      }),
+      PROFILE,
+    );
+
+    expect(anomalies?.noResourceGain).toEqual({ fromSeconds: 0, toSeconds: 140 });
+  });
+
   it("una suma que sube en cada punto no tiene silencio", () => {
     const anomalies = parseSummaryAnomalies(
       payload({
@@ -320,6 +428,7 @@ describe("el payload que no dice nada", () => {
 
 describe("readSummaryAnomalies", () => {
   const VALIDA: SummaryAnomalies = {
+    version: 2,
     buildOrderReadable: true,
     firstVillagerSeconds: 21,
     militaryNoGrowth: [
@@ -335,6 +444,7 @@ describe("readSummaryAnomalies", () => {
 
   it("acepta los tres datos ausentes como `null`", () => {
     const vacia = {
+      version: 2,
       buildOrderReadable: false,
       firstVillagerSeconds: null,
       militaryNoGrowth: null,
@@ -342,6 +452,20 @@ describe("readSummaryAnomalies", () => {
     };
 
     expect(readSummaryAnomalies(vacia)).toEqual(vacia);
+  });
+
+  it("rechaza una evidencia de la versión anterior o con una versión desconocida", () => {
+    const sinVersion = {
+      buildOrderReadable: true,
+      firstVillagerSeconds: 21,
+      militaryNoGrowth: null,
+      noResourceGain: null,
+    };
+
+    expect(readSummaryAnomalies(sinVersion)).toBeNull();
+    expect(readSummaryAnomalies({ ...sinVersion, version: 1 })).toBeNull();
+    expect(readSummaryAnomalies({ ...sinVersion, version: "2" })).toBeNull();
+    expect(readSummaryAnomalies({ ...sinVersion, version: 3 })).toBeNull();
   });
 
   it("acepta una lista de tramos vacía, que es 'se leyó y no hay ninguno'", () => {

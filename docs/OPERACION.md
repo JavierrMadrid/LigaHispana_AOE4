@@ -1043,9 +1043,9 @@ from "Player" where discordUsername is not null group by 1 having count(*) > 1;
 El motor vigila **14 reglas**: **6 de patrón** sobre las clasificatorias (partidas cortas, rival
 repetido y compañero repetido, cada uno en racha y en total), **4 de estado** (historial no público,
 partidas de ladder que no llegan, Discord fuera del servidor y partidas sin resumen que revisar), **3 de
-partida desde el resumen** (sin aldeanos en el arranque, sin crecimiento militar y sin obtener
-recursos) y **1 condicional** (participante sin canal de directo, solo si la edición exige
-retransmisión).
+partida desde el resumen** (sin aldeanos en el arranque, sin que suba la puntuación militar y sin que
+suba la suma de recursos) y **1 condicional** (participante sin canal de directo, solo si la edición
+exige retransmisión).
 
 ```bash
 npm test                       # el motor, con secuencias sintéticas y SIN base de datos
@@ -1061,8 +1061,9 @@ npm run alerts:cutoffs -- --show
   `report-archive.test.ts` (los CSV y su entrecomillado) y `zip.test.ts` (estructura del ZIP).
 - **Umbrales** en `Setting["alerts.ruleset"]` (versión 1, con `DEFAULT_ALERTS_RULESET` de respaldo):
   partidas cortas < 180 s, rachas de 2 y 3, acumulados cada 5/10 y compañero repetido 7. Los cuatro del
-  resumen: primer aldeano antes de **300 s**, **300 s** de gracia militar, **300 s** seguidos sin máximo
-  militar después de la gracia y **120 s** seguidos sin recolectar. `window` y `modes` **no** se
+  resumen: primer aldeano antes de **300 s**, **300 s** de gracia militar, **300 s** seguidos sin que la
+  puntuación militar suba respecto al muestreo anterior después de la gracia y **120 s** seguidos sin que
+  suba la suma de recursos recolectados. `window` y `modes` **no** se
   duplican: se leen del ruleset de puntuación, con el mismo `rankedMatchWhere()` y el corte de
   inscripción.
 - **Un documento antiguo del ruleset sigue valiendo**: las cuatro claves nuevas no suben la versión, así
@@ -1077,11 +1078,12 @@ npm run alerts:cutoffs -- --show
   cerrar el torneo (`Setting["alerts.tournamentClose"]` lo marca) y a mano.
 - **Las tres reglas del resumen son una alerta por partida y regla** (`MATCH_DETECTED`, anclada al
   `gameId`): el jugador que no hizo aldeanos en tres partidas tiene tres alertas, no una. Se evalúan
-  solo con `summaryAnomalies` legible; si el `buildOrder` no se pudo leer, la de aldeanos **no se
+  solo con `summaryAnomalies` legible y de la **versión 2** (una evidencia antigua o de otra versión se
+  trata como desconocida y no avisa); si el `buildOrder` no se pudo leer, la de aldeanos **no se
   evalúa**, porque "no lo sé" no es "no hizo ninguno"; y **solo si la partida duró al menos la ventana
   de aldeanos** (300 s), porque una partida más corta no llegó a jugar esos primeros minutos y no se
   puede decir que no los hiciera. El tramo militar descuenta la gracia inicial (el explorador arranca la
-  puntuación en 13 y no hacer un máximo nuevo al principio es normal).
+  puntuación en 13 y no subir al principio es normal).
 - **`SUMMARY_NOT_REVIEWED` es de estado y una por jugador**: cuenta las partidas que pasaron la ventana
   de revisión del resumen sin respuesta concluyente, tras haberse intentado, y lleva en `details` sus
   `gameId` (hasta 20) y el último intento. Reevaluarla cada pasada no inserta nada nuevo. Distingue dos
@@ -1528,8 +1530,11 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   `ansioso` (ver [`OBJETIVOS.md`](./OBJETIVOS.md#logros-cobra-quien-cumple)). `winReason`, que se guarda
   literal y sin enum, sigue ese mismo criterio: `null` = no hay resumen o el payload no lo traía.
 - **`summaryAnomalies`** guarda la evidencia compacta para las alertas (si el `buildOrder` se pudo leer,
-  el primer aldeano y los dos tramos sin progreso). No sustituye a las métricas ni se escribe nunca sin
-  un 200: es un resumen de cuatro datos, no el payload.
+  el primer aldeano y los dos tramos sin subida), **versionada** (`version: 2`). No sustituye a las
+  métricas ni se escribe nunca sin un 200: es un resumen compacto, no el payload. Las filas antiguas
+  (sin versión 2) se rellenan con `npm run backfill:summary-anomalies` (o `-- --dry-run` para ver qué
+  haría sin escribir); el script pide el resumen con el mismo ritmo y config que el worker y solo toca
+  `summaryAnomalies`.
 - **`summaryObjectFacts`** guarda la evidencia compacta para el **cumplimiento automático de las
   desventajas de objeto** (issue 284): centros urbanos construidos y destruidos, fuertes, murallas,
   unidades de monasterio, barcos pesqueros, unidades de combate y recogidas de reliquia, versionada. Se escribe en el
