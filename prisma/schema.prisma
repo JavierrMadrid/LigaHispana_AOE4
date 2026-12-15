@@ -187,11 +187,11 @@ enum AlertRule {
   /// summary) y el aviso es uno por partida y regla. Van al final por el mismo
   /// motivo que el resto de valores nuevos.
   NO_VILLAGERS_FIRST_MINUTES
-  /// La puntuación militar no subió durante una ventana seguida de la partida,
-  /// con una gracia inicial.
+  /// La puntuación militar no subió respecto al muestreo anterior durante una
+  /// ventana seguida de la partida, con una gracia inicial.
   NO_MILITARY_GAP
-  /// La suma de recursos recolectados no subió durante una ventana seguida de la
-  /// partida.
+  /// La suma de recursos recolectados no subió respecto al muestreo anterior
+  /// durante una ventana seguida de la partida.
   NO_RESOURCES_GAP
   /// Hay partidas que llevan más de la ventana de revisión sin una respuesta
   /// concluyente del summary, tras haberlas intentado.
@@ -695,10 +695,12 @@ model Match {
   summaryLastAttemptAt   DateTime?
   // Evidencia compacta del summary para las alertas de comportamiento: si el
   // `buildOrder` se pudo leer, cuándo se creó el primer aldeano y los dos tramos sin
-  // progreso (militar y de recursos). `null` = no hay summary. La forma exacta está en
-  // `SummaryAnomalies` (`src/lib/aoe4world/summary-anomalies.ts`); se guarda el resumen
-  // y no el payload entero porque lo que el motor necesita son cuatro datos, y
-  // `rawJson` no lleva el summary.
+  // subida (militar y de recursos). `null` = no hay summary. Va **versionada**
+  // (`version: 2` dentro del JSON): una versión antigua o desconocida se lee como
+  // "no hay datos" y no genera alertas. La forma exacta está en `SummaryAnomalies`
+  // (`src/lib/aoe4world/summary-anomalies.ts`); se guarda el resumen y no el payload
+  // entero porque lo que el motor necesita son estos datos, y `rawJson` no lleva el
+  // summary.
   summaryAnomalies       Json?
   // Evidencia compacta del summary para las **desventajas de objeto** (issue 284):
   // los centros urbanos construidos y destruidos, los fuertes construidos, las

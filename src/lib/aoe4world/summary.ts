@@ -85,7 +85,7 @@ export {
  *
  * **La evidencia de comportamiento sale de `buildOrder` y de `resources`** y la
  * lee `parseSummaryAnomalies()` (`summary-anomalies.ts`): no se guarda el payload,
- * sino los cuatro datos que el motor de alertas necesita.
+ * sino la evidencia compacta y versionada que el motor de alertas necesita.
  *
  * **La evidencia de las desventajas de objeto** sale de `buildOrder` y de `actions`
  * y la lee `parseGameSummaryObjectFacts()` (`summary-objects.ts`): los centros

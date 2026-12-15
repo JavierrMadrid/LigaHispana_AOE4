@@ -224,6 +224,7 @@ describe("fetchGameSummary", () => {
 
     expect(outcome.metrics.apm).toBe(137);
     expect(outcome.anomalies).toMatchObject({
+      version: 2,
       buildOrderReadable: true,
       firstVillagerSeconds: null,
       militaryNoGrowth: [{ fromSeconds: 0, toSeconds: 40 }],
