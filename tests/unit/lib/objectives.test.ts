@@ -7,6 +7,7 @@ import {
   FAST_CASTLE_ID,
   FAST_FEUDAL_ID,
   FAST_IMPERIAL_ID,
+  IMPARABLE_FALLBACK_DAYS,
   IMPARABLE_ID,
   JUGON_ID,
   OBJECTIVES_SNAPSHOT_VERSION,
@@ -23,6 +24,7 @@ import {
   computeObjectives,
   currentTournamentStreak,
   hasFixedPrize,
+  imparableDays,
   matchAchievements,
   objectiveRepeatable,
   objectiveStanding,
@@ -413,38 +415,124 @@ describe("objetivos desactivados: no se computan, no se publican y no dan puntos
   });
 });
 
-describe("imparable: 1 punto por día natural, con tope", () => {
+describe("imparableDays: la duración de la ventana es el tope de imparable", () => {
+  it("cuenta los días exactos de la ventana", () => {
+    expect(
+      imparableDays({
+        from: "2026-12-14T17:00:00.000Z",
+        to: "2026-12-21T17:00:00.000Z",
+      }),
+    ).toBe(7);
+  });
+
+  it("redondea al día más cercano y nunca baja de 1", () => {
+    // 6 días y 20 h redondea a 7; 6 días y 10 h, a 6.
+    expect(
+      imparableDays({
+        from: "2026-12-14T00:00:00.000Z",
+        to: "2026-12-20T20:00:00.000Z",
+      }),
+    ).toBe(7);
+    expect(
+      imparableDays({
+        from: "2026-12-14T00:00:00.000Z",
+        to: "2026-12-20T10:00:00.000Z",
+      }),
+    ).toBe(6);
+    expect(
+      imparableDays({
+        from: "2026-12-14T00:00:00.000Z",
+        to: "2026-12-14T06:00:00.000Z",
+      }),
+    ).toBe(1);
+  });
+
+  it("una ventana abierta o ilegible cae al respaldo de 14 días", () => {
+    expect(imparableDays({ from: "2026-12-14T17:00:00.000Z", to: null })).toBe(
+      IMPARABLE_FALLBACK_DAYS,
+    );
+    expect(
+      imparableDays({ from: "no-es-fecha", to: "2026-12-21T17:00:00.000Z" }),
+    ).toBe(IMPARABLE_FALLBACK_DAYS);
+    expect(
+      imparableDays({
+        from: "2026-12-21T17:00:00.000Z",
+        to: "2026-12-14T17:00:00.000Z",
+      }),
+    ).toBe(IMPARABLE_FALLBACK_DAYS);
+  });
+});
+
+describe("imparable: 1 punto por día natural, con tope de la ventana", () => {
+  const ventana7Dias = {
+    from: "2026-12-14T17:00:00.000Z",
+    to: "2026-12-21T17:00:00.000Z",
+  };
+  const ruleset7Dias = { ...DEFAULT_RULESET, window: ventana7Dias };
+
   function days(count: number): Set<string> {
     return new Set(Array.from({ length: count }, (_, index) => `2026-09-${index + 1}`));
   }
 
-  it("cobra un punto por día y se queda en el tope aunque haya más días", () => {
+  it("cobra un punto por día con el tope de días de la ventana", () => {
     const players = [
       aggregate(1, { playedDays: days(20), matches: 20 }),
-      aggregate(2, { playedDays: days(5), matches: 5 }),
+      aggregate(2, { playedDays: days(3), matches: 3 }),
     ];
 
-    const { options } = computeObjectives(players, DEFAULT_RULESET, []);
+    const { options, pointsByPlayer } = computeObjectives(players, ruleset7Dias, []);
     const imparable = optionById(options, IMPARABLE_ID);
 
-    expect(imparable.target).toEqual({ unit: "dias", value: 14 });
+    expect(imparable.points).toBe(7);
+    expect(imparable.target).toEqual({ unit: "dias", value: 7 });
+    expect(imparable.description).toContain("hasta 7.");
     // El valor del ranking es el número real de días (sin tope)…
     expect(imparable.ranking.find((c) => c.profileId === 1)?.value).toBe(20);
-    // …y los puntos que cobra cada uno van con tope.
-    expect(imparable.beneficiaries.find((b) => b.profileId === 1)?.points).toBe(14);
-    expect(imparable.beneficiaries.find((b) => b.profileId === 2)?.points).toBe(5);
+    // …y los puntos que cobra cada uno van con el tope de la ventana.
+    expect(imparable.beneficiaries.find((b) => b.profileId === 1)?.points).toBe(7);
+    expect(imparable.beneficiaries.find((b) => b.profileId === 2)?.points).toBe(3);
+    expect(pointsByPlayer.get("p1")?.awards[IMPARABLE_ID]).toEqual({ points: 7, count: 20 });
   });
 
   it("las repeticiones son los días reales, sin el tope de los puntos", () => {
-    // Es lo que permite pintar "20 x Imparable +14": se cobran 14 puntos, pero el
+    // Es lo que permite pintar "20 x Imparable +7": se cobran 7 puntos, pero el
     // objetivo se ha conseguido 20 veces.
     const players = [aggregate(1, { playedDays: days(20), matches: 20 })];
-    const { options } = computeObjectives(players, DEFAULT_RULESET, []);
+    const { options } = computeObjectives(players, ruleset7Dias, []);
 
     expect(optionById(options, IMPARABLE_ID).beneficiaries[0]).toMatchObject({
-      points: 14,
+      points: 7,
       count: 20,
     });
+  });
+
+  it("ignora un override guardado de imparable: manda la ventana", () => {
+    const rulesetConOverride = {
+      ...ruleset7Dias,
+      objectives: { ...OBJECTIVE_POINTS, [IMPARABLE_ID]: 99 },
+    };
+    const players = [aggregate(1, { playedDays: days(20), matches: 20 })];
+
+    const { options, pointsByPlayer } = computeObjectives(players, rulesetConOverride, []);
+    const imparable = optionById(options, IMPARABLE_ID);
+
+    expect(imparable.points).toBe(7);
+    expect(imparable.target).toEqual({ unit: "dias", value: 7 });
+    expect(imparable.description).toContain("hasta 7.");
+    expect(imparable.beneficiaries[0]?.points).toBe(7);
+    expect(pointsByPlayer.get("p1")?.awards[IMPARABLE_ID]?.points).toBe(7);
+  });
+
+  it("con la ventana abierta usa el respaldo de 14 días", () => {
+    const abierta = { ...DEFAULT_RULESET, window: { ...ventana7Dias, to: null } };
+    const players = [aggregate(1, { playedDays: days(20), matches: 20 })];
+
+    const { options } = computeObjectives(players, abierta, []);
+    const imparable = optionById(options, IMPARABLE_ID);
+
+    expect(imparable.points).toBe(IMPARABLE_FALLBACK_DAYS);
+    expect(imparable.target).toEqual({ unit: "dias", value: IMPARABLE_FALLBACK_DAYS });
+    expect(imparable.beneficiaries[0]?.points).toBe(IMPARABLE_FALLBACK_DAYS);
   });
 });
 
@@ -702,15 +790,16 @@ describe("hasFixedPrize: qué cuenta la suma nominal", () => {
     expect(hasFixedPrize(definition(VICTORIAS_ID))).toBe(false);
   });
 
-  it("el catálogo nominal sigue sumando 3.292 puntos", () => {
-    // Es la cifra de `docs/OBJETIVOS.md`, que es la que resume la banda de
-    // `/puntuacion`. `victorias` queda fuera porque reparte por victoria y sin tope.
-    const total = OBJECTIVE_DEFINITIONS.filter(hasFixedPrize).reduce(
-      (sum, item) => sum + item.points,
-      0,
-    );
+  it("la suma nominal es la base fija de 3.278 más los días de la ventana", () => {
+    // Es la cifra de `docs/OBJETIVOS.md`: `victorias` queda fuera porque reparte por
+    // victoria y sin tope, e `imparable` no suma su respaldo de 14 sino los días de la
+    // ventana. Con la ventana por defecto de 30 días son 3.308.
+    const baseSinImparable = OBJECTIVE_DEFINITIONS.filter(
+      (item) => hasFixedPrize(item) && item.id !== IMPARABLE_ID,
+    ).reduce((sum, item) => sum + item.points, 0);
 
-    expect(total).toBe(3292);
+    expect(baseSinImparable).toBe(3278);
+    expect(baseSinImparable + imparableDays(DEFAULT_RULESET.window)).toBe(3308);
   });
 });
 
@@ -1175,9 +1264,10 @@ describe("snapshot de la vista de objetivos", () => {
     // summary), la v4 el de 94 (Vikingos y Escoceses), la v5 el de 120 con el
     // campo `pointsPerUnit` (familia `maestro`) y la v6 el de 122 con las familias
     // de hazañas `avance-relampago` y `tira-y-afloja`; la v7 cambió el valor de la
-    // racha actual en `imbatible` y `ansioso` y la v8 el orden de la cadena de
-    // desempate: un documento viejo se rechaza y la vista se recalcula en vivo, que
-    // es lo que evita publicar un reparto o un ranking desfasados.
+    // racha actual en `imbatible` y `ansioso`, la v8 el orden de la cadena de
+    // desempate y la v9 el tope de `imparable` dependiente de la ventana: un documento
+    // viejo se rechaza y la vista se recalcula en vivo, que es lo que evita publicar
+    // un reparto o un ranking desfasados.
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 1 }), RULESET_VERSION),
     ).toBeNull();
@@ -1199,7 +1289,10 @@ describe("snapshot de la vista de objetivos", () => {
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 7 }), RULESET_VERSION),
     ).toBeNull();
-    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(8);
+    expect(
+      readObjectivesSnapshotValue(snapshot({ snapshotVersion: 8 }), RULESET_VERSION),
+    ).toBeNull();
+    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(9);
   });
 
   it("un snapshot de otra versión de las reglas no vale", () => {

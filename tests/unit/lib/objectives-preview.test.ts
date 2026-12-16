@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import { CIVILIZATION_IDS } from "@/lib/civs";
 import { DEFAULT_MAP_POOL } from "@/lib/map-pool";
-import { OBJECTIVE_DEFINITIONS } from "@/lib/objectives";
+import {
+  OBJECTIVE_DEFINITIONS,
+  imparableDays,
+  objectiveDescription,
+} from "@/lib/objectives";
 import {
   createObjectivesPreview,
   OBJECTIVES_PREVIEW_PLAYER_COUNT,
   parseObjectivesPreview,
 } from "@/lib/objectives-preview";
+import { DEFAULT_RULESET } from "@/lib/scoring";
 
 const NOW = new Date("2026-11-19T18:00:00.000Z");
 
@@ -31,11 +36,13 @@ describe("previsualización de objetivos sin base de datos", () => {
     expect(preview.objectives.options.map((option) => option.id)).toEqual(OBJECTIVE_DEFINITIONS.map((definition) => definition.id));
     const definitions = new Map(OBJECTIVE_DEFINITIONS.map((definition) => [definition.id, definition]));
     const profiles = new Set(preview.standings!.map((player) => player.profileId));
+    const rulesetForPreview = { ...DEFAULT_RULESET, window: preview.objectives.window };
     for (const option of preview.objectives.options) {
       const definition = definitions.get(option.id)!;
       expect(option).toMatchObject({
-        label: definition.label, description: definition.description, group: definition.group,
-        kind: definition.kind, metric: definition.metric, parent: definition.parent,
+        label: definition.label, description: objectiveDescription(definition, rulesetForPreview),
+        group: definition.group, kind: definition.kind, metric: definition.metric,
+        parent: definition.parent,
       });
       if (option.parent !== null) expect(definitions.has(option.parent)).toBe(true);
       for (const contender of option.ranking) {
@@ -76,6 +83,10 @@ describe("previsualización de objetivos sin base de datos", () => {
     for (const id of ["avance-relampago-feudal", "avance-relampago-castillos", "avance-relampago-imperial", "defensor-del-pueblo", "ansioso"]) {
       expect(option(id).beneficiaries.length).toBeGreaterThan(0);
     }
+    expect(option("imparable").target).toEqual({
+      unit: "dias",
+      value: imparableDays(objectives.window),
+    });
     expect(option("imparable").ranking.some((contender) => contender.value < option("imparable").target!.value)).toBe(true);
     for (const beneficiary of option("victorias").beneficiaries) {
       expect(beneficiary.points).toBe(beneficiary.count * objectives.pointsPerWin);

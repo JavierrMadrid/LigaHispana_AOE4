@@ -2,6 +2,8 @@ import "server-only";
 
 import { ObjectiveProgressKind } from "@/generated/prisma/enums";
 import {
+  IMPARABLE_FALLBACK_DAYS,
+  IMPARABLE_ID,
   POR_TIERRA_ID,
   VICTORIAS_ID,
   objectiveKind,
@@ -27,7 +29,7 @@ import {
  *
  * ## Por qué el valor se recorta al máximo
  *
- * En los logros con tope (`imparable`, 14 días; `lider-<civ>`, 3 victorias;
+ * En los logros con tope (`imparable`, los días de la ventana; `lider-<civ>`, 3 victorias;
  * `maestro-<civ>`, 5 victorias; `por-tierra-y-agua`, un mapa por cada uno del pool) el
  * progreso no sigue subiendo aunque se cumpla más veces: el premio ya está cobrado y
  * una barra que pasara del 100 % mentiría. En las **competiciones** no hay tope porque
@@ -109,11 +111,15 @@ export function objectiveProgressKey(playerId: string, objectiveId: string): str
  * - **`victorias`**: `null`, porque no tiene tope y no se completa nunca;
  * - **`por-tierra-y-agua`**: el tamaño del **pool activo**, que es su umbral real y
  *   solo se conoce en tiempo de cálculo (`null` si el pool está vacío, que es un
- *   objetivo imposible de cumplir y no un máximo de cero).
+ *   objetivo imposible de cumplir y no un máximo de cero);
+ * - **`imparable`**: los días de la ventana del torneo que pase el llamador en el
+ *   tercer parámetro; si no lo pasa, el respaldo de `IMPARABLE_FALLBACK_DAYS` (el
+ *   `target` del catálogo es solo para ventanas abiertas o ilegibles).
  */
 export function objectiveMaxProgress(
   definition: ObjectiveDefinition,
   mapPoolSize: number,
+  imparableDays = IMPARABLE_FALLBACK_DAYS,
 ): number | null {
   if (definition.kind === "competition") {
     return null;
@@ -121,6 +127,10 @@ export function objectiveMaxProgress(
 
   if (definition.id === VICTORIAS_ID) {
     return null;
+  }
+
+  if (definition.id === IMPARABLE_ID) {
+    return imparableDays;
   }
 
   if (definition.id === POR_TIERRA_ID) {
@@ -267,7 +277,7 @@ export function currentObjectiveProgress(
  *   nuevo poseedor en `otherValue`) y nada en logros, que no se des-cumplen;
  * - **mismo estado, más progreso**: `PROGRESADO`, si sube el valor o, cuando el
  *   valor está recortado por el tope, si sube la repetición (`victorias` sin tope
- *   no llega a este caso, pero `imparable` con el valor a 14 sí);
+ *   no llega a este caso, pero `imparable` con el valor en su tope sí);
  * - **mismo estado, menos progreso o igual**: nada. Una bajada no se publica: el
  *   feed cuenta avances y cumplimientos, y la siguiente subida vuelve a anotarse.
  *

@@ -7,7 +7,8 @@ import { db } from "@/lib/db";
 import { divisionFromRankLevel, subdivisionNumber } from "@/lib/divisions";
 import {
   OBJECTIVE_DEFINITIONS,
-  VICTORIAS_ID,
+  effectiveObjectivePoints,
+  imparableDays,
   objectiveKind,
   objectiveRepeatable,
   type ObjectiveDefinition,
@@ -212,16 +213,17 @@ async function checkObjetivos(contexto: Contexto): Promise<number> {
     );
     assert.equal(
       objetivo.max_progreso,
-      objectiveMaxProgress(definicion, contexto.mapPoolSize),
-      `max_progreso de ${definicion.id} no coincide con el del catálogo y el pool`,
+      objectiveMaxProgress(
+        definicion,
+        contexto.mapPoolSize,
+        imparableDays(contexto.ruleset.window),
+      ),
+      `max_progreso de ${definicion.id} no coincide con el del catálogo, el pool y la ventana`,
     );
 
-    // `victorias` paga por victoria y su `points` del catálogo es documental: la
-    // misma excepción que hace el motor.
-    const puntos =
-      definicion.id === VICTORIAS_ID
-        ? contexto.ruleset.pointsPerWin
-        : (contexto.ruleset.objectives[definicion.id] ?? definicion.points);
+    // El precio efectivo resuelve las excepciones del motor: `victorias` paga
+    // `pointsPerWin` e `imparable` los días de la ventana.
+    const puntos = effectiveObjectivePoints(definicion, contexto.ruleset);
 
     assert.equal(objetivo.puntos, puntos, `los puntos de ${definicion.id} no coinciden con el ruleset`);
     assert.equal(
@@ -671,7 +673,11 @@ async function checkProgreso(contexto: Contexto): Promise<{ eventos: number; est
       `el estado de ${estado.playerId} apunta a un objetivo que no está en el catálogo activo: ${estado.objectiveId}`,
     );
 
-    const maximo = objectiveMaxProgress(definicion, contexto.mapPoolSize);
+    const maximo = objectiveMaxProgress(
+      definicion,
+      contexto.mapPoolSize,
+      imparableDays(contexto.ruleset.window),
+    );
 
     if (maximo !== null) {
       assert.ok(

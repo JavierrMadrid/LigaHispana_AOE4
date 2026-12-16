@@ -81,8 +81,9 @@ info:
 
     `repetible` indica que el mismo jugador puede cobrar el objetivo más de una vez; `volatil`
     indica si el poseedor puede cambiar. `max_progreso` es anulable: `null` en las competiciones y
-    en `victorias`, el umbral del logro en los objetivos con tope y el tamaño del pool activo en
-    `por-tierra-y-agua`. Un `null` no es un cero: es "no hay tope".
+    en `victorias`, el umbral del logro en los objetivos con tope —en `imparable`, los días de la
+    ventana activa— y el tamaño del pool activo en `por-tierra-y-agua`. Un `null` no es un cero: es
+    "no hay tope".
 
     `metrica` dice qué mide el objetivo (`partidas`, `victorias`, `racha`, `racha-partidas`,
     `dias`, `civilizaciones`, `mapas`, `subobjetivos`) para que el overlay componga las
@@ -1047,8 +1048,8 @@ components:
           minimum: 0
           description: |
             Puntos con la regla activa. En `victorias` es el precio por victoria
-            (`pointsPerWin`), no un premio único; en los repetibles con tope
-            (`imparable`, `maestro-<civ>`), el premio máximo.
+            (`pointsPerWin`), no un premio único; en `imparable`, el tope de días de la
+            ventana; en los repetibles con tope (`maestro-<civ>`), el premio máximo.
           example: 50
         puntos_por_unidad:
           type:
@@ -1065,7 +1066,7 @@ components:
           description: |
             Qué mide el objetivo: `partidas`, `victorias`, `racha`, `racha-partidas`, `dias`,
             `civilizaciones`, `mapas` o `subobjetivos`. El overlay la usa para componer las
-            unidades del progreso («6 victorias», «6/14 días»). Es una cadena y no un enum para
+            unidades del progreso («6 victorias», «6/7 días»). Es una cadena y no un enum para
             que el catálogo pueda crecer sin desplegar el overlay a la vez.
           example: partidas
         volatil:
@@ -1085,7 +1086,8 @@ components:
           description: |
             Tope de progreso. `null` en las competiciones (no se progresa hacia ellas, se poseen)
             y en `victorias` (paga por unidad y no se completa nunca). En los logros con tope es
-            su umbral y en `por-tierra-y-agua`, el tamaño del pool activo. Un `null` no es un
-            cero: es "no hay tope".
+            su umbral —en `imparable`, los días de la ventana de la edición— y en
+            `por-tierra-y-agua`, el tamaño del pool activo. Un `null` no es un cero: es "no hay
+            tope".
           example: null
       additionalProperties: false

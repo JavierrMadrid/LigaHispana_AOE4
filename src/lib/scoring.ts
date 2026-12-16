@@ -188,9 +188,11 @@ export const LEGACY_RULESET_VERSION = 3;
  * La **v8** es por la reconstrucción versionada del historial de liderazgos
  * (`ObjectiveLeadEvent`) tras cambiar el desempate de los objetivos: sin el salto el
  * worker podría saltarse el recálculo y la marca de versión no se comprobaría hasta
- * la siguiente partida.
+ * la siguiente partida. La **v9** es por el tope dinámico de `imparable` (los días
+ * de la ventana en vez de 14 fijos): hay que forzar el recálculo tras desplegar
+ * para reescribir los puntos, el snapshot y el progreso del objetivo.
  */
-export const SCORING_CACHE_VERSION = 8;
+export const SCORING_CACHE_VERSION = 9;
 
 /**
  * Etiqueta de la regla activa; aparece en `breakdown` y en la vista pública.
@@ -243,7 +245,13 @@ export type ScoringRuleset = {
   pointsPerWin: number;
   /** ¿Las partidas con civ aleatoria cuentan para los objetivos de civilización? */
   countRandomizedCivs: boolean;
-  /** Puntos de cada objetivo por id; los que no aparecen usan los suyos. */
+  /**
+   * Puntos de cada objetivo por id; los que no aparecen usan los suyos.
+   *
+   * Dos ids se guardan pero **se ignoran** al calcular: `victorias` vale siempre
+   * `pointsPerWin` y `imparable` tiene el tope derivado de los días de `window`
+   * (ver `effectiveObjectivePoints()`). No hay un override que los mueva.
+   */
   objectives: Record<string, number>;
   /**
    * Ids del catálogo de objetivos **desactivados** por la organización.
@@ -407,10 +415,11 @@ export function mergeRuleset(stored: unknown): RulesetMergeResult {
         if (parsed === null) {
           warnings.push(`objectives["${id}"] no es un entero positivo: ${JSON.stringify(raw)}`);
         } else {
-          // `victorias` se guarda como cualquier otro, pero el motor **no lo lee**:
-          // su valor por victoria es `pointsPerWin` (ver `computeObjectives`), así que
-          // un documento con `objectives["victorias"]` retocado a mano no cambia lo
-          // que se cobra ni se avisa de nada: no hay nada que arreglar.
+          // `victorias` e `imparable` se guardan como cualquier otro, pero el motor
+          // **no los lee**: el precio por victoria es `pointsPerWin` y el tope de
+          // `imparable` son los días de `window` (ver `effectiveObjectivePoints`),
+          // así que un documento con esos ids retocado a mano no cambia lo que se
+          // cobra ni se avisa de nada: no hay nada que arreglar.
           ruleset.objectives[id] = parsed;
         }
       }

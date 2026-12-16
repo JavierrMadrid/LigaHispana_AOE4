@@ -85,14 +85,16 @@ de la base falla, cae al texto genérico y no inventa fechas.
 
 La página `/puntuacion` lee además el **ruleset activo** para las demás cifras: los puntos por victoria
 y los **objetivos activos**, de los que salen el recuento y el total que reparten (con el catálogo por
-defecto, 122 y 3.292 puntos). No hay cifras escritas a mano en el copy. Con la base caída la banda de
-resumen no se pinta y los párrafos caen a su forma genérica, en vez de enseñar los números de la
-edición anterior.
+defecto, 122 y 3.278 puntos fijos más los días de la ventana). No hay cifras escritas a mano en el copy.
+Con la base caída la banda de resumen no se pinta y los párrafos caen a su forma genérica, en vez de
+enseñar los números de la edición anterior.
 
-El **total nominal** del catálogo es de **3.292 puntos**: cada objetivo de premio fijo contado una
-vez, `imparable` a su tope de 14 y cada `maestro-<civ>` a su máximo de 5. `victorias` queda fuera
-porque no reparte un premio fijo, sino `pointsPerWin` por victoria y sin tope. El criterio está en
-`hasFixedPrize()`; el desglose, en [`OBJETIVOS.md`](./OBJETIVOS.md#total-de-puntos).
+El **total nominal** del catálogo es de **3.278 puntos fijos más los días del torneo**: cada objetivo
+de premio fijo contado una vez —`imparable` a su tope, que es la duración de la ventana: 7 con una
+edición de 7 días (3.285 en total) y 14 con una de 14 (3.292)— y cada `maestro-<civ>` a su máximo de
+5. `victorias` queda fuera porque no reparte un premio fijo, sino `pointsPerWin` por victoria y sin
+tope. El criterio está en `hasFixedPrize()`; el desglose, en
+[`OBJETIVOS.md`](./OBJETIVOS.md#total-de-puntos).
 
 En la subpestaña `Fechas` (`/admin/administracion/fechas`, acción `saveTournamentWindow`) la ventana
 se escribe como **fecha y hora local de Europe/Madrid** (`datetime-local`), que es la zona con la que
@@ -156,8 +158,8 @@ La clasificación publica el total partido en dos columnas, y las dos suman **si
 El motor guarda, por objetivo cobrado, su importe real y sus repeticiones (`breakdown.objectives.awards`),
 así que el total es exacto. Para repartirlo entre las dos columnas, las competiciones suman su precio de
 catálogo —su precio es fijo— recortado al total de objetivos; los logros, incluidos `imparable`
-(1 punto por día, con tope) y `victorias` (paga por victoria), son **el resto** hasta el total de la
-fila. El bono de eventos tampoco es una competición, así que cae también en permanentes. La diferencia
+(1 punto por día, con el tope de días de la ventana) y `victorias` (paga por victoria), son **el
+resto** hasta el total de la fila. El bono de eventos tampoco es una competición, así que cae también en permanentes. La diferencia
 entre competición y logro está en [`OBJETIVOS.md`](./OBJETIVOS.md).
 
 ## Eventos puntuales

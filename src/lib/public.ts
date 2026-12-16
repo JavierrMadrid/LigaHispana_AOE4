@@ -29,7 +29,8 @@ import { OBJECTIVE_LEAD_RANK } from "@/lib/objective-leads";
 import {
   OBJECTIVE_DEFINITIONS,
   OBJECTIVE_IDS,
-  VICTORIAS_ID,
+  effectiveObjectivePoints,
+  objectiveDescription,
   objectiveStanding,
   type ObjectiveBeneficiary,
   type ObjectiveContender,
@@ -317,7 +318,7 @@ export type StandingObjective = {
   group: ObjectiveGroup;
   /** Forma de cobrarlo, tal cual está en el catálogo. */
   kind: ObjectiveKind;
-  /** La regla en una frase, tal cual está en el catálogo. */
+  /** La regla en una frase; la de `imparable` lleva el tope de días de la ventana. */
   description: string;
   /** Métrica que lo decide: de aquí sale el glifo de los grupos sin asset. */
   metric: ObjectiveMetric;
@@ -500,11 +501,12 @@ export type StandingRow = {
  * orden de inserción es el de presentación del catálogo, y de ahí se apoya
  * `earnedObjectives` para publicar en ese mismo orden.
  *
- * `points` es el precio del **catálogo** y `count` vale 1: esta es la referencia
- * común, no lo que cobró una fila concreta. Para una competición el precio del
- * catálogo **es** lo cobrado (por eso el reparto de `splitStandingPoints` lo usa
- * como base); para un logro, `earnedObjectives` lo sustituye por lo que diga el
- * desglose de esa fila.
+ * `points` es el precio **efectivo** del catálogo (el override del ruleset, o
+ * `pointsPerWin` en `victorias` y los días de la ventana en `imparable`) y `count`
+ * vale 1: esta es la referencia común, no lo que cobró una fila concreta. Para una
+ * competición el precio del catálogo **es** lo cobrado (por eso el reparto de
+ * `splitStandingPoints` lo usa como base); para un logro, `earnedObjectives` lo
+ * sustituye por lo que diga el desglose de esa fila.
  *
  * Los objetivos **desactivados** no entran: el motor tampoco los reparte, así que
  * publicarlos aquí sería enseñar en la ficha de un participante un objetivo que ya
@@ -524,14 +526,11 @@ export function objectiveLookup(ruleset: ScoringRuleset): Map<string, StandingOb
       label: definition.label,
       group: definition.group,
       kind: definition.kind,
-      description: definition.description,
+      description: objectiveDescription(definition, ruleset),
       metric: definition.metric,
-      // `victorias` no tiene precio propio: vale `pointsPerWin`, igual que en el
-      // motor (`computeObjectives`). En el resto, los puntos del ruleset.
-      points:
-        definition.id === VICTORIAS_ID
-          ? ruleset.pointsPerWin
-          : (ruleset.objectives[definition.id] ?? definition.points),
+      // El precio efectivo resuelve `victorias` (`pointsPerWin`) e `imparable`
+      // (días de la ventana) igual que el motor (`computeObjectives`).
+      points: effectiveObjectivePoints(definition, ruleset),
       count: 1,
     });
   }
@@ -579,9 +578,9 @@ function earnedIds(breakdown: unknown): Set<string> | null {
  * de presentación.
  *
  * El importe y las repeticiones salen de `awards`: es lo que hace que un jugador con
- * tres días de `imparable` publique 3 y no el tope de 14 del catálogo. Una fila
- * anterior a `awards` no trae ese detalle y se publica a precio de catálogo con una
- * repetición, que es lo más que aquella fila permite afirmar.
+ * tres días de `imparable` publique 3 y no el tope de la ventana del catálogo. Una
+ * fila anterior a `awards` no trae ese detalle y se publica a precio de catálogo con
+ * una repetición, que es lo más que aquella fila permite afirmar.
  *
  * Es `export` como `splitStandingPoints`, y por el mismo motivo: es la parte pura de
  * una fila de la clasificación y así se puede comprobar sin base de datos.
