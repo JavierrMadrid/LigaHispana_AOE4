@@ -538,7 +538,7 @@ export function describeSummaryBackfill(result: SummaryBackfillResult): string |
   const partes = [
     result.fetched > 0 ? `${result.fetched} summaries guardados` : null,
     result.missing > 0 ? `${result.missing} sin summary` : null,
-    result.failed > 0 ? `${result.failed} sin respuesta` : null,
+    result.failed > 0 ? `${result.failed} sin respuesta concluyente` : null,
     result.unreviewed > 0 ? `${result.unreviewed} sin revisar` : null,
     result.skippedByBudget > 0 ? `${result.skippedByBudget} para la siguiente pasada` : null,
   ].filter((parte): parte is string => parte !== null);

@@ -162,6 +162,11 @@ export const SUMMARY_RETRY_WINDOW_HOURS = 24;
  * ladder tarda hasta 71 minutos en publicar una partida. Un 404 dentro de este
  * margen puede ser "todavía no está", no "no existe". Con el reintento de 1 h, dos
  * horas dan margen a pedirlo otra vez antes de darlo por perdido.
+ *
+ * Es una constante de código y no una variable de entorno. El reintento
+ * (`AOE4WORLD_SUMMARY_RETRY_DELAY_MS`, 1 h por defecto) tiene que quedar por debajo
+ * de esta gracia: si se subiera por encima, el primer reintento ya sería
+ * concluyente por edad y el «se reintentará» dejaría de ser cierto.
  */
 export const SUMMARY_MISSING_GRACE_HOURS = 2;
 export const SUMMARY_MISSING_GRACE_MS = SUMMARY_MISSING_GRACE_HOURS * 3_600_000;
