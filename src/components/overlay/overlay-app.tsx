@@ -506,12 +506,18 @@ type OverlayObjetoEntry =
       rol: "lanzable";
       objeto: OverlayObjetoActivo["objeto"];
       origen: "ganado";
-      desventajas: string[];
+      desventaja: string;
       count: number;
     };
 
 /**
- * Agrupa los objetos lanzables del mismo tipo en una sola entrada con contador.
+ * Agrupa los objetos lanzables del mismo tipo **y la misma desventaja** en una sola
+ * entrada con contador.
+ *
+ * Dos lanzables del mismo tipo con desventajas distintas salen en iconos separados,
+ * cada uno con la suya: solo se acumula lo que comparte tipo y desventaja. Así, del
+ * mismo tipo puede haber varios grupos, cada uno con su propio contador si repite.
+ * Los grupos conservan el orden en que aparece su primer lanzable.
  *
  * Las desventajas activas se quedan una a una, igual que en la web: las reglas
  * impiden acumular dos del mismo tipo y cada una lleva su propia desventaja.
@@ -520,27 +526,24 @@ function groupOverlayObjetos(
   objetos: readonly OverlayObjetoActivo[],
 ): OverlayObjetoEntry[] {
   const entries: OverlayObjetoEntry[] = [];
-  const throwables = new Map<
-    OverlayObjetoActivo["objeto"],
-    Extract<OverlayObjetoEntry, { rol: "lanzable" }>
-  >();
+  const throwables = new Map<string, Extract<OverlayObjetoEntry, { rol: "lanzable" }>>();
 
   for (const item of objetos) {
     if (item.rol === "lanzable") {
-      const existing = throwables.get(item.objeto);
+      const key = `${item.objeto}\0${item.desventaja}`;
+      const existing = throwables.get(key);
       if (existing) {
         existing.count += 1;
-        if (item.desventaja) existing.desventajas.push(item.desventaja);
         continue;
       }
       const entry: Extract<OverlayObjetoEntry, { rol: "lanzable" }> = {
         rol: "lanzable",
         objeto: item.objeto,
         origen: "ganado",
-        desventajas: item.desventaja ? [item.desventaja] : [],
+        desventaja: item.desventaja,
         count: 1,
       };
-      throwables.set(item.objeto, entry);
+      throwables.set(key, entry);
       entries.push(entry);
     } else {
       entries.push({
@@ -561,13 +564,14 @@ function groupOverlayObjetos(
  *
  * El glifo es decorativo y el sentido va en el texto accesible que redacta
  * `objectBadgeDescription()`: el nombre del objeto, el origen, el estado, la
- * desventaja concreta y, si hay varios lanzables del mismo tipo, el contador. El
- * color va por papel: rojo si la desventaja está activa (recibida o devuelta) y
- * verde si el objeto está pendiente de lanzar; la frase lo dice con palabras, así
- * que el color solo refuerza. Los lanzables del mismo tipo se agrupan en un icono
- * con un contador `×N` abajo a la derecha; las desventajas salen una a una. Si hay
- * muchos iconos, envuelven en varias líneas y la fila crece de alto en vez de
- * romperse. Sin objetos no se pinta nada.
+ * desventaja concreta y, si hay varios lanzables del mismo tipo y desventaja, el
+ * contador. El color va por papel: rojo si la desventaja está activa (recibida o
+ * devuelta) y verde si el objeto está pendiente de lanzar; la frase lo dice con
+ * palabras, así que el color solo refuerza. Los lanzables del mismo tipo y la misma
+ * desventaja se agrupan en un icono con un contador `×N` abajo a la derecha; si el
+ * mismo tipo tiene desventajas distintas, salen en iconos separados, cada uno con la
+ * suya. Las desventajas salen una a una. Si hay muchos iconos, envuelven en varias
+ * líneas y la fila crece de alto en vez de romperse. Sin objetos no se pinta nada.
  */
 function RankingObjectBadges({
   objetos,
@@ -590,8 +594,7 @@ function RankingObjectBadges({
                 name: nombre,
                 role: "throwable",
                 origin: "won",
-                penaltyText:
-                  [...new Set(entry.desventajas)].join(" · ") || null,
+                penaltyText: entry.desventaja || null,
                 count: entry.count,
               }
             : {

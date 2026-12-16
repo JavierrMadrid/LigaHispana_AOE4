@@ -135,9 +135,10 @@ aviso de que la partida ya en juego no se ve afectada y la siguiente sí.
 
 En la clasificación, cada objeto activo se pinta junto al nombre: **verde** si está pendiente de
 lanzar y **rojo** si la desventaja está activa (recibida o devuelta). Los objetos ganados pendientes
-de lanzar del mismo tipo se acumulan en un solo icono con un contador **×2**, **×3**…; las
-desventajas activas no se acumulan y salen una a una. Se muestran todos los activos, y el detalle del
-icono indica el estado y la desventaja concreta.
+de lanzar se acumulan en un solo icono con un contador **×2**, **×3**… solo si comparten tipo y
+desventaja; si del mismo tipo tienen desventajas distintas, salen en iconos separados, cada uno con la
+suya. Las desventajas activas no se acumulan y salen una a una. Se muestran todos los activos, y el
+detalle del icono indica el estado y la desventaja concreta.
 
 La desventaja se da por **cumplida** con la primera **victoria** posterior que la respete, según el
 resumen de la partida; desde esa partida el portador vuelve a cobrar los puntos de victoria. Una derrota

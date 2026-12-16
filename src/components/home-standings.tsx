@@ -101,12 +101,18 @@ type ObjectBadgeEntry =
       role: "throwable";
       kind: StandingObject["kind"];
       origin: "won";
-      penaltyIds: (string | null)[];
+      penaltyId: string | null;
       count: number;
     };
 
 /**
- * Agrupa los lanzables del mismo tipo en una sola entrada con contador.
+ * Agrupa los lanzables del mismo tipo **y la misma desventaja** en una sola entrada
+ * con contador.
+ *
+ * Dos lanzables del mismo tipo con desventajas distintas (p. ej. dos monedas ganadas
+ * con desventajas diferentes) salen en iconos separados, cada uno con la suya: solo
+ * se acumula lo que comparte tipo y desventaja. Así, del mismo tipo puede haber varios
+ * grupos, cada uno con su propio contador si repite.
  *
  * Las desventajas activas se quedan una a una: las reglas impiden acumular dos
  * del mismo tipo, y cada una describe su propia desventaja. Los grupos conservan
@@ -114,27 +120,24 @@ type ObjectBadgeEntry =
  */
 function groupObjectBadges(objects: StandingRow["objects"]): ObjectBadgeEntry[] {
   const entries: ObjectBadgeEntry[] = [];
-  const throwables = new Map<
-    StandingObject["kind"],
-    Extract<ObjectBadgeEntry, { role: "throwable" }>
-  >();
+  const throwables = new Map<string, Extract<ObjectBadgeEntry, { role: "throwable" }>>();
 
   for (const badge of objects) {
     if (badge.role === "throwable") {
-      const existing = throwables.get(badge.kind);
+      const key = `${badge.kind}\0${badge.penaltyId ?? ""}`;
+      const existing = throwables.get(key);
       if (existing) {
         existing.count += 1;
-        existing.penaltyIds.push(badge.penaltyId);
         continue;
       }
       const entry: Extract<ObjectBadgeEntry, { role: "throwable" }> = {
         role: "throwable",
         kind: badge.kind,
         origin: "won",
-        penaltyIds: [badge.penaltyId],
+        penaltyId: badge.penaltyId,
         count: 1,
       };
-      throwables.set(badge.kind, entry);
+      throwables.set(key, entry);
       entries.push(entry);
     } else {
       entries.push({
@@ -155,12 +158,13 @@ function groupObjectBadges(objects: StandingRow["objects"]): ObjectBadgeEntry[] 
  *
  * El glifo es decorativo: el sentido lo llevan el `title` y el `sr-only`, que
  * redacta `objectBadgeDescription()` con el nombre, el papel, el origen, la
- * desventaja concreta y, si hay varios lanzables del mismo tipo, el contador, no
- * solo con color. El color va por papel: rojo si la desventaja está activa
- * (recibida o devuelta) y verde si el objeto está pendiente de lanzar. Los
- * lanzables del mismo tipo se agrupan en un icono con un contador `×N` abajo a la
- * derecha; las desventajas salen una a una. La fila envuelve en varias líneas si
- * hace falta. Sin objetos no se pinta nada.
+ * desventaja concreta y, si hay varios lanzables del mismo tipo y desventaja, el
+ * contador, no solo con color. El color va por papel: rojo si la desventaja está
+ * activa (recibida o devuelta) y verde si el objeto está pendiente de lanzar. Los
+ * lanzables del mismo tipo y la misma desventaja se agrupan en un icono con un
+ * contador `×N` abajo a la derecha; si el mismo tipo tiene desventajas distintas,
+ * salen en iconos separados, cada uno con la suya. Las desventajas salen una a una.
+ * La fila envuelve en varias líneas si hace falta. Sin objetos no se pinta nada.
  */
 function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
   if (!objects.length) return null;
@@ -169,23 +173,9 @@ function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
     <span className="home-objects">
       {entries.map((entry, index) => {
         const object = OBJECT_CATALOG[entry.kind];
-        let penaltyText: string | null;
-        if (entry.role === "throwable") {
-          const penalties = [
-            ...new Set(
-              entry.penaltyIds
-                .map((penaltyId) =>
-                  penaltyId ? objectPenaltyText(entry.kind, penaltyId) : null,
-                )
-                .filter((text): text is string => text !== null),
-            ),
-          ];
-          penaltyText = penalties.length ? penalties.join(" · ") : null;
-        } else {
-          penaltyText = entry.penaltyId
-            ? objectPenaltyText(entry.kind, entry.penaltyId)
-            : null;
-        }
+        const penaltyText = entry.penaltyId
+          ? objectPenaltyText(entry.kind, entry.penaltyId)
+          : null;
         const text = objectBadgeDescription(
           entry.role === "throwable"
             ? {

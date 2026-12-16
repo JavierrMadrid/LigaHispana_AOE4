@@ -920,21 +920,21 @@ describe("objectBadgeDescription", () => {
         penaltyText: penalty,
       }),
     ).toBe(
-      "Moneda del Rey falsificada: objeto ganado pendiente de lanzar; no aplica desventaja hasta que se lance. Si se lanza, se aplica: No se puede hacer 2TC.",
+      "Moneda del Rey falsificada: tienes 1 objeto de este tipo pendiente de lanzar. Al participante que se lo lances deberá cumplir la desventaja indicada: No se puede hacer 2TC.",
     );
   });
 
-  it("describe un lanzable agrupado con contador y las desventajas únicas", () => {
+  it("describe un lanzable agrupado con contador y la desventaja del grupo", () => {
     expect(
       objectBadgeDescription({
         name: "Moneda del Rey falsificada",
         role: "throwable",
         origin: "won",
-        penaltyText: "No se puede hacer 2TC. · No se pueden crear barcos pesqueros.",
+        penaltyText: penalty,
         count: 2,
       }),
     ).toBe(
-      "Moneda del Rey falsificada (×2): 2 objetos ganados pendientes de lanzar; no aplican desventaja hasta que se lancen. Si se lanzan, se aplican sus desventajas: No se puede hacer 2TC. · No se pueden crear barcos pesqueros.",
+      "Moneda del Rey falsificada: tienes 2 objetos de este tipo pendientes de lanzar. Al participante que se los lances deberá cumplir la desventaja indicada: No se puede hacer 2TC.",
     );
   });
 
@@ -948,7 +948,7 @@ describe("objectBadgeDescription", () => {
         count: 3,
       }),
     ).toBe(
-      "Reliquia pagana (×3): 3 objetos ganados pendientes de lanzar; no aplican desventaja hasta que se lancen. Si se lanzan, se aplican sus desventajas: No se pueden recoger reliquias.",
+      "Reliquia pagana: tienes 3 objetos de este tipo pendientes de lanzar. Al participante que se los lances deberá cumplir la desventaja indicada: No se pueden recoger reliquias.",
     );
   });
 
@@ -961,7 +961,7 @@ describe("objectBadgeDescription", () => {
         penaltyText: penalty,
       }),
     ).toBe(
-      "Moneda del Rey falsificada: lanzamiento devuelto; el objeto se pierde y el portador tiene que cumplir la desventaja activa. No se puede hacer 2TC.",
+      "Moneda del Rey falsificada: Desventaja recibida al lanzar el objeto a un participante y rebotar. Se debe cumplir: No se puede hacer 2TC.",
     );
   });
 
@@ -974,7 +974,7 @@ describe("objectBadgeDescription", () => {
         penaltyText: penalty,
       }),
     ).toBe(
-      "Moneda del Rey falsificada: objeto recibido en un lanzamiento; el portador tiene que cumplir la desventaja activa. No se puede hacer 2TC.",
+      "Moneda del Rey falsificada: desventaja recibida de un lanzamiento. Se debe cumplir: No se puede hacer 2TC.",
     );
   });
 
@@ -989,7 +989,7 @@ describe("objectBadgeDescription", () => {
         penaltyText: null,
       }),
     ).toBe(
-      `Reliquia pagana: objeto recibido en un lanzamiento; el portador tiene que cumplir la desventaja activa. ${expectedText}`,
+      `Reliquia pagana: desventaja recibida de un lanzamiento. Se debe cumplir: ${expectedText}`,
     );
 
     expect(
@@ -1000,7 +1000,7 @@ describe("objectBadgeDescription", () => {
         penaltyText: "   ",
       }),
     ).toBe(
-      `Reliquia pagana: objeto ganado pendiente de lanzar; no aplica desventaja hasta que se lance. Si se lanza, se aplica: ${expectedText}`,
+      `Reliquia pagana: tienes 1 objeto de este tipo pendiente de lanzar. Al participante que se lo lances deberá cumplir la desventaja indicada: ${expectedText}`,
     );
   });
 });

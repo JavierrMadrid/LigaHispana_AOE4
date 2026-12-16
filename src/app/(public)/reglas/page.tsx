@@ -298,10 +298,11 @@ export default async function RulesPage() {
                 <strong className="font-semibold text-foreground">rojo</strong> si
                 la desventaja está activa, tanto si se recibió en un lanzamiento
                 como si se devolvió al lanzar. Los objetos ganados pendientes de
-                lanzar del mismo tipo se acumulan y se muestran en un solo icono
-                con un contador{" "}
+                lanzar se acumulan y se muestran en un solo icono con un contador{" "}
                 <strong className="font-semibold text-foreground">×2</strong>,{" "}
-                <strong className="font-semibold text-foreground">×3</strong>…; las
+                <strong className="font-semibold text-foreground">×3</strong>… solo
+                si comparten tipo y desventaja; si del mismo tipo tienen desventajas
+                distintas, salen en iconos separados, cada uno con la suya. Las
                 desventajas activas no se acumulan. Se muestran todos los objetos
                 activos. El detalle del icono, al pasar el cursor o para lectores
                 de pantalla, indica el estado y la desventaja concreta.

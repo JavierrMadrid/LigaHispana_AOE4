@@ -578,10 +578,10 @@ export function objectOrigin(winnerId: string, holderId: string | null): ObjectO
  * la desventaja entran por parámetro. Si falta la desventaja o está vacía, se dice
  * que no está disponible en lugar de dejar el texto cojo o inventarse una regla.
  *
- * `count` es cuántos lanzables del mismo tipo agrupa la interfaz (por defecto 1).
- * Con más de uno, el texto de `throwable` pasa a plural e incluye el contador; la
- * interfaz le pasa las desventajas únicas unidas con ` · `. Para `disadvantage` no
- * aplica: cada desventaja activa se describe por separado.
+ * `count` es cuántos lanzables del mismo tipo y la misma desventaja agrupa la
+ * interfaz (por defecto 1). Con más de uno, el texto de `throwable` pasa a plural;
+ * la desventaja que se describe es la de ese grupo. Para `disadvantage` no aplica:
+ * cada desventaja activa se describe por separado.
  */
 export function objectBadgeDescription(input: {
   name: string;
@@ -597,17 +597,17 @@ export function objectBadgeDescription(input: {
     const count = input.count ?? 1;
 
     if (count > 1) {
-      return `${input.name} (×${count}): ${count} objetos ganados pendientes de lanzar; no aplican desventaja hasta que se lancen. Si se lanzan, se aplican sus desventajas: ${penalty}`;
+      return `${input.name}: tienes ${count} objetos de este tipo pendientes de lanzar. Al participante que se los lances deberá cumplir la desventaja indicada: ${penalty}`;
     }
 
-    return `${input.name}: objeto ganado pendiente de lanzar; no aplica desventaja hasta que se lance. Si se lanza, se aplica: ${penalty}`;
+    return `${input.name}: tienes 1 objeto de este tipo pendiente de lanzar. Al participante que se lo lances deberá cumplir la desventaja indicada: ${penalty}`;
   }
 
   if (input.origin === "won") {
-    return `${input.name}: lanzamiento devuelto; el objeto se pierde y el portador tiene que cumplir la desventaja activa. ${penalty}`;
+    return `${input.name}: Desventaja recibida al lanzar el objeto a un participante y rebotar. Se debe cumplir: ${penalty}`;
   }
 
-  return `${input.name}: objeto recibido en un lanzamiento; el portador tiene que cumplir la desventaja activa. ${penalty}`;
+  return `${input.name}: desventaja recibida de un lanzamiento. Se debe cumplir: ${penalty}`;
 }
 
 /**
