@@ -13,9 +13,9 @@ Hay **dos formas de cobrar**, y es la diferencia de fondo de este catálogo:
 - **Competición** (`competition`): *winner-takes-all*. Lo cobra **una sola persona**, la que va
   primera. Un único poseedor.
 - **Logro** (`achievement`): lo cobra **todo el que cumple la condición**. Puede ser binario (se
-  cumple o no), con tope (`imparable`: 1 punto por día, hasta 14), **por unidad**
-  (`maestro-<civ>`: 1 punto por victoria, hasta 5) o **sin tope** (`victorias`: paga los puntos por
-  victoria de la regla activa por cada victoria). **No hay poseedor único.**
+  cumple o no), con tope (`imparable`: 1 punto por día, hasta la duración de la ventana del torneo),
+  **por unidad** (`maestro-<civ>`: 1 punto por victoria, hasta 5) o **sin tope** (`victorias`: paga
+  los puntos por victoria de la regla activa por cada victoria). **No hay poseedor único.**
 
 Se resuelven sobre las mismas partidas que puntúan, así que el corte de inscripción de cada jugador
 también les aplica: un alta a mitad de torneo no puede ganar un objetivo con partidas anteriores. Una
@@ -59,7 +59,7 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
 
 | Objetivo | Puntos | Condición |
 |---|---|---|
-| Imparable | 1 por día, tope 14 | Al menos una partida clasificatoria cada **día natural** (Europe/Madrid). |
+| Imparable | 1 por día, tope = días de la ventana | Al menos una partida clasificatoria cada **día natural** (Europe/Madrid). |
 | Victorias | `pointsPerWin` por victoria, sin tope | Cada victoria clasificatoria. Es el objetivo que paga las victorias del torneo. |
 | Imbatible | 32 | Conseguir una racha de 5 victorias seguidas. |
 | Ansioso | 6 | Encadenar 3 partidas clasificatorias seguidas con 120 APM o más. |
@@ -82,6 +82,12 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
 - `victorias` **no tiene premio propio**: cada victoria vale lo que diga `pointsPerWin` del ruleset (hoy
   2). Es la única fuente de lo que vale una victoria, así que un `objectives["victorias"]` retocado en
   `Setting` se ignora. Su `points` en el catálogo (2) es documental.
+- **`imparable` se adapta a la duración del torneo**: paga 1 punto por día natural jugado con un tope
+  igual al número de días de la **ventana del torneo** (`ruleset.window`, redondeado al día más
+  cercano). Una edición de 7 días tiene tope 7 y reparte como mucho 7 puntos; una de 14, tope 14. El
+  `objectives["imparable"]` guardado en `Setting` se ignora, igual que el de `victorias`, porque el
+  tope siempre sale de la ventana (el 14 del catálogo es solo el respaldo cuando la ventana está
+  abierta o no se puede leer).
 - Los importes son enteros porque `PlayerScore.total` es entero y el panel solo admite enteros: 41 y 5
   son los valores redondeados de 40,5 y 4,5; 134 y 69 son los importes pactados para el extra por
   totalidad de Polifacético y Jugón.
@@ -102,8 +108,9 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
   y vuelve a empezar desde la racha actual. Una vez alcanzado el umbral (5 victorias o 3 partidas), el
   premio fijo se conserva aunque después se rompa la racha y el valor queda en el umbral para mostrar el
   logro como conseguido. `bienhadado` no cambia: sigue siendo la racha de victorias más larga del torneo.
-- En `imparable` el valor del ranking es el número real de días; los puntos van con tope (14). Las
-  **repeticiones** que publica la web también son los días reales ("20 x Imparable +14").
+- En `imparable` el valor del ranking es el número real de días; los puntos van con el tope de la
+  ventana (7 en una edición de 7 días). Las **repeticiones** que publica la web también son los días
+  reales ("20 x Imparable +7" con una ventana de 7 días).
 - Las partidas con civilización aleatoria no cuentan para los objetivos de civilización.
 - En la familia **Maestro** el subobjetivo cobra **por unidad**: 1 punto por victoria con esa
   civilización, hasta 5. El padre es un **bonus extra**, no el total de la familia: paga 50 solo cuando
@@ -239,13 +246,13 @@ logro (que no decide puntos: todos los que cumplen cobran):
 El total en juego **no es un número cerrado**: un logro lo cobra
 cada participante que lo cumple, así que su reparto se multiplica por el número de beneficiarios.
 `imparable` reparte puntos variables por jugador. La **suma nominal** del catálogo —cada objetivo de
-premio fijo contado una vez, `imparable` a su tope de 14 y cada `maestro-<civ>` a su premio máximo de
-5— es **3.292 puntos**: es la cifra que resume la
-banda de `/puntuacion`. `victorias` **queda fuera** de esa suma, porque no reparte un premio fijo sino
-`pointsPerWin` por victoria y sin tope: contarlo una vez diría que el catálogo reparte una cifra que no
-reparte. El criterio está en código (`hasFixedPrize()`), y en una tarjeta ya resuelta se lee en
-`kind === "achievement" && target === null`. Los puntos por objetivo, uno a uno, están en las tablas de
-arriba y en `OBJECTIVE_POINTS`.
+premio fijo contado una vez, con `imparable` a su tope de días de la ventana y cada `maestro-<civ>` a su
+premio máximo de 5— es de **3.278 puntos fijos más los días del torneo**: **3.285** con una ventana de
+7 días y **3.292** con una de 14. Es la cifra que resume la banda de `/puntuacion`. `victorias` **queda
+fuera** de esa suma, porque no reparte un premio fijo sino `pointsPerWin` por victoria y sin tope:
+contarlo una vez diría que el catálogo reparte una cifra que no reparte. El criterio está en código
+(`hasFixedPrize()`), y en una tarjeta ya resuelta se lee en `kind === "achievement" && target === null`.
+Los puntos por objetivo, uno a uno, están en las tablas de arriba y en `OBJECTIVE_POINTS`.
 
 ## Los objetos no son objetivos
 

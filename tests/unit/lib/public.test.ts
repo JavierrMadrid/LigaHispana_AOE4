@@ -1251,3 +1251,30 @@ describe("isCacheablePublicRead", () => {
     expect(PUBLIC_CACHE_TTL_MS).toBe(30_000);
   });
 });
+
+describe("objectiveLookup: puntos y descripción efectivos", () => {
+  const ventana7Dias = {
+    from: "2026-12-14T17:00:00.000Z",
+    to: "2026-12-21T17:00:00.000Z",
+  };
+
+  it("imparable lleva el tope de días de la ventana, no el 14 del respaldo", () => {
+    const ruleset = { ...DEFAULT_RULESET, window: ventana7Dias };
+    const imparable = objectiveLookup(ruleset).get("imparable");
+
+    expect(imparable?.points).toBe(7);
+    expect(imparable?.description).toContain("hasta 7.");
+  });
+
+  it("ignora un override guardado de imparable", () => {
+    const ruleset = {
+      ...DEFAULT_RULESET,
+      window: ventana7Dias,
+      objectives: { ...DEFAULT_RULESET.objectives, imparable: 99 },
+    };
+    const imparable = objectiveLookup(ruleset).get("imparable");
+
+    expect(imparable?.points).toBe(7);
+    expect(imparable?.description).toContain("hasta 7.");
+  });
+});

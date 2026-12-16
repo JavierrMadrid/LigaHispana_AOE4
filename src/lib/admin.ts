@@ -803,8 +803,9 @@ export type AdminMatchHistoryQuery = AdminPageQuery &
  *
  * Etiqueta, grupo y métrica salen del **catálogo** (`OBJECTIVE_DEFINITIONS`) y los
  * puntos del **ruleset activo**, con el mismo criterio que `objectiveLookup()` en
- * `src/lib/public.ts` (`ruleset.objectives[id] ?? definition.points`, con `victorias`
- * pagando `pointsPerWin`). La tabla `ObjectiveEvent` no los guarda, y a propósito:
+ * `src/lib/public.ts` (`effectiveObjectivePoints()`, con `victorias` pagando
+ * `pointsPerWin` e `imparable` el tope de días de la ventana). La tabla
+ * `ObjectiveEvent` no los guarda, y a propósito:
  * una copia se quedaría vieja en cuanto se retocara un punto en `Setting`. Es la fila
  * de la interfaz la que tiene todo resuelto, para que pintar un hito no obligue a
  * mirar el catálogo.

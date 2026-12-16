@@ -18,14 +18,15 @@ import type { ScoringRuleset } from "@/lib/scoring";
  *   poseedor, el que va primero en su métrica. Es el modelo de siempre.
  * - **Logro** (`kind: "achievement"`): lo cobra **todo el que cumple la
  *   condición**. Puede ser binario (se cumple o no), con tope (p. ej. `imparable`,
- *   con puntos por día hasta 14), **por unidad** (`maestro-<civ>`: 1 punto por
- *   victoria con tope 5) o **sin tope** (`victorias`, que paga los puntos
- *   por victoria de la regla activa por cada victoria). No tiene poseedor único.
+ *   con puntos por día hasta la duración del torneo), **por unidad** (`maestro-<civ>`:
+ *   1 punto por victoria con tope 5) o **sin tope** (`victorias`, que paga los
+ *   puntos por victoria de la regla activa por cada victoria). No tiene poseedor único.
  *
  * Ojo con la suma nominal: **no todos los `points` del catálogo son un premio
  * fijo**. `victorias` reparte por unidad y sin tope, así que su `points` (2) es
  * documental y queda fuera de la cifra que resume `/puntuacion` (ver
- * `hasFixedPrize`).
+ * `hasFixedPrize`). El tope de `imparable` tampoco es fijo: sale de los días de
+ * `ruleset.window` (ver `imparableDays`).
  *
  * Este módulo no decide nada por su cuenta: recibe las partidas clasificatorias
  * ya cargadas, el ruleset activo y el pool de mapas, y devuelve qué objetivos
@@ -69,8 +70,11 @@ export type ObjectiveDefinition = {
   /**
    * Puntos por defecto; el ruleset activo puede sobrescribirlos por id.
    *
-   * La excepción es `victorias`: no tiene premio propio, paga `ruleset.pointsPerWin`
-   * por victoria (ver su definición en el catálogo).
+   * Hay dos excepciones que no se resuelven con el override guardado:
+   * `victorias` paga `ruleset.pointsPerWin` por victoria y `imparable` paga un
+   * punto por día con el tope de días de `ruleset.window`. En `imparable` este
+   * campo es solo el respaldo de las 14 jornadas para ventanas abiertas o
+   * ilegibles; el valor efectivo sale de `effectiveObjectivePoints()`.
    *
    * En un objetivo con `pointsPerUnit` este campo es el **premio máximo** (lo que se
    * cobra al llegar a `target`), no lo que paga cada unidad.
@@ -96,7 +100,8 @@ export type ObjectiveDefinition = {
   /**
    * Umbral del logro, para la barra de avance de la interfaz; `null` en las
    * competiciones y en `por-tierra-y-agua`, cuyo umbral es el tamaño del pool
-   * activo y por tanto solo se conoce en tiempo de cálculo.
+   * activo y por tanto solo se conoce en tiempo de cálculo. En `imparable` es el
+   * respaldo de 14 días: el umbral efectivo son los días de `ruleset.window`.
    */
   target: number | null;
 };
@@ -183,14 +188,18 @@ export type ObjectiveOption = {
   group: ObjectiveGroup;
   kind: ObjectiveKind;
   label: string;
-  /** La regla en una frase, tal cual está en el catálogo (`ObjectiveDefinition`). */
+  /**
+   * La regla en una frase, tal cual está en el catálogo (`ObjectiveDefinition`); en
+   * `imparable` lleva el tope efectivo de días de la ventana.
+   */
   description: string;
   metric: ObjectiveMetric;
   /**
    * Puntos que otorga poseerlo, ya con los overrides del ruleset aplicado.
    *
    * En `victorias` es el precio **por victoria** (`ruleset.pointsPerWin`), porque el
-   * objetivo se repite: los puntos de un beneficiario son `points × count`.
+   * objetivo se repite: los puntos de un beneficiario son `points × count`. En
+   * `imparable` es el tope efectivo: los días de `ruleset.window`.
    *
    * En los objetivos con `pointsPerUnit` es el **premio máximo**, el mismo que publica
    * la tarjeta; lo cobrado va en `beneficiaries` (ver `ObjectiveDefinition.points`).
@@ -287,9 +296,12 @@ export type ObjectiveView = {
  * y mostraría el valor viejo hasta el siguiente recálculo. La v8 tampoco cambia
  * la forma, pero invalida los snapshots anteriores porque cambia la cadena de
  * desempate de los objetivos: la antigüedad pasa por delante de las victorias
- * totales y un snapshot v7 conservaba el ranking con el orden viejo.
+ * totales y un snapshot v7 conservaba el ranking con el orden viejo. La v9 tampoco
+ * cambia la forma, pero invalida los snapshots anteriores porque el tope de
+ * `imparable` pasa a depender de la ventana del torneo: un snapshot v8 conservaba
+ * sus puntos y su descripción con el tope fijo de 14.
  */
-export const OBJECTIVES_SNAPSHOT_VERSION = 8;
+export const OBJECTIVES_SNAPSHOT_VERSION = 9;
 
 /**
  * La vista de objetivos tal y como se guarda: `ObjectiveView` más la marca de forma
@@ -486,7 +498,13 @@ const WINS_PER_CIV = 3;
 const MATCHES_PER_CIV = 3;
 const MATCHES_PER_MAP = 3;
 const IMBATIBLE_STREAK = 5;
-const IMPARABLE_DAYS = 14;
+/**
+ * Respaldo del tope de `imparable` para una ventana abierta (`to: null`) o
+ * ilegible: no es el valor de una edición, sino el que evita quedarse sin tope
+ * cuando no se puede medir la duración del torneo. El tope efectivo es
+ * `imparableDays(ruleset.window)`.
+ */
+export const IMPARABLE_FALLBACK_DAYS = 14;
 /** Duración de una partida corta (`agresor`) y larga (`estratega`), en segundos. */
 const SHORT_MATCH_SECONDS = 600;
 const LONG_MATCH_SECONDS = 1200;
@@ -556,11 +574,13 @@ export const OBJECTIVE_DEFINITIONS: readonly ObjectiveDefinition[] = [
     group: "actividad",
     kind: "achievement",
     label: "Imparable",
-    description: `Juega al menos una partida clasificatoria cada día natural: 1 punto por día, hasta ${IMPARABLE_DAYS}.`,
+    description:
+      "Juega al menos una partida clasificatoria cada día natural: 1 punto por día, hasta la duración del torneo.",
     metric: "dias",
-    points: IMPARABLE_DAYS,
+    // Respaldo; el valor efectivo sale de `effectiveObjectivePoints()` y de la ventana.
+    points: IMPARABLE_FALLBACK_DAYS,
     parent: null,
-    target: IMPARABLE_DAYS,
+    target: IMPARABLE_FALLBACK_DAYS,
   },
   /**
    * El objetivo de ganar partidas.
@@ -851,8 +871,9 @@ export const OBJECTIVE_IDS: readonly string[] = OBJECTIVE_DEFINITIONS.map(
  *
  * Solo `victorias` no lo es: paga `ruleset.pointsPerWin` por cada victoria y no
  * tiene tope, así que sumar su `points` del catálogo diría que el torneo reparte una
- * cifra que no reparte. Los demás logros sí tienen un tope (`imparable`, 14 días;
- * `por-tierra-y-agua`, uno por mapa) y las competiciones, un único premio.
+ * cifra que no reparte. Los demás logros sí tienen un tope (`imparable`, un punto
+ * por día hasta la duración de la ventana; `por-tierra-y-agua`, uno por mapa) y las
+ * competiciones, un único premio.
  *
  * `por-tierra-y-agua` se reconoce por su id y no por `target` porque su tope es el
  * tamaño del pool activo y solo se conoce al calcular. En una `ObjectiveOption` ya
@@ -870,6 +891,75 @@ export function hasFixedPrize(definition: ObjectiveDefinition): boolean {
 export const OBJECTIVE_POINTS: Record<string, number> = Object.fromEntries(
   OBJECTIVE_DEFINITIONS.map((definition) => [definition.id, definition.points]),
 );
+
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Duración en días naturales de la ventana del torneo, que es el tope de
+ * `imparable`: un punto por cada día natural jugado, con el torneo como máximo.
+ *
+ * Redondea al entero más cercano porque una ventana puede empezar y acabar a
+ * cualquier hora y lo que cuenta es el número de días de torneo; nunca baja de 1.
+ * Una ventana abierta (`to: null`), con fechas ilegibles o con `to <= from` cae
+ * al respaldo de `IMPARABLE_FALLBACK_DAYS`, que evita un tope imposible de calcular.
+ */
+export function imparableDays(window: { from: string; to: string | null }): number {
+  if (window.to === null) {
+    return IMPARABLE_FALLBACK_DAYS;
+  }
+
+  const from = Date.parse(window.from);
+  const to = Date.parse(window.to);
+
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+    return IMPARABLE_FALLBACK_DAYS;
+  }
+
+  return Math.max(1, Math.round((to - from) / MS_PER_DAY));
+}
+
+/**
+ * Puntos efectivos de un objetivo con las reglas activas.
+ *
+ * Es la fuente única que usan el motor, el panel y los lectores públicos. Dos
+ * objetivos ignoran su override guardado en `ruleset.objectives`:
+ * - `victorias` paga `ruleset.pointsPerWin` por victoria;
+ * - `imparable` paga un punto por día con el tope de días de `ruleset.window`.
+ *
+ * El resto usa el override del ruleset si existe y, si no, el valor del catálogo.
+ */
+export function effectiveObjectivePoints(
+  definition: ObjectiveDefinition,
+  ruleset: ScoringRuleset,
+): number {
+  if (definition.id === VICTORIAS_ID) {
+    return ruleset.pointsPerWin;
+  }
+
+  if (definition.id === IMPARABLE_ID) {
+    return imparableDays(ruleset.window);
+  }
+
+  return ruleset.objectives[definition.id] ?? definition.points;
+}
+
+/**
+ * Descripción efectiva de un objetivo con las reglas activas.
+ *
+ * Solo `imparable` depende de la ventana: su tope de días se escribe en la frase
+ * para no anunciar un número fijo que no sea el del torneo. El resto devuelve la
+ * descripción del catálogo tal cual.
+ */
+export function objectiveDescription(
+  definition: ObjectiveDefinition,
+  ruleset: ScoringRuleset,
+): string {
+  if (definition.id === IMPARABLE_ID) {
+    return `Juega al menos una partida clasificatoria cada día natural: 1 punto por día, hasta ${imparableDays(ruleset.window)}.`;
+  }
+
+  return definition.description;
+}
 
 /**
  * Las definiciones del catálogo indexadas por id.
@@ -950,8 +1040,8 @@ export type ObjectiveAward = {
    *
    * `earned` da los ids en orden; aquí está lo que hay que pintar de cada uno. Se
    * guarda en el desglose de `PlayerScore` para que la clasificación publicada no
-   * tenga que reconstruir lo que cobró `imparable` (1 por día, con tope) a partir
-   * del precio del catálogo, que es solo el tope.
+   * tenga que reconstruir lo que cobró `imparable` (1 por día, con el tope de la
+   * ventana) a partir del precio del catálogo, que es solo el respaldo.
    */
   awards: Record<string, ObjectiveAwardEntry>;
 };
@@ -2202,6 +2292,7 @@ function candidatesFor(
 function targetFor(
   definition: ObjectiveDefinition,
   mapPool: readonly string[],
+  ruleset: ScoringRuleset,
 ): ObjectiveTarget | null {
   if (definition.kind === "competition") {
     return null;
@@ -2216,7 +2307,12 @@ function targetFor(
 
   return {
     unit: definition.metric,
-    value: definition.id === POR_TIERRA_ID ? mapPool.length : (definition.target ?? 0),
+    value:
+      definition.id === POR_TIERRA_ID
+        ? mapPool.length
+        : definition.id === IMPARABLE_ID
+          ? imparableDays(ruleset.window)
+          : (definition.target ?? 0),
   };
 }
 
@@ -2225,8 +2321,8 @@ function targetFor(
  *
  * Los cuatro repartos en un solo sitio: un objetivo con `pointsPerUnit` paga por
  * unidad con tope en su `target`; `victorias` paga `ruleset.pointsPerWin` por victoria
- * sin tope; `imparable` paga 1 por día con el tope que marque el ruleset; y el resto
- * cobra el premio de la tarjeta una sola vez.
+ * sin tope; `imparable` paga 1 por día con el tope efectivo de la ventana; y el
+ * resto cobra el premio de la tarjeta una sola vez.
  *
  * Se usa en los dos sitios que publican el mismo dato —el desglose del jugador
  * (`addAward`) y la lista de `beneficiaries` de la opción— para que no puedan decir
@@ -2296,13 +2392,11 @@ export function computeObjectives(
     }
 
     const sorted = candidatesFor(definition, players, mapPool).sort(compareCandidates);
-    // `victorias` no tiene precio propio: cada victoria vale lo que diga
-    // `ruleset.pointsPerWin`, y un `objectives["victorias"]` guardado se ignora para
-    // que no haya dos verdades sobre lo que vale una victoria.
-    const points =
-      definition.id === VICTORIAS_ID
-        ? ruleset.pointsPerWin
-        : (ruleset.objectives[definition.id] ?? definition.points);
+    // Los puntos efectivos resuelven las dos excepciones (`victorias` y
+    // `imparable`), para que un override guardado de esos ids no abra una segunda
+    // verdad sobre lo que se cobra.
+    const points = effectiveObjectivePoints(definition, ruleset);
+    const description = objectiveDescription(definition, ruleset);
 
     if (definition.kind === "competition") {
       const holder = sorted[0];
@@ -2319,7 +2413,7 @@ export function computeObjectives(
         group: definition.group,
         kind: definition.kind,
         label: definition.label,
-        description: definition.description,
+        description,
         metric: definition.metric,
         points,
         parent: definition.parent,
@@ -2356,7 +2450,7 @@ export function computeObjectives(
       group: definition.group,
       kind: definition.kind,
       label: definition.label,
-      description: definition.description,
+      description,
       metric: definition.metric,
       points,
       parent: definition.parent,
@@ -2373,7 +2467,7 @@ export function computeObjectives(
       ...(definition.pointsPerUnit === undefined
         ? {}
         : { pointsPerUnit: definition.pointsPerUnit }),
-      target: targetFor(definition, mapPool),
+      target: targetFor(definition, mapPool, ruleset),
     });
   }
 

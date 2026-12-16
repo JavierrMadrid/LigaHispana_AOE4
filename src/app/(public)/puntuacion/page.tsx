@@ -41,8 +41,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Miles con el separador de español, el punto. Con CLDR, `es-ES` no agrupa las
- * cifras de cuatro dígitos —3292, no 3.292—, así que `useGrouping: "always"` lo
- * fuerza y el total del torneo se lee 3.292.
+ * cifras de cuatro dígitos —3285, no 3.285—, así que `useGrouping: "always"` lo
+ * fuerza y el total del torneo se lee 3.285.
  */
 const countFormat = new Intl.NumberFormat("es-ES", { useGrouping: "always" });
 

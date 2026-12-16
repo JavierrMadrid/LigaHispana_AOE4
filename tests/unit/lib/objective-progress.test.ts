@@ -126,8 +126,12 @@ describe("objectiveMaxProgress: el tope de cada objetivo del catálogo", () => {
   });
 
   it("los logros con umbral fijo usan su `target`", () => {
-    expect(objectiveMaxProgress(definition(IMPARABLE), 9)).toBe(14);
     expect(objectiveMaxProgress(definition(LIDER_JAPANESE), 9)).toBe(3);
+  });
+
+  it("`imparable` usa los días de la ventana que le pasa el llamador o el respaldo de 14", () => {
+    expect(objectiveMaxProgress(definition(IMPARABLE), 9)).toBe(14);
+    expect(objectiveMaxProgress(definition(IMPARABLE), 9, 7)).toBe(7);
   });
 
   it("la familia Maestro usa su umbral: 5 por civilización y 25 el global", () => {

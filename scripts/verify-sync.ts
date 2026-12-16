@@ -1109,6 +1109,7 @@ async function checkObjectiveCatalogue(): Promise<void> {
   console.log("Catálogo de objetivos");
 
   const {
+    IMPARABLE_ID,
     JUGON_ID,
     OBJECTIVE_COUNT,
     OBJECTIVE_DEFINITIONS,
@@ -1116,7 +1117,9 @@ async function checkObjectiveCatalogue(): Promise<void> {
     OBJECTIVE_POINTS,
     POLIFACETICO_ID,
     computeObjectives,
+    effectiveObjectivePoints,
     hasFixedPrize,
+    imparableDays,
   } = await import("@/lib/objectives");
   const { DEFAULT_MAP_POOL } = await import("@/lib/map-pool");
 
@@ -1223,6 +1226,10 @@ async function checkObjectiveCatalogue(): Promise<void> {
     // suma no es un tope del torneo, solo la tabla del catálogo. `victorias` queda
     // fuera: paga `pointsPerWin` por victoria y no tiene tope, así que contarlo una vez
     // diría que el catálogo reparte una cifra que no reparte (ver `hasFixedPrize`).
+    // El tope de `imparable` no es fijo: son los días de la ventana del torneo y su
+    // `points` del catálogo es solo el respaldo de 14. La suma nominal se calcula con
+    // el valor efectivo de la ventana, no con la constante del catálogo.
+    const diasImparable = imparableDays(DEFAULT_RULESET.window);
     const porGrupo = new Map<string, number>();
 
     for (const definition of OBJECTIVE_DEFINITIONS) {
@@ -1230,18 +1237,23 @@ async function checkObjectiveCatalogue(): Promise<void> {
         continue;
       }
 
-      porGrupo.set(definition.group, (porGrupo.get(definition.group) ?? 0) + definition.points);
+      const puntos =
+        definition.id === IMPARABLE_ID
+          ? diasImparable
+          : effectiveObjectivePoints(definition, DEFAULT_RULESET);
+
+      porGrupo.set(definition.group, (porGrupo.get(definition.group) ?? 0) + puntos);
     }
 
-    assert.equal(porGrupo.get("actividad"), 39, "Actividad");
+    assert.equal(porGrupo.get("actividad"), 25 + diasImparable, "Actividad");
     assert.equal(porGrupo.get("racha"), 138, "Racha");
     assert.equal(porGrupo.get("hazanas"), 152, "Hazañas");
     assert.equal(porGrupo.get("formato"), 360, "Formatos");
     assert.equal(porGrupo.get("civilizacion"), 2603, "Civilizaciones");
     assert.equal(
       [...porGrupo.values()].reduce((total, puntos) => total + puntos, 0),
-      3292,
-      "Total de puntos (sin el objetivo de victorias, que no es un premio fijo)",
+      3278 + diasImparable,
+      "Total de puntos (base sin imparable + días de la ventana, sin victorias)",
     );
   });
 
@@ -3577,9 +3589,11 @@ async function runDatabaseChecks(): Promise<void> {
         IMPARABLE_ID,
         JUGON_ID,
         OBJECTIVE_COUNT,
+        OBJECTIVE_DEFINITIONS,
         OBJECTIVE_GROUP_LABELS,
         POLIFACETICO_ID,
         VICTORIAS_ID,
+        effectiveObjectivePoints,
       } = await import("@/lib/objectives");
 
       const view = unwrapRead(await getObjectives(), "verify:objetivos/contrato");
@@ -3657,12 +3671,15 @@ async function runDatabaseChecks(): Promise<void> {
       const holders = new Set<string>();
 
       for (const option of view.options) {
+        const definicionActiva = OBJECTIVE_DEFINITIONS.find(
+          (definition) => definition.id === option.id,
+        );
+
+        assert.ok(definicionActiva !== undefined, `${option.id}: existe en el catálogo`);
         assert.equal(
           option.points,
-          option.id === VICTORIAS_ID
-            ? DEFAULT_RULESET.pointsPerWin
-            : DEFAULT_RULESET.objectives[option.id],
-          `${option.id}: los puntos salen del ruleset`,
+          effectiveObjectivePoints(definicionActiva, activo),
+          `${option.id}: los puntos efectivos salen del ruleset activo`,
         );
         assert.ok(
           option.description.trim().length > 0,

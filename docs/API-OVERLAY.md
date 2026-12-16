@@ -377,14 +377,14 @@ Catálogo activo, en orden de presentación. Sin parámetros.
 |---|---|
 | `id` | Id estable del catálogo (`loco-por-ganar`, `victorias`, `imparable`, `lider-japanese`). |
 | `nombre` | Etiqueta para pintar. |
-| `descripcion` | Frase de la regla. |
+| `descripcion` | Frase de la regla; en `imparable` incluye el tope de días de la ventana. |
 | `icono_url` | URL **absoluta** en los objetivos de civilización; `""` en el resto. |
-| `puntos` | Puntos con la regla activa. En `victorias`, el precio **por victoria**; en los objetivos por unidad con tope (`maestro-<civ>`), el premio **máximo**. |
+| `puntos` | Puntos con la regla activa. En `victorias`, el precio **por victoria**; en `imparable`, el tope de días de la ventana; en los objetivos por unidad con tope (`maestro-<civ>`), el premio **máximo**. |
 | `puntos_por_unidad` | Lo que paga **por unidad** un repetible: `pointsPerWin` en `victorias`, 1 por día en `imparable` y 1 por victoria en los `maestro-<civ>`. `null` en metas y competiciones, que cobran una sola vez. |
-| `metrica` | Qué mide el objetivo: `partidas`, `victorias`, `racha`, `racha-partidas`, `dias`, `civilizaciones`, `mapas` o `subobjetivos`. El overlay la usa para las unidades («6 victorias», «6/14 días»). |
+| `metrica` | Qué mide el objetivo: `partidas`, `victorias`, `racha`, `racha-partidas`, `dias`, `civilizaciones`, `mapas` o `subobjetivos`. El overlay la usa para las unidades («6 victorias», «6/7 días»). |
 | `volatil` | `true` en competiciones (se poseen y se pierden); `false` en logros. |
 | `repetible` | `true` en `victorias`, `imparable` y los `maestro-<civ>`. |
-| `max_progreso` | `null` en competiciones y en `victorias`; umbral en los logros con tope; tamaño del pool en `por-tierra-y-agua`. |
+| `max_progreso` | `null` en competiciones y en `victorias`; umbral en los logros con tope (en `imparable`, los días de la ventana); tamaño del pool en `por-tierra-y-agua`. |
 
 `max_progreso` no es un cero: `null` significa "sin tope".
 

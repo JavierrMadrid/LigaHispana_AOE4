@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import { MatchResult } from "@/generated/prisma/enums";
 import type { EditionEvent, EditionEventsState } from "@/lib/edition-events";
-import { OBJECTIVE_COUNT, OBJECTIVE_POINTS, type ObjectiveAward } from "@/lib/objectives";
+import {
+  IMPARABLE_ID,
+  OBJECTIVE_COUNT,
+  OBJECTIVE_DEFINITIONS,
+  OBJECTIVE_POINTS,
+  effectiveObjectivePoints,
+  imparableDays,
+  type ObjectiveAward,
+} from "@/lib/objectives";
 import {
   DEFAULT_RULESET,
   LEGACY_RULESET_VERSION,
@@ -183,6 +191,22 @@ describe("mergeRuleset: lo que se puede reconfigurar", () => {
 
     expect(warnings).toEqual([]);
     expect(ruleset.objectives.victorias).toBe(99);
+  });
+
+  it("el tope efectivo de `imparable` ignora el override guardado y sale de la ventana", () => {
+    const { ruleset, warnings } = mergeRuleset({
+      ...VALIDO,
+      window: { from: "2026-12-14T17:00:00.000Z", to: "2026-12-21T17:00:00.000Z" },
+      objectives: { imparable: 99 },
+    });
+    const definicion = OBJECTIVE_DEFINITIONS.find((item) => item.id === IMPARABLE_ID);
+
+    expect(warnings).toEqual([]);
+    // Se guarda como cualquier otro, pero el motor no lo lee.
+    expect(ruleset.objectives.imparable).toBe(99);
+    expect(definicion).toBeDefined();
+    expect(definicion === undefined ? 0 : effectiveObjectivePoints(definicion, ruleset)).toBe(7);
+    expect(imparableDays(DEFAULT_RULESET.window)).toBe(30);
   });
 });
 

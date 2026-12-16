@@ -5,7 +5,11 @@ import {
 } from "@/app/admin/administracion/ruleset-form";
 import { EmptyState } from "@/components/empty-state";
 import { formatMadridDateTime } from "@/lib/format";
-import { OBJECTIVE_DEFINITIONS, OBJECTIVE_GROUP_LABELS } from "@/lib/objectives";
+import {
+  OBJECTIVE_DEFINITIONS,
+  OBJECTIVE_GROUP_LABELS,
+  effectiveObjectivePoints,
+} from "@/lib/objectives";
 import { editionEnded, editionStarted } from "@/lib/ranked-match";
 import { RANKED_MODES, readRuleset, type ScoringRuleset } from "@/lib/scoring";
 
@@ -91,7 +95,7 @@ export default async function AdminScoringPage() {
     block.objectives.push({
       id: definition.id,
       label: definition.label,
-      points: ruleset.objectives[definition.id] ?? definition.points,
+      points: effectiveObjectivePoints(definition, ruleset),
       pointsPerUnit: definition.pointsPerUnit ?? null,
       target: definition.target,
     });

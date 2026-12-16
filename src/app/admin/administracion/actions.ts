@@ -33,7 +33,7 @@ import {
 } from "@/lib/edition-announcements";
 import { campoSiCambia } from "@/lib/player-fields";
 import { parseEmail } from "@/lib/player-input";
-import { VICTORIAS_ID } from "@/lib/objectives";
+import { IMPARABLE_ID, VICTORIAS_ID } from "@/lib/objectives";
 import { disableObjectsMode } from "@/lib/object-awards";
 import { clearStreamExclusions } from "@/lib/streams/match-evidence";
 import { objectsModeActivationBlocked } from "@/lib/objects";
@@ -846,11 +846,12 @@ export async function saveScoringRuleset(
 
     const id = key.slice(OBJECTIVE_POINTS_PREFIX.length);
 
-    // `victorias` no tiene precio propio: cada victoria vale `pointsPerWin` (el motor
-    // ignora `objectives["victorias"]`), así que un campo con su nombre se descarta
-    // aquí. Ni escribe un valor que nadie lee ni deja en el historial un cambio que no
-    // ha existido.
-    if (id === VICTORIAS_ID) {
+    // `victorias` no tiene precio propio (cada victoria vale `pointsPerWin`) e
+    // `imparable` es derivado (un punto por día con tope de días de la ventana): el
+    // motor ignora `objectives` para los dos, así que un campo con su nombre se
+    // descarta aquí. Ni escribe un valor que nadie lee ni deja en el historial un
+    // cambio que no ha existido.
+    if (id === VICTORIAS_ID || id === IMPARABLE_ID) {
       continue;
     }
 

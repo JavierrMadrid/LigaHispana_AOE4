@@ -16,6 +16,9 @@ import {
   IMPARABLE_ID,
   OBJECTIVE_DEFINITIONS,
   VICTORIAS_ID,
+  effectiveObjectivePoints,
+  imparableDays,
+  objectiveDescription,
   objectiveRepeatable,
   type ObjectiveDefinition,
 } from "@/lib/objectives";
@@ -122,7 +125,8 @@ export type OverlayObjetivo = {
    * Puntos que otorga el objetivo con la regla activa.
    *
    * En `victorias` es el precio **por victoria** (`ruleset.pointsPerWin`), no un
-   * premio único: el objetivo se repite con cada victoria.
+   * premio único: el objetivo se repite con cada victoria. En `imparable` es el
+   * tope efectivo: los días de la ventana del torneo.
    */
   puntos: number;
   /**
@@ -130,8 +134,9 @@ export type OverlayObjetivo = {
    * unidad (metas y competiciones).
    *
    * `puntos` no sirve para esto: en `imparable` y los `maestro-<civ>` publica el
-   * tope (14 y 5), no lo que entra cada día o cada victoria. El overlay lo usa
-   * para la tarjeta de recompensa, que enseña lo que acaba de dar el evento.
+   * tope (los días de la ventana y 5), no lo que entra cada día o cada victoria. El
+   * overlay lo usa para la tarjeta de recompensa, que enseña lo que acaba de dar el
+   * evento.
    */
   puntos_por_unidad: number | null;
   /**
@@ -149,7 +154,7 @@ export type OverlayObjetivo = {
    * `subobjetivos`.
    *
    * El overlay la usa para componer las unidades del progreso («6 victorias»,
-   * «6/14 días»). Se publica como cadena y no como enum para que el contrato no
+   * «6/7 días»). Se publica como cadena y no como enum para que el contrato no
    * obligue a desplegar el overlay a la vez que el catálogo.
    */
   metrica: string;
@@ -158,8 +163,9 @@ export type OverlayObjetivo = {
    *
    * `null` en las **competiciones** (no se progresa hacia ellas, se poseen) y en
    * `victorias` (paga por unidad y no se completa nunca). En los logros con tope
-   * es su umbral y en `por-tierra-y-agua`, el tamaño del pool activo, que solo se
-   * conoce al calcular. Un `null` no es un cero: es "no hay tope".
+   * es su umbral —en `imparable`, los días de la ventana— y en `por-tierra-y-agua`,
+   * el tamaño del pool activo, que solo se conoce al calcular. Un `null` no es un
+   * cero: es "no hay tope".
    */
   max_progreso: number | null;
 };
@@ -664,13 +670,17 @@ export function overlayObjectives(
     objetivos.push({
       id: definition.id,
       nombre: definition.label,
-      descripcion: definition.description,
+      descripcion: objectiveDescription(definition, ruleset),
       icono_url: objectiveIconUrl(definition.id, base),
-      puntos: objectivePoints(definition, ruleset),
+      puntos: effectiveObjectivePoints(definition, ruleset),
       puntos_por_unidad: objectivePointsPerUnit(definition, ruleset),
       volatil: definition.kind === "competition",
       repetible: objectiveRepeatable(definition.id),
-      max_progreso: objectiveMaxProgress(definition, mapPoolSize),
+      max_progreso: objectiveMaxProgress(
+        definition,
+        mapPoolSize,
+        imparableDays(ruleset.window),
+      ),
       metrica: definition.metric,
     });
   }
@@ -679,28 +689,12 @@ export function overlayObjectives(
 }
 
 /**
- * Puntos de un objetivo con la regla activa.
- *
- * `victorias` es la excepción y se resuelve **antes** que el override: paga
- * `ruleset.pointsPerWin` por victoria y su `points` del catálogo es documental,
- * así que un `ruleset.objectives["victorias"]` guardado a mano no puede abrir una
- * segunda verdad sobre lo que vale una victoria. El motor hace lo mismo.
- */
-function objectivePoints(definition: ObjectiveDefinition, ruleset: ScoringRuleset): number {
-  if (definition.id === VICTORIAS_ID) {
-    return ruleset.pointsPerWin;
-  }
-
-  return ruleset.objectives[definition.id] ?? definition.points;
-}
-
-/**
  * Lo que paga un objetivo **por unidad**, o `null` si cobra de una vez.
  *
  * Son los dos repartos variables del catálogo: `victorias` paga
  * `ruleset.pointsPerWin` por victoria, e `imparable` paga 1 por día (su `puntos`
- * es el tope, no el precio). Los `maestro-<civ>` traen su `pointsPerUnit` en la
- * definición. El motor cobra con estas mismas reglas.
+ * es el tope de días de la ventana, no el precio). Los `maestro-<civ>` traen su
+ * `pointsPerUnit` en la definición. El motor cobra con estas mismas reglas.
  */
 function objectivePointsPerUnit(
   definition: ObjectiveDefinition,

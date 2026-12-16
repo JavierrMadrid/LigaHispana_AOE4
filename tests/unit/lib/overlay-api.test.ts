@@ -255,15 +255,17 @@ describe("overlayObjectives", () => {
     });
   });
 
-  it("imparable: logro repetible con tope de 14", () => {
+  it("imparable: logro repetible con el tope de días de la ventana", () => {
+    // `DEFAULT_RULESET` tiene una ventana de 30 días (2026-09-15 a 2026-10-15).
     expect(objetivos.get("imparable")).toMatchObject({
-      puntos: 14,
+      puntos: 30,
       puntos_por_unidad: 1,
       volatil: false,
       repetible: true,
-      max_progreso: 14,
+      max_progreso: 30,
       icono_url: "",
     });
+    expect(objetivos.get("imparable")?.descripcion).toContain("hasta 30.");
   });
 
   it("por-tierra-y-agua: el tope es el tamaño del pool activo", () => {
@@ -331,11 +333,22 @@ describe("overlayObjectives", () => {
   it("aplica el override de puntos de la regla", () => {
     const regla: ScoringRuleset = {
       ...DEFAULT_RULESET,
-      objectives: { ...DEFAULT_RULESET.objectives, imparable: 20 },
+      objectives: { ...DEFAULT_RULESET.objectives, "loco-por-ganar": 50 },
+    };
+
+    expect(
+      porId(overlayObjectives(SUBCONJUNTO, regla, 9, ORIGEN)).get("loco-por-ganar")?.puntos,
+    ).toBe(50);
+  });
+
+  it("ignora un override guardado de imparable: manda la ventana", () => {
+    const regla: ScoringRuleset = {
+      ...DEFAULT_RULESET,
+      objectives: { ...DEFAULT_RULESET.objectives, imparable: 99 },
     };
 
     expect(porId(overlayObjectives(SUBCONJUNTO, regla, 9, ORIGEN)).get("imparable")?.puntos).toBe(
-      20,
+      30,
     );
   });
 });
