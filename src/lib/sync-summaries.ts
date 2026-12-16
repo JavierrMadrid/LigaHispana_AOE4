@@ -7,6 +7,7 @@ import { readDivisionCutoffs } from "@/lib/alerts/settings";
 import { getAoe4WorldConfig, type Aoe4WorldConfig } from "@/lib/aoe4world/env";
 import {
   fetchGameSummary,
+  isSummaryMissingConclusive,
   planSummaryBackfill,
   type GameSummaryMetrics,
   type SummaryBackfillCandidate,
@@ -34,7 +35,8 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * | Respuesta | Qué se escribe |
  * |---|---|
  * | métricas leídas | las siete columnas de métricas + `winReason` + `summaryAnomalies` + `summaryObjectFacts` + `summaryCheckedAt` + `summaryLastAttemptAt` |
- * | 404 (la partida no tiene summary) | `summaryCheckedAt` + `summaryLastAttemptAt` |
+ * | 404 pasado el margen de publicación | `summaryCheckedAt` + `summaryLastAttemptAt` |
+ * | 404 con la partida reciente | solo `summaryLastAttemptAt` (se reintenta) |
  * | fallo de red, 5xx, timeout, 200 ilegible | solo `summaryLastAttemptAt` |
  * | 429 | `summaryLastAttemptAt`, y **se corta la pasada** |
  *
@@ -45,13 +47,19 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * dato honesto —"se intentó"— y lo que sostiene el reintento de una hora y el aviso
  * de las partidas que nunca se resolvieron.
  *
+ * **Un 404 no siempre es "no hay".** AoE4World marca la partida como `processed`
+ * antes de publicar su summary; un 404 de una partida recién terminada puede ser
+ * "todavía no está". Por eso el 404 solo se da por concluyente pasada la gracia
+ * (`SUMMARY_MISSING_GRACE_MS`): antes se trata como un fallo reintentable.
+ *
  * ## Las dos marcas
  *
  * `summaryCheckedAt` es **concluyente**: hubo summary o el sitio dijo que no lo
- * tiene, y la partida no se vuelve a pedir. `summaryLastAttemptAt` es **cualquier
- * intento**, con su desenlace, y es lo que usa el planificador puro para no repetir
- * la misma partida en cada pasada y lo que permite detectar, pasada la ventana de
- * revisión, las partidas que se intentaron y nunca se resolvieron.
+ * tiene **pasado el margen de publicación**, y la partida no se vuelve a pedir.
+ * `summaryLastAttemptAt` es **cualquier intento**, con su desenlace, y es lo que usa
+ * el planificador puro para no repetir la misma partida en cada pasada y lo que
+ * permite detectar, pasada la ventana de revisión, las partidas que se intentaron y
+ * nunca se resolvieron.
  *
  * ## El orden y el presupuesto
  *
@@ -108,9 +116,9 @@ export type SummaryBackfillResult = {
   planned: number;
   /** Summaries leídos y guardados de verdad. */
   fetched: number;
-  /** Partidas que el sitio ha dicho que no tienen summary (404). */
+  /** Partidas que el sitio ha dicho que no tienen summary (404 concluyente). */
   missing: number;
-  /** Intentos que no se han podido resolver. */
+  /** Intentos que no se han podido resolver, incluido un 404 de partida reciente. */
   failed: number;
   /** Las que quedaron para la siguiente pasada por el presupuesto. */
   skippedByBudget: number;
@@ -442,21 +450,32 @@ export async function backfillMatchSummaries(
           continue;
         }
 
-        // Un 404 es concluyente y solo deja las marcas; un summary leído escribe sus
-        // métricas, su evidencia y las marcas en el mismo `update`.
-        await db.match.update({
-          where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
-          data:
-            outcome.kind === "summary"
-              ? metricsData(outcome.metrics, outcome.anomalies, outcome.objectFacts, attemptedAt)
-              : { summaryCheckedAt: attemptedAt, summaryLastAttemptAt: attemptedAt },
-        });
-
         if (outcome.kind === "summary") {
+          // Un summary leído escribe sus métricas, su evidencia y las marcas en el
+          // mismo `update`.
+          await db.match.update({
+            where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
+            data: metricsData(outcome.metrics, outcome.anomalies, outcome.objectFacts, attemptedAt),
+          });
           result.fetched += 1;
           reviewed.add(candidate.profileId);
-        } else {
+        } else if (isSummaryMissingConclusive(candidate.finishedAt, attemptedAt)) {
+          // Pasado el margen de publicación, el 404 es concluyente: la partida no
+          // tiene summary y se apunta en las dos marcas.
+          await db.match.update({
+            where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
+            data: { summaryCheckedAt: attemptedAt, summaryLastAttemptAt: attemptedAt },
+          });
           result.missing += 1;
+        } else {
+          // Un 404 de una partida recién terminada puede ser "todavía no está": se
+          // apunta solo el intento para que vuelva a la cola pasada la hora.
+          await db.match.update({
+            where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
+            data: { summaryLastAttemptAt: attemptedAt },
+          });
+          result.failed += 1;
+          warnings.push(`partida ${candidate.gameId}: 404 con la partida reciente; se reintentará`);
         }
       } catch (error) {
         // Un fallo al leer o al escribir esta partida es un aviso más: la siguiente
@@ -519,7 +538,7 @@ export function describeSummaryBackfill(result: SummaryBackfillResult): string |
   const partes = [
     result.fetched > 0 ? `${result.fetched} summaries guardados` : null,
     result.missing > 0 ? `${result.missing} sin summary` : null,
-    result.failed > 0 ? `${result.failed} sin respuesta` : null,
+    result.failed > 0 ? `${result.failed} sin respuesta concluyente` : null,
     result.unreviewed > 0 ? `${result.unreviewed} sin revisar` : null,
     result.skippedByBudget > 0 ? `${result.skippedByBudget} para la siguiente pasada` : null,
   ].filter((parte): parte is string => parte !== null);

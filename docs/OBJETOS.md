@@ -379,7 +379,8 @@ antigua a la más nueva**. Un premio ganado sin lanzar no se revisa:
 - La parada es la parte fina: una partida anterior **sin resumen** podría cumplir la
   desventaja, y cerrar el objeto sobre una posterior dejaría la anterior (y las de en
   medio) excluidas para siempre sin motivo. El objeto se queda pendiente y lo revisa
-  el admin.
+  el admin. Un 404 de una partida recién terminada no es definitivo: el worker lo
+  reintenta pasado el margen de publicación (ver [`OPERACION.md`](./OPERACION.md#resumen-de-partida)).
 - Es idempotente y tolerante a carreras: el modo puede apagarse, el premio puede dejar
   de estar pendiente o el portador puede cambiar entre la lectura y la escritura;
   `fulfillObject()` lo vuelve a validar y un fallo en un premio no impide cerrar los
