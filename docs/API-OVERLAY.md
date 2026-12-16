@@ -118,7 +118,7 @@ El origen es independiente del rol: un objeto `ganado` puede ser `lanzable` (sin
 
 - Solo se publica lo **activo** (`exitedAt` a `null`) y lo que está en manos del jugador
   (`holderId`): un objeto que ya lanzó no le queda a él.
-- Como máximo salen **6 objetos**: 3 lanzables y 3 desventajas activas, uno por tipo y papel. Un jugador puede llevar dos del mismo tipo si conviven: un objeto lanzable y una desventaja activa. Salen en el orden del catálogo y, si coinciden en tipo, primero la desventaja y después el lanzable. `[]` si no tiene ninguno o si el modo de objetos está apagado (al apagarlo se cierran los pendientes).
+- Salen **todos** los objetos activos, una entrada por premio, sin tope ni deduplicación: un jugador puede llevar varios lanzables del mismo tipo si tiene premios ganados de días distintos, y un objeto lanzable y una desventaja activa pueden convivir del mismo tipo. Las desventajas activas no se acumulan: las reglas impiden recibir una desventaja del mismo tipo si ya hay una activa. La web y el overlay agrupan los lanzables del mismo tipo en un solo icono con contador `×N`; el contrato no cambia. Salen en el orden del catálogo (reliquia, moneda, monumento); dentro de cada tipo, primero la desventaja y después el lanzable, y los empates conservan el orden de entrada (los premios se leen por día ascendente). `[]` si no tiene ninguno o si el modo de objetos está apagado (al apagarlo se cierran los pendientes).
 - No se publica el **id** de la desventaja ni ningún otro campo del premio: solo el texto.
 - La consulta es **una** para la fila pedida y sus vecinos.
 

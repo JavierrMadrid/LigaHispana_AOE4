@@ -26,7 +26,11 @@ import { DivisionIcon, divisionLabel } from "@/components/division-icon";
 import { LeagueIcon, rankLevelToLeague } from "@/components/league-icon";
 import { ObjectiveIcon } from "@/components/objective-icon";
 import { ObjectIcon } from "@/components/object-icon";
-import { limitObjectBadges, OBJECT_CATALOG, objectPenaltyText } from "@/lib/objects";
+import {
+  OBJECT_CATALOG,
+  objectBadgeDescription,
+  objectPenaltyText,
+} from "@/lib/objects";
 import { countryFlagUrl } from "@/lib/flag";
 import { normalizeSearchText as normalize } from "@/lib/format";
 import { HomeDivisionFilter } from "@/components/home-division-filter";
@@ -83,43 +87,136 @@ export function HomePlayerChannels({
   );
 }
 
+type StandingObject = StandingRow["objects"][number];
+
+type ObjectBadgeEntry =
+  | {
+      role: "disadvantage";
+      kind: StandingObject["kind"];
+      origin: StandingObject["origin"];
+      penaltyId: string | null;
+      count: 1;
+    }
+  | {
+      role: "throwable";
+      kind: StandingObject["kind"];
+      origin: "won";
+      penaltyIds: (string | null)[];
+      count: number;
+    };
+
+/**
+ * Agrupa los lanzables del mismo tipo en una sola entrada con contador.
+ *
+ * Las desventajas activas se quedan una a una: las reglas impiden acumular dos
+ * del mismo tipo, y cada una describe su propia desventaja. Los grupos conservan
+ * el orden en que aparece su primer lanzable, y las desventajas mantienen su sitio.
+ */
+function groupObjectBadges(objects: StandingRow["objects"]): ObjectBadgeEntry[] {
+  const entries: ObjectBadgeEntry[] = [];
+  const throwables = new Map<
+    StandingObject["kind"],
+    Extract<ObjectBadgeEntry, { role: "throwable" }>
+  >();
+
+  for (const badge of objects) {
+    if (badge.role === "throwable") {
+      const existing = throwables.get(badge.kind);
+      if (existing) {
+        existing.count += 1;
+        existing.penaltyIds.push(badge.penaltyId);
+        continue;
+      }
+      const entry: Extract<ObjectBadgeEntry, { role: "throwable" }> = {
+        role: "throwable",
+        kind: badge.kind,
+        origin: "won",
+        penaltyIds: [badge.penaltyId],
+        count: 1,
+      };
+      throwables.set(badge.kind, entry);
+      entries.push(entry);
+    } else {
+      entries.push({
+        role: "disadvantage",
+        kind: badge.kind,
+        origin: badge.origin,
+        penaltyId: badge.penaltyId,
+        count: 1,
+      });
+    }
+  }
+
+  return entries;
+}
+
 /**
  * Los objetos activos de un jugador, junto a su nombre.
  *
  * El glifo es decorativo: el sentido lo llevan el `title` y el `sr-only`, que
- * nombran el objeto, el origen, el estado y la desventaja con palabras, no solo
- * con color. El color va por origen: verde si lo ganó y rojo si se lo enviaron.
- * Un objeto ganado puede estar pendiente de lanzar o devuelto con desventaja
- * activa, y el texto lo distingue. Un mismo tipo puede salir dos veces si conviven
- * un objeto lanzable y una desventaja activa. La fila admite hasta 6 iconos (3
- * lanzables y 3 desventajas); `limitObjectBadges()` lo garantiza. Sin objetos no se
- * pinta nada.
+ * redacta `objectBadgeDescription()` con el nombre, el papel, el origen, la
+ * desventaja concreta y, si hay varios lanzables del mismo tipo, el contador, no
+ * solo con color. El color va por papel: rojo si la desventaja está activa
+ * (recibida o devuelta) y verde si el objeto está pendiente de lanzar. Los
+ * lanzables del mismo tipo se agrupan en un icono con un contador `×N` abajo a la
+ * derecha; las desventajas salen una a una. La fila envuelve en varias líneas si
+ * hace falta. Sin objetos no se pinta nada.
  */
 function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
-  const visible = limitObjectBadges(objects, (badge) => badge.role);
-  if (!visible.length) return null;
+  if (!objects.length) return null;
+  const entries = groupObjectBadges(objects);
   return (
     <span className="home-objects">
-      {visible.map((badge) => {
-        const object = OBJECT_CATALOG[badge.kind];
-        const penalty =
-          badge.role === "disadvantage" && badge.penaltyId
-            ? objectPenaltyText(badge.kind, badge.penaltyId)
+      {entries.map((entry, index) => {
+        const object = OBJECT_CATALOG[entry.kind];
+        let penaltyText: string | null;
+        if (entry.role === "throwable") {
+          const penalties = [
+            ...new Set(
+              entry.penaltyIds
+                .map((penaltyId) =>
+                  penaltyId ? objectPenaltyText(entry.kind, penaltyId) : null,
+                )
+                .filter((text): text is string => text !== null),
+            ),
+          ];
+          penaltyText = penalties.length ? penalties.join(" · ") : null;
+        } else {
+          penaltyText = entry.penaltyId
+            ? objectPenaltyText(entry.kind, entry.penaltyId)
             : null;
-        const origin = badge.origin === "won" ? "ganado" : "recibido";
-        const text =
-          badge.role === "throwable"
-            ? `${object.name}: ${origin}, pendiente de lanzar`
-            : `${object.name}: ${origin},${badge.origin === "won" ? " devuelto," : ""} desventaja activa.${penalty ? ` ${penalty}` : ""}`;
+        }
+        const text = objectBadgeDescription(
+          entry.role === "throwable"
+            ? {
+                name: object.name,
+                role: "throwable",
+                origin: "won",
+                penaltyText,
+                count: entry.count,
+              }
+            : {
+                name: object.name,
+                role: "disadvantage",
+                origin: entry.origin,
+                penaltyText,
+              },
+        );
         return (
           <span
-            key={`${badge.kind}-${badge.role}`}
+            key={`${entry.kind}-${entry.role}-${index}`}
             className="home-object"
-            data-role={badge.role}
-            data-origin={badge.origin}
+            data-role={entry.role}
+            data-origin={entry.origin}
+            data-count={entry.count > 1 ? entry.count : undefined}
             title={text}
           >
-            <ObjectIcon kind={badge.kind} className="home-object-icon" />
+            <ObjectIcon kind={entry.kind} className="home-object-icon" />
+            {entry.count > 1 ? (
+              <span className="home-object-count" aria-hidden="true">
+                ×{entry.count}
+              </span>
+            ) : null}
             <span className="sr-only">{text}</span>
           </span>
         );

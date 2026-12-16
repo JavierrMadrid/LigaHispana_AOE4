@@ -481,10 +481,11 @@ export type StandingRow = {
    * —`throwable` si todavía puede lanzarlo, `disadvantage` si lo porta con la
    * desventaja pendiente— y el id de la desventaja concreta.
    *
-   * Un jugador puede tener varios, con un máximo de 6 badges: 3 lanzables (poseídos)
-   * y 3 desventajas activas, uno por tipo y papel. Además, un objeto lanzable y una
-   * desventaja activa pueden ser del mismo tipo. Salen en el orden del catálogo y,
-   * dentro del mismo tipo, primero la desventaja. La lectura es **una** consulta
+   * Un jugador puede tener varios y se publican todos los activos, sin tope ni
+   * deduplicación: puede repetir lanzables del mismo tipo si tiene premios ganados
+   * de días distintos; las desventajas activas no se acumulan. Salen en el orden del
+   * catálogo; dentro de cada tipo, primero la desventaja y después el lanzable, y los
+   * empates conservan el orden de los días ascendentes. La lectura es **una** consulta
    * batched para toda la página, no una por fila.
    */
   objects: ObjectBadge[];

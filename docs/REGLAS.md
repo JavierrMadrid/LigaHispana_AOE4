@@ -133,6 +133,12 @@ Al ganarlo, el ganador recibe un privado con la desventaja, el aviso de que gana
 comando para lanzarlo. Si el lanzamiento no se devuelve, el objetivo recibe otro con la desventaja y el
 aviso de que la partida ya en juego no se ve afectada y la siguiente sí.
 
+En la clasificación, cada objeto activo se pinta junto al nombre: **verde** si está pendiente de
+lanzar y **rojo** si la desventaja está activa (recibida o devuelta). Los objetos ganados pendientes
+de lanzar del mismo tipo se acumulan en un solo icono con un contador **×2**, **×3**…; las
+desventajas activas no se acumulan y salen una a una. Se muestran todos los activos, y el detalle del
+icono indica el estado y la desventaja concreta.
+
 La desventaja se da por **cumplida** con la primera **victoria** posterior que la respete, según el
 resumen de la partida; desde esa partida el portador vuelve a cobrar los puntos de victoria. Una derrota
 no cumple ninguna desventaja, se respete o no la condición, así que no cierra el objeto. Una partida sin

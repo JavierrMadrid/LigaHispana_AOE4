@@ -10,6 +10,7 @@ import {
   isMatchBlocked,
   isSacredWinReason,
   isSurrenderWinReason,
+  objectBadgeDescription,
   objectDay,
   objectKindForWinReason,
   objectLost,
@@ -904,6 +905,103 @@ describe("objectOrigin", () => {
     expect(objectOrigin("ana", "ana")).toBe("won");
     expect(objectOrigin("ana", "bea")).toBe("received");
     expect(objectOrigin("ana", null)).toBe("won");
+  });
+});
+
+describe("objectBadgeDescription", () => {
+  const penalty = "No se puede hacer 2TC.";
+
+  it("describe un objeto lanzable pendiente de lanzar", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Moneda del Rey falsificada",
+        role: "throwable",
+        origin: "won",
+        penaltyText: penalty,
+      }),
+    ).toBe(
+      "Moneda del Rey falsificada: objeto ganado pendiente de lanzar; no aplica desventaja hasta que se lance. Si se lanza, se aplica: No se puede hacer 2TC.",
+    );
+  });
+
+  it("describe un lanzable agrupado con contador y las desventajas únicas", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Moneda del Rey falsificada",
+        role: "throwable",
+        origin: "won",
+        penaltyText: "No se puede hacer 2TC. · No se pueden crear barcos pesqueros.",
+        count: 2,
+      }),
+    ).toBe(
+      "Moneda del Rey falsificada (×2): 2 objetos ganados pendientes de lanzar; no aplican desventaja hasta que se lancen. Si se lanzan, se aplican sus desventajas: No se puede hacer 2TC. · No se pueden crear barcos pesqueros.",
+    );
+  });
+
+  it("describe un lanzable agrupado con count 3", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Reliquia pagana",
+        role: "throwable",
+        origin: "won",
+        penaltyText: "No se pueden recoger reliquias.",
+        count: 3,
+      }),
+    ).toBe(
+      "Reliquia pagana (×3): 3 objetos ganados pendientes de lanzar; no aplican desventaja hasta que se lancen. Si se lanzan, se aplican sus desventajas: No se pueden recoger reliquias.",
+    );
+  });
+
+  it("describe una desventaja por lanzamiento devuelto", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Moneda del Rey falsificada",
+        role: "disadvantage",
+        origin: "won",
+        penaltyText: penalty,
+      }),
+    ).toBe(
+      "Moneda del Rey falsificada: lanzamiento devuelto; el objeto se pierde y el portador tiene que cumplir la desventaja activa. No se puede hacer 2TC.",
+    );
+  });
+
+  it("describe una desventaja por objeto recibido", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Moneda del Rey falsificada",
+        role: "disadvantage",
+        origin: "received",
+        penaltyText: penalty,
+      }),
+    ).toBe(
+      "Moneda del Rey falsificada: objeto recibido en un lanzamiento; el portador tiene que cumplir la desventaja activa. No se puede hacer 2TC.",
+    );
+  });
+
+  it("avisa cuando la desventaja no tiene texto disponible", () => {
+    const expectedText = "Desventaja no disponible en el catálogo actual.";
+
+    expect(
+      objectBadgeDescription({
+        name: "Reliquia pagana",
+        role: "disadvantage",
+        origin: "received",
+        penaltyText: null,
+      }),
+    ).toBe(
+      `Reliquia pagana: objeto recibido en un lanzamiento; el portador tiene que cumplir la desventaja activa. ${expectedText}`,
+    );
+
+    expect(
+      objectBadgeDescription({
+        name: "Reliquia pagana",
+        role: "throwable",
+        origin: "won",
+        penaltyText: "   ",
+      }),
+    ).toBe(
+      `Reliquia pagana: objeto ganado pendiente de lanzar; no aplica desventaja hasta que se lance. Si se lanza, se aplica: ${expectedText}`,
+    );
   });
 });
 

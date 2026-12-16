@@ -42,9 +42,9 @@ const FIRST_ROWS_ACTIVITY = [
   { platform: "youtube", isLive: false, isPlaying: false },
   { platform: "twitch", isLive: true, isPlaying: false },
 ] as const;
-// Objetos activos de las dos primeras filas de la demo: una con uno y otra con el
-// máximo de seis (tres lanzables y tres desventajas), para revisar los iconos junto
-// al nombre y que la fila aguante el tope.
+// Objetos activos de las dos primeras filas de la demo: una con uno y otra con seis
+// (tres lanzables y tres desventajas), para revisar los iconos junto al nombre en
+// una fila cargada.
 const FIRST_ROWS_OBJECTS: readonly (readonly ObjectBadge[])[] = [
   [
     {

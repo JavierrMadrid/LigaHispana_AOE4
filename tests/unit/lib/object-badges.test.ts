@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { ObjectKind } from "@/generated/prisma/enums";
 import { objectBadges, type ObjectBadgeSource } from "@/lib/object-badges";
-import {
-  limitObjectBadges,
-  MAX_OBJECT_BADGES,
-  MAX_OBJECT_BADGES_PER_ROLE,
-} from "@/lib/objects";
 
 /**
  * El icono de objeto de una fila de la clasificación (issue 243).
@@ -15,7 +10,9 @@ import {
  * portador (`throwable` mientras lo tenga ganado sin lanzar, `disadvantage` en cuanto
  * tenga una desventaja activa), el origen (`won` si lo tiene quien lo ganó,
  * `received` si se lo lanzaron), qué filas no se publican (las ya cerradas y las que
- * no tienen portador) y cómo se resuelven varios objetos del mismo jugador.
+ * no tienen portador) y cómo se resuelven varios objetos del mismo jugador: salen
+ * todos los activos, sin deduplicar por tipo y papel ni aplicar tope, en el orden
+ * del catálogo y, dentro de cada tipo, primero la desventaja y después el lanzable.
  *
  * La devolución es el caso que se escapa de una comparación de ids: el lanzamiento
  * devuelto deja al ganador como portador, pero el objeto ya no se puede lanzar.
@@ -122,64 +119,77 @@ describe("objectBadges", () => {
     ).toEqual([desventaja, lanzable]);
   });
 
-  it("dos premios del mismo tipo y papel no duplican el badge", () => {
+  it("conserva dos premios del mismo tipo y papel, con sus dos badges", () => {
     const badges = objectBadges([
-      award(),
+      award({ penaltyId: "sin-2tc" }),
       award({ penaltyId: "sin-barcos-pesqueros" }),
     ]);
 
-    expect(badges).toHaveLength(1);
-    expect(badges[0]?.role).toBe("throwable");
-  });
-
-  it("admite como máximo 6 badges: 3 lanzables y 3 desventajas", () => {
-    const catalog = [
-      { kind: ObjectKind.RELIQUIA, penaltyId: "sin-recoger-reliquias" },
-      { kind: ObjectKind.MONEDA, penaltyId: "sin-2tc" },
-      { kind: ObjectKind.MONUMENTO, penaltyId: "sin-fuertes" },
-    ] as const;
-    const awards: ObjectBadgeSource[] = [];
-
-    for (const { kind, penaltyId } of catalog) {
-      awards.push(award({ kind, penaltyId }));
-      awards.push(award({ kind, penaltyId, winnerId: "otro", holderId: "ganador" }));
-      // Repetidos del mismo tipo y papel: no suman iconos.
-      awards.push(award({ kind, penaltyId }));
-      awards.push(award({ kind, penaltyId, winnerId: "otro", holderId: "ganador" }));
-    }
-
-    const badges = objectBadges(awards);
-
-    expect(badges).toHaveLength(MAX_OBJECT_BADGES);
-    expect(badges).toHaveLength(6);
-    expect(badges.filter(({ role }) => role === "throwable")).toHaveLength(3);
-    expect(badges.filter(({ role }) => role === "disadvantage")).toHaveLength(3);
-    expect(badges.map(({ kind, role }) => `${kind}-${role}`)).toEqual([
-      `${ObjectKind.RELIQUIA}-disadvantage`,
-      `${ObjectKind.RELIQUIA}-throwable`,
-      `${ObjectKind.MONEDA}-disadvantage`,
-      `${ObjectKind.MONEDA}-throwable`,
-      `${ObjectKind.MONUMENTO}-disadvantage`,
-      `${ObjectKind.MONUMENTO}-throwable`,
+    expect(badges).toEqual([
+      {
+        kind: ObjectKind.MONEDA,
+        role: "throwable",
+        origin: "won",
+        penaltyId: "sin-2tc",
+      },
+      {
+        kind: ObjectKind.MONEDA,
+        role: "throwable",
+        origin: "won",
+        penaltyId: "sin-barcos-pesqueros",
+      },
     ]);
   });
 
-  it("limitObjectBadges conserva como máximo 3 de cada papel, sin cambiar el orden", () => {
-    const badges = [
-      { id: "t1", role: "throwable" as const },
-      { id: "d1", role: "disadvantage" as const },
-      { id: "t2", role: "throwable" as const },
-      { id: "t3", role: "throwable" as const },
-      { id: "d2", role: "disadvantage" as const },
-      { id: "t4", role: "throwable" as const },
-      { id: "d3", role: "disadvantage" as const },
-      { id: "d4", role: "disadvantage" as const },
+  it("dos MONEDA throwable de días distintos producen dos badges en orden de entrada", () => {
+    const badges = objectBadges([
+      award({ penaltyId: "sin-2tc" }),
+      award({ penaltyId: "sin-militares-5min" }),
+    ]);
+
+    expect(badges).toHaveLength(2);
+    expect(badges.map(({ penaltyId }) => penaltyId)).toEqual([
+      "sin-2tc",
+      "sin-militares-5min",
+    ]);
+  });
+
+  it("muestra todos los activos aunque sean más de 6, con el orden del catálogo", () => {
+    const awards: ObjectBadgeSource[] = [
+      award({ kind: ObjectKind.MONUMENTO, penaltyId: "sin-fuertes" }),
+      award({ kind: ObjectKind.MONEDA, penaltyId: "sin-2tc" }),
+      award({ kind: ObjectKind.RELIQUIA, penaltyId: "sin-recoger-reliquias" }),
+      award({ kind: ObjectKind.MONUMENTO, penaltyId: "sin-murallas", thrown: true }),
+      award({ kind: ObjectKind.MONEDA, penaltyId: "sin-barcos-pesqueros" }),
+      award({
+        kind: ObjectKind.RELIQUIA,
+        penaltyId: "sin-unidades-monasterio",
+        thrown: true,
+      }),
+      award({
+        kind: ObjectKind.MONEDA,
+        penaltyId: "sin-militares-5min",
+        thrown: true,
+      }),
+      award({ kind: ObjectKind.RELIQUIA, penaltyId: "sin-victoria-sagrada" }),
+      award({ kind: ObjectKind.MONUMENTO, penaltyId: "victoria-minuto-25" }),
+      award({ kind: ObjectKind.MONEDA, penaltyId: "sin-2tc" }),
     ];
 
-    expect(MAX_OBJECT_BADGES_PER_ROLE).toBe(3);
-    expect(MAX_OBJECT_BADGES).toBe(6);
-    expect(limitObjectBadges(badges, (badge) => badge.role).map(({ id }) => id)).toEqual([
-      "t1", "d1", "t2", "t3", "d2", "d3",
+    const badges = objectBadges(awards);
+
+    expect(badges).toHaveLength(10);
+    expect(badges.map(({ kind, role, penaltyId }) => `${kind}-${role}-${penaltyId}`)).toEqual([
+      `${ObjectKind.RELIQUIA}-disadvantage-sin-unidades-monasterio`,
+      `${ObjectKind.RELIQUIA}-throwable-sin-recoger-reliquias`,
+      `${ObjectKind.RELIQUIA}-throwable-sin-victoria-sagrada`,
+      `${ObjectKind.MONEDA}-disadvantage-sin-militares-5min`,
+      `${ObjectKind.MONEDA}-throwable-sin-2tc`,
+      `${ObjectKind.MONEDA}-throwable-sin-barcos-pesqueros`,
+      `${ObjectKind.MONEDA}-throwable-sin-2tc`,
+      `${ObjectKind.MONUMENTO}-disadvantage-sin-murallas`,
+      `${ObjectKind.MONUMENTO}-throwable-sin-fuertes`,
+      `${ObjectKind.MONUMENTO}-throwable-victoria-minuto-25`,
     ]);
   });
 });

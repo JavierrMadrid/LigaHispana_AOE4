@@ -294,11 +294,17 @@ export default async function RulesPage() {
               <p>
                 En la clasificación, el icono del objeto junto al nombre es{" "}
                 <strong className="font-semibold text-foreground">verde</strong> si
-                lo has ganado y{" "}
+                está pendiente de lanzar y{" "}
                 <strong className="font-semibold text-foreground">rojo</strong> si
-                te lo han enviado. El detalle del icono, al pasar el cursor o para
-                lectores de pantalla, indica si está pendiente de lanzar o si la
-                desventaja está activa y cuál es.
+                la desventaja está activa, tanto si se recibió en un lanzamiento
+                como si se devolvió al lanzar. Los objetos ganados pendientes de
+                lanzar del mismo tipo se acumulan y se muestran en un solo icono
+                con un contador{" "}
+                <strong className="font-semibold text-foreground">×2</strong>,{" "}
+                <strong className="font-semibold text-foreground">×3</strong>…; las
+                desventajas activas no se acumulan. Se muestran todos los objetos
+                activos. El detalle del icono, al pasar el cursor o para lectores
+                de pantalla, indica el estado y la desventaja concreta.
               </p>
               <p>
                 Cada participante puede ganar como mucho un objeto de cada tipo por{" "}
