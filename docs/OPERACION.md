@@ -1502,6 +1502,7 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
 | Ritmo | **2 s** entre peticiones (`AOE4WORLD_SUMMARY_MIN_INTERVAL_MS`) |
 | Orden | Primero los **portadores con una desventaja activa**; dentro de cada grupo, de la partida **más nueva a la más vieja**, con el histórico rellenándose por detrás |
 | Reintento | Un fallo se reintenta pasada **1 h** (`AOE4WORLD_SUMMARY_RETRY_DELAY_MS`) |
+| Gracia del 404 | **2 h** (`SUMMARY_MISSING_GRACE_MS`): un 404 de una partida más reciente se trata como fallo y se reintenta; pasada esa edad es concluyente |
 | Ventana de revisión | **24 h** (`AOE4WORLD_SUMMARY_REVIEW_WINDOW_HOURS`): pasada esa edad sin respuesta concluyente, la partida deja de pedirse y se avisa de que quedó **sin revisar** |
 | Columnas | Las siete métricas del resumen (`apm` … `mountedVillagersLost`), `winReason`, `summaryAnomalies`, `summaryObjectFacts` y las dos marcas de control (ver [`MODELO-DATOS.md`](./MODELO-DATOS.md)) |
 
@@ -1514,13 +1515,17 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   sin lanzar (`heldSince` a `null`) no entra en la prioridad. Sin el resumen de su partida no se puede
   cerrar la desventaja, y mientras siga activa sus victorias no cobran los puntos de victoria. Solo
   **reordena**: el presupuesto y la ventana de revisión siguen siendo los mismos.
-- **Dos marcas, dos significados**: `summaryCheckedAt` es una respuesta **concluyente** (200 o 404) y
-  saca la partida de la cola para siempre; `summaryLastAttemptAt` es **cualquier intento** (200, 404,
-  fallo o 429) y es lo que sostiene el reintento de una hora y la detección de lo no revisado. `null` en
-  la primera = nunca se resolvió; `null` en la segunda = nunca se intentó.
-- **Un `404` es concluyente**: la partida no tiene resumen, se apunta en las dos marcas y no se vuelve a
-  preguntar. Un fallo de red, un `5xx` o un `200` ilegible **no escriben métricas** —solo
-  `summaryLastAttemptAt`—, así que la partida vuelve a la cola pasada la hora: no saber no es "no hay".
+- **Dos marcas, dos significados**: `summaryCheckedAt` es una respuesta **concluyente** (200 o 404
+  pasado el margen de publicación) y saca la partida de la cola para siempre; `summaryLastAttemptAt` es
+  **cualquier intento** (200, 404, fallo o 429) y es lo que sostiene el reintento de una hora y la
+  detección de lo no revisado. `null` en la primera = nunca se resolvió; `null` en la segunda = nunca se
+  intentó.
+- **Un `404` solo es concluyente pasada la gracia**: si la partida terminó hace menos de 2 h
+  (`SUMMARY_MISSING_GRACE_MS`), un 404 se trata como un fallo reintentable: se apunta solo
+  `summaryLastAttemptAt` y se vuelve a pedir pasada la hora. Pasadas las 2 h, el 404 se apunta en las dos
+  marcas y no se vuelve a preguntar. Un fallo de red, un `5xx` o un `200` ilegible **no escriben
+  métricas** —solo `summaryLastAttemptAt`—, así que la partida vuelve a la cola pasada la hora: no saber
+  no es "no hay".
 - **Un `429` corta la pasada.** No es un bache: es AoE4World pidiendo bajar el ritmo, así que se apunta
   el intento, se deja el resto de la cola para la pasada siguiente y se avisa en el rastro
   (`summariesError`). Seguir pidiendo sería la peor respuesta posible.

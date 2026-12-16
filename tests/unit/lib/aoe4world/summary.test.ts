@@ -4,10 +4,12 @@ import {
   GILDED_VILLAGER_PBGID,
   MOUNTED_VILLAGER_PBGID,
   SUMMARY_MAX_PER_RUN,
+  SUMMARY_MISSING_GRACE_MS,
   SUMMARY_RETRY_DELAY_MS,
   VILLAGER_PBGIDS,
   fetchGameSummary,
   gameSummaryUrl,
+  isSummaryMissingConclusive,
   parseGameSummary,
   planSummaryBackfill,
   type SummaryBackfillCandidate,
@@ -239,7 +241,7 @@ describe("fetchGameSummary", () => {
     });
   });
 
-  it("un 404 es `none`: la partida no tiene summary, y es concluyente", async () => {
+  it("un 404 es `none`: el sitio dice que no hay summary; la conclusión depende de la edad", async () => {
     const { fetch: fake } = fetchQueResponde(404);
 
     const outcome = await fetchGameSummary(PROFILE, "9123456", { ...OPCIONES, fetch: fake });
@@ -382,6 +384,37 @@ describe("fetchGameSummary", () => {
 
     expect(conAldeanos.length).toBeGreaterThan(0);
     expect(sinAldeanos.length).toBeGreaterThan(0);
+  });
+});
+
+describe("isSummaryMissingConclusive", () => {
+  const NOW = new Date("2026-12-16T20:00:00.000Z");
+
+  it("un 404 de una partida recién terminada no es concluyente", () => {
+    // El resumen puede tardar unos minutos en publicarse: un 404 a los 10 minutos
+    // todavía puede ser "no está", no "no existe".
+    const finishedAt = new Date(NOW.getTime() - 10 * 60_000);
+
+    expect(isSummaryMissingConclusive(finishedAt, NOW)).toBe(false);
+  });
+
+  it("un 404 justo en el margen ya es concluyente", () => {
+    const finishedAt = new Date(NOW.getTime() - SUMMARY_MISSING_GRACE_MS);
+
+    expect(isSummaryMissingConclusive(finishedAt, NOW)).toBe(true);
+  });
+
+  it("un 404 pasado el margen es concluyente", () => {
+    const finishedAt = new Date(NOW.getTime() - SUMMARY_MISSING_GRACE_MS - 1_000);
+
+    expect(isSummaryMissingConclusive(finishedAt, NOW)).toBe(true);
+  });
+
+  it("el margen se puede pasar por parámetro", () => {
+    const finishedAt = new Date(NOW.getTime() - 30 * 60_000);
+
+    expect(isSummaryMissingConclusive(finishedAt, NOW, 15 * 60_000)).toBe(true);
+    expect(isSummaryMissingConclusive(finishedAt, NOW, 60 * 60_000)).toBe(false);
   });
 });
 

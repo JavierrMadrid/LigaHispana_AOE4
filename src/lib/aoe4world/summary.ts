@@ -154,6 +154,32 @@ export const SUMMARY_RETRY_DELAY_MS = SUMMARY_RETRY_DELAY_HOURS * 3_600_000;
  */
 export const SUMMARY_RETRY_WINDOW_HOURS = 24;
 
+/**
+ * Margen desde `finishedAt` en el que un 404 del summary **no** es concluyente.
+ *
+ * AoE4World marca la partida como `processed` antes de publicar su summary: en
+ * producción se ha visto el resumen unos 10 minutos después de terminar, y la
+ * ladder tarda hasta 71 minutos en publicar una partida. Un 404 dentro de este
+ * margen puede ser "todavía no está", no "no existe". Con el reintento de 1 h, dos
+ * horas dan margen a pedirlo otra vez antes de darlo por perdido.
+ */
+export const SUMMARY_MISSING_GRACE_HOURS = 2;
+export const SUMMARY_MISSING_GRACE_MS = SUMMARY_MISSING_GRACE_HOURS * 3_600_000;
+
+/**
+ * ¿El 404 de un summary es concluyente?
+ *
+ * Solo lo es cuando la partida terminó hace al menos `graceMs`. Antes de eso se
+ * trata como un fallo reintentable: se apunta el intento y no la marca concluyente.
+ */
+export function isSummaryMissingConclusive(
+  finishedAt: Date,
+  now: Date,
+  graceMs: number = SUMMARY_MISSING_GRACE_MS,
+): boolean {
+  return now.getTime() - finishedAt.getTime() >= graceMs;
+}
+
 /** Un `gameId` que no sea un entero daría un 404 que se leería como "no hay". */
 const NUMERIC_GAME_ID = /^\d+$/;
 
@@ -400,8 +426,9 @@ export type SummaryFetchOptions = {
  *   también la evidencia de comportamiento (`anomalies`) y la de las desventajas de
  *   objeto (`objectFacts`), que pueden ser `null` si esa parte del payload no se pudo
  *   leer aunque las métricas sí.
- * - `none`: la partida **no tiene** summary (un 404 del sitio). Es una respuesta
- *   válida y concluyente: se apunta que se comprobó y no se vuelve a preguntar.
+ * - `none`: el sitio ha respondido 404. El llamante decide si es concluyente: un
+ *   404 de una partida recién terminada puede ser "todavía no hay summary" y se
+ *   reintenta; pasado el margen de publicación, se apunta como "no tiene summary".
  * - `failure`: no se ha podido saber (timeout, 5xx, red, una respuesta que no se
  *   entiende). **No se escriben métricas**, pero sí el intento: la partida vuelve a
  *   la cola pasada la hora.
@@ -510,8 +537,9 @@ export async function fetchGameSummary(
 
     const { status, payload, retryAfterMs } = outcome.value;
 
-    // Un 404 es la respuesta del sitio para "esta partida no tiene summary": es
-    // concluyente y se apunta como `none`.
+    // Un 404 es la respuesta del sitio para "esta partida no tiene summary", pero
+    // en una partida recién terminada puede ser "todavía no está". Se devuelve como
+    // `none` y quien llama decide si es concluyente según la edad de la partida.
     if (status === 404) {
       return { kind: "none", reason: null };
     }
