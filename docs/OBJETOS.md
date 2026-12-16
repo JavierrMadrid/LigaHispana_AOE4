@@ -450,8 +450,7 @@ El endpoint es el de siempre, `POST /api/discord/interactions`.
    - `objeto`: los premios **abiertos y no perdidos** del portador —ganados sin lanzar
      o con desventaja activa—, con tipo y desventaja (`Tipo — desventaja`). Lista
      todos los premios lanzables del portador, hasta el máximo de 25 opciones de
-     Discord; el tope de 6 iconos de la web y el overlay no se aplica aquí. Si dos
-     premios comparten rótulo se añade el día UTC
+     Discord. Si dos premios comparten rótulo se añade el día UTC
      (` · AAAA-MM-DD`) o, si coincide o falta, los primeros 8 caracteres del id del premio.
    - `objetivo`: los aprobados, sin el propio portador; muestra nombre y puesto
      (`Nombre · #3` o `Nombre · sin clasificar`). Quien no puede recibir el objeto
@@ -688,14 +687,16 @@ origen se expone en la clasificación web (`StandingRow.objects`) como `origin`.
   comparar `holderId` y `winnerId` no basta para el papel: se mira si el objeto tiene algún
   `ObjectThrow`, porque un objeto que salió y volvió ya no se puede lanzar (`objectLost()`).
   Su origen sigue siendo `won`, pero su papel es `disadvantage`.
-- Un jugador puede tener varios, con un máximo de **6 iconos**: 3 lanzables (poseídos) y 3 desventajas activas, uno por tipo y papel. Además, un objeto lanzable y una desventaja activa pueden ser **del mismo tipo** (`sameKindBlocked()`). Salen en el orden del catálogo; si coinciden en tipo, primero la desventaja y después el lanzable, con dos iconos. `limitObjectBadges()` aplica el tope en la web y en el overlay; el autocompletado de `/lanzar-objeto` en Discord lista todos los premios lanzables del portador hasta el máximo de 25 opciones de Discord.
-- **Cómo se pinta**: en la tabla, el icono de 14 px (13 px en móvil) va entre la bandera y el punto de partida o los canales; en la tarjeta del overlay, de 13 px, entre el alias y los puntos. Sin objetos no se pinta nada, ni hueco ni marcador. En la tabla de escritorio la fila no crece de alto: si aprieta el ancho, trunca el nombre antes que desbordar. En móvil, hasta 3 iconos caben en una fila; con 4 o más se reparten en dos filas de 3 y la fila crece de alto.
-- **Color y palabra**: la desventaja va en el rojo deportivo (`--loss`) y el lanzable en el tono secundario (`--muted`). El glifo es decorativo (`aria-hidden`); el sentido viaja en un `sr-only` y en el `title` —«Moneda del Rey falsificada: desventaja activa. No se puede hacer 2TC.» o «Reliquia pagana: puede lanzarse»—, así que no depende solo del color.
+- Un jugador puede tener varios y la API y los datos publican **una entrada por premio activo**, sin tope ni deduplicación: puede llevar varios lanzables del mismo tipo si tiene premios ganados de días distintos; las desventajas activas no se acumulan (las reglas impiden recibir una desventaja del mismo tipo si ya hay una activa). La web y el overlay **agrupan los lanzables del mismo tipo** en un solo icono con un contador `×2`, `×3`…; las desventajas activas se pintan una a una. Además, un objeto lanzable y una desventaja activa pueden ser **del mismo tipo** (`sameKindBlocked()`). Salen en el orden del catálogo (reliquia, moneda, monumento); dentro de cada tipo, primero la desventaja y después el lanzable, y los empates de tipo y papel conservan el orden de los días ascendentes. El autocompletado de `/lanzar-objeto` en Discord lista todos los premios lanzables del portador hasta el máximo de 25 opciones de Discord.
+- **Cómo se pinta**: en la tabla, cada icono mide 14 px (13 px en móvil) y va entre la bandera y el punto de partida o los canales; en la tarjeta del overlay, de 13 px, entre el alias y los puntos. Sin objetos no se pinta nada, ni hueco ni marcador. Los lanzables del mismo tipo comparten un icono con el contador `×N` en la parte inferior derecha; las desventajas activas van una a una. Nunca se oculta ningún objeto activo. En escritorio la fila envuelve los iconos en varias líneas y crece de alto si hace falta, truncando el nombre antes que desbordar; en móvil se reparten en columnas de 3 y tantas filas como hagan falta, y la fila crece de alto.
+- **Color y palabra**: el color va por papel: la desventaja va en el rojo deportivo (`--loss`), también cuando es devuelta, y el lanzable en el verde deportivo (`--win`). El glifo es decorativo (`aria-hidden`); el sentido viaja en un `sr-only` y en el `title`, redactados con `objectBadgeDescription()` —por ejemplo «Moneda del Rey falsificada: objeto recibido en un lanzamiento; el portador tiene que cumplir la desventaja activa. No se puede hacer 2TC.», «Reliquia pagana: objeto ganado pendiente de lanzar; …» o, con varios lanzables del mismo tipo, «Moneda del Rey falsificada (×3): 3 objetos ganados pendientes de lanzar; no aplican desventaja hasta que se lancen. Si se lanzan, se aplican sus desventajas: …»—, así que no depende solo del color.
 - La web publica el **id** de la desventaja (`penaltyId`) y quien pinta la resuelve con `OBJECT_CATALOG`. La API publica ya el **texto**, con `""` si el id guardado no está en el catálogo ni entre las retiradas, o si el premio aún no tiene desventaja asignada.
 
 La parte pura vive en [`src/lib/object-badges.ts`](../src/lib/object-badges.ts)
-(`objectBadges()`, probada en `tests/unit/lib/object-badges.test.ts`) y la lectura en el
-mismo módulo: `readObjectBadges()` resuelve toda la página con **una** consulta
+(`objectBadges()`, probada en `tests/unit/lib/object-badges.test.ts`) y el texto
+explicativo de cada badge en `objectBadgeDescription()` (`src/lib/objects.ts`, probado
+en `tests/unit/lib/objects.test.ts`). La lectura vive en el mismo módulo de badges:
+`readObjectBadges()` resuelve toda la página con **una** consulta
 (`holderId IN (...)` y `exitedAt IS NULL`) y con una lista vacía no consulta nada.
 La usan las dos clasificaciones: `getStandings()` (campo `objects` de `StandingRow`) y
 la del overlay (`overlayStanding()` traduce al campo `objetos` de `GET /api/v0/clasificacion`, ver

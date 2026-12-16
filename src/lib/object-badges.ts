@@ -2,7 +2,7 @@ import "server-only";
 
 import { ObjectKind } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
-import { limitObjectBadges, OBJECT_KINDS, type ObjectOrigin } from "@/lib/objects";
+import { OBJECT_KINDS, type ObjectOrigin } from "@/lib/objects";
 
 /**
  * El **icono de objeto** de una fila de la clasificación (issue 243): qué objeto
@@ -87,55 +87,37 @@ export type ObjectBadgeSource = {
  * Los badges de los premios **de un mismo portador**, en el orden del catálogo.
  *
  * Se descarta lo que no se puede atribuir a nadie (`holderId` a `null`) y lo que ya
- * no está activo (`exitedAt` informado). Un jugador puede tener a la vez un objeto
- * lanzable y una desventaja activa **del mismo tipo** (issue 225): esos dos salen
- * como dos badges, primero la desventaja y después el lanzable. Dentro de cada papel
- * se queda un solo badge por tipo para no repetir el mismo icono. El resultado se
- * limita a 6 iconos como máximo: 3 lanzables (poseídos) y 3 desventajas activas.
+ * no está activo (`exitedAt` informado). Cada premio activo produce su propio badge:
+ * no se deduplica ni se limita el número de iconos, porque un jugador puede tener
+ * varios premios ganados del mismo tipo de **días distintos** (uno por día UTC y
+ * tipo); la interfaz agrupa esos lanzables en un icono con contador. Las desventajas
+ * activas no se acumulan: las reglas impiden recibir una del mismo tipo si ya hay
+ * una activa. Un jugador también puede tener a la vez un objeto lanzable y una
+ * desventaja activa **del mismo tipo** (issue 225): son dos badges.
+ *
+ * El orden es el del catálogo (`OBJECT_KINDS`); dentro de cada tipo, primero las
+ * desventajas y después los lanzables. Los empates —mismo tipo y papel— conservan
+ * el orden de entrada, que en la consulta es el de los días ascendentes
+ * (`day asc, kind asc`).
  */
 export function objectBadges(awards: readonly ObjectBadgeSource[]): ObjectBadge[] {
-  const byKind = new Map<
-    ObjectKind,
-    { throwable?: ObjectBadge; disadvantage?: ObjectBadge }
-  >();
-
-  for (const award of awards) {
-    if (award.holderId === null || award.exitedAt !== null) {
-      continue;
-    }
-
-    const badge: ObjectBadge = {
+  const active = awards
+    .filter((award) => award.holderId !== null && award.exitedAt === null)
+    .map((award): ObjectBadge => ({
       kind: award.kind,
       role: isThrowable(award) ? "throwable" : "disadvantage",
       origin: award.holderId === award.winnerId ? "won" : "received",
       penaltyId: award.penaltyId,
-    };
-    const current = byKind.get(award.kind) ?? {};
+    }));
 
-    if (badge.role === "disadvantage") {
-      if (current.disadvantage === undefined) {
-        current.disadvantage = badge;
-      }
-    } else if (current.throwable === undefined) {
-      current.throwable = badge;
-    }
+  return OBJECT_KINDS.flatMap((kind) => {
+    const ofKind = active.filter((badge) => badge.kind === kind);
 
-    byKind.set(award.kind, current);
-  }
-
-  const ordered = OBJECT_KINDS.flatMap((kind) => {
-    const current = byKind.get(kind);
-
-    if (current === undefined) {
-      return [];
-    }
-
-    return [current.disadvantage, current.throwable].filter(
-      (badge): badge is ObjectBadge => badge !== undefined,
-    );
+    return [
+      ...ofKind.filter((badge) => badge.role === "disadvantage"),
+      ...ofKind.filter((badge) => badge.role === "throwable"),
+    ];
   });
-
-  return limitObjectBadges(ordered, (badge) => badge.role);
 }
 
 /**
@@ -193,7 +175,8 @@ export async function readObjectBadges(
       _count: { select: { throws: true } },
     },
     // Orden estable para que el reparto no dependa del plan: los badges se ordenan
-    // después por el catálogo, pero dos del mismo tipo se resuelven en este orden.
+    // después por el catálogo, pero dos del mismo tipo y papel se resuelven en este
+    // orden (el día ascendente).
     orderBy: [{ day: "asc" }, { kind: "asc" }],
   });
 

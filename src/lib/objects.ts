@@ -104,41 +104,6 @@ export const OBJECT_KINDS = [
 ] as const;
 
 /**
- * Tope de iconos de objeto activo que la interfaz pinta por participante: como
- * mucho 3 lanzables (poseídos) y 3 desventajas activas, es decir, uno de cada tipo
- * y papel. En total, 6 iconos.
- */
-export const MAX_OBJECT_BADGES_PER_ROLE = 3;
-export const MAX_OBJECT_BADGES = MAX_OBJECT_BADGES_PER_ROLE * 2;
-
-/**
- * Aplica el tope de la interfaz sin cambiar el orden de entrada: conserva los
- * primeros 3 badges de cada papel y descarta el resto. Sirve para que la web y el
- * overlay nunca pinten más de 6 iconos aunque reciban una lista más larga.
- */
-export function limitObjectBadges<T>(
-  badges: readonly T[],
-  roleOf: (badge: T) => "throwable" | "disadvantage",
-): T[] {
-  const visible: T[] = [];
-  let throwables = 0;
-  let disadvantages = 0;
-
-  for (const badge of badges) {
-    if (roleOf(badge) === "throwable") {
-      if (throwables >= MAX_OBJECT_BADGES_PER_ROLE) continue;
-      throwables += 1;
-    } else {
-      if (disadvantages >= MAX_OBJECT_BADGES_PER_ROLE) continue;
-      disadvantages += 1;
-    }
-    visible.push(badge);
-  }
-
-  return visible;
-}
-
-/**
  * Los únicos objetos que admiten el **alta manual por rendición**: la Moneda no se
  * ve afectada por la excepción y solo la entrega el worker.
  */
@@ -604,6 +569,45 @@ export type ObjectOrigin = "won" | "received";
 /** Origen derivado de la fila: `won` si el portador es el ganador, `received` si es otro. */
 export function objectOrigin(winnerId: string, holderId: string | null): ObjectOrigin {
   return holderId !== null && holderId !== winnerId ? "received" : "won";
+}
+
+/**
+ * El texto explicativo de un badge de objeto activo, para `title` y `sr-only`.
+ *
+ * Es puro y no consulta el catálogo: el nombre del objeto y el texto ya resuelto de
+ * la desventaja entran por parámetro. Si falta la desventaja o está vacía, se dice
+ * que no está disponible en lugar de dejar el texto cojo o inventarse una regla.
+ *
+ * `count` es cuántos lanzables del mismo tipo agrupa la interfaz (por defecto 1).
+ * Con más de uno, el texto de `throwable` pasa a plural e incluye el contador; la
+ * interfaz le pasa las desventajas únicas unidas con ` · `. Para `disadvantage` no
+ * aplica: cada desventaja activa se describe por separado.
+ */
+export function objectBadgeDescription(input: {
+  name: string;
+  role: "throwable" | "disadvantage";
+  origin: ObjectOrigin;
+  penaltyText: string | null;
+  count?: number;
+}): string {
+  const penalty =
+    input.penaltyText?.trim() || "Desventaja no disponible en el catálogo actual.";
+
+  if (input.role === "throwable") {
+    const count = input.count ?? 1;
+
+    if (count > 1) {
+      return `${input.name} (×${count}): ${count} objetos ganados pendientes de lanzar; no aplican desventaja hasta que se lancen. Si se lanzan, se aplican sus desventajas: ${penalty}`;
+    }
+
+    return `${input.name}: objeto ganado pendiente de lanzar; no aplica desventaja hasta que se lance. Si se lanza, se aplica: ${penalty}`;
+  }
+
+  if (input.origin === "won") {
+    return `${input.name}: lanzamiento devuelto; el objeto se pierde y el portador tiene que cumplir la desventaja activa. ${penalty}`;
+  }
+
+  return `${input.name}: objeto recibido en un lanzamiento; el portador tiene que cumplir la desventaja activa. ${penalty}`;
 }
 
 /**

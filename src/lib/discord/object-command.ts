@@ -284,10 +284,10 @@ function awardChoiceDisambiguator(award: AwardChoiceInput, duplicatedDay: boolea
  *
  * El servicio le pasa todos los premios **abiertos y no perdidos** del portador; aquí
  * se filtra por el texto escrito y se ordena por el catálogo (el orden de los tres
- * objetos), que es estable y no depende del plan de la consulta. No se aplica el tope
- * de 6 iconos de la web: un participante puede acumular más de 3 lanzables y todos
- * tienen que salir para poder lanzarlos desde Discord. Solo se recorta al máximo de
- * opciones que acepta Discord (25). Si dos premios producen el mismo rótulo (mismo
+ * objetos), que es estable y no depende del plan de la consulta. Un participante
+ * puede acumular varios premios lanzables y todos tienen que salir para poder
+ * lanzarlos desde Discord; no hay tope de iconos que replicar. Solo se recorta al
+ * máximo de opciones que acepta Discord (25). Si dos premios producen el mismo rótulo (mismo
  * tipo y desventaja), se añade el día UTC y, si coincide o falta, un prefijo estable
  * del id del premio.
  */

@@ -110,7 +110,7 @@ describe("clasificación de desarrollo para carga completa", () => {
     expect(firstRows.some((row) => !isLive(row) && (row.twitchChannel || row.youtubeChannel || row.kickChannel))).toBe(true);
   });
 
-  it("incluye una fila de demo con el máximo de 6 objetos: 3 lanzables y 3 desventajas", () => {
+  it("incluye una fila de demo con 6 objetos: 3 lanzables y 3 desventajas", () => {
     const rows = createHomeStressRows();
     const full = rows.find((row) => row.objects.length === 6);
 
