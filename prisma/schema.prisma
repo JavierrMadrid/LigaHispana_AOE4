@@ -187,11 +187,11 @@ enum AlertRule {
   /// summary) y el aviso es uno por partida y regla. Van al final por el mismo
   /// motivo que el resto de valores nuevos.
   NO_VILLAGERS_FIRST_MINUTES
-  /// La puntuación militar no subió durante una ventana seguida de la partida,
-  /// con una gracia inicial.
+  /// La puntuación militar no subió respecto al muestreo anterior durante una
+  /// ventana seguida de la partida, con una gracia inicial.
   NO_MILITARY_GAP
-  /// La suma de recursos recolectados no subió durante una ventana seguida de la
-  /// partida.
+  /// La suma de recursos recolectados no subió respecto al muestreo anterior
+  /// durante una ventana seguida de la partida.
   NO_RESOURCES_GAP
   /// Hay partidas que llevan más de la ventana de revisión sin una respuesta
   /// concluyente del summary, tras haberlas intentado.
@@ -695,10 +695,12 @@ model Match {
   summaryLastAttemptAt   DateTime?
   // Evidencia compacta del summary para las alertas de comportamiento: si el
   // `buildOrder` se pudo leer, cuándo se creó el primer aldeano y los dos tramos sin
-  // progreso (militar y de recursos). `null` = no hay summary. La forma exacta está en
-  // `SummaryAnomalies` (`src/lib/aoe4world/summary-anomalies.ts`); se guarda el resumen
-  // y no el payload entero porque lo que el motor necesita son cuatro datos, y
-  // `rawJson` no lleva el summary.
+  // subida (militar y de recursos). `null` = no hay summary. Va **versionada**
+  // (`version: 2` dentro del JSON): una versión antigua o desconocida se lee como
+  // "no hay datos" y no genera alertas. La forma exacta está en `SummaryAnomalies`
+  // (`src/lib/aoe4world/summary-anomalies.ts`); se guarda el resumen y no el payload
+  // entero porque lo que el motor necesita son estos datos, y `rawJson` no lleva el
+  // summary.
   summaryAnomalies       Json?
   // Evidencia compacta del summary para las **desventajas de objeto** (issue 284):
   // los centros urbanos construidos y destruidos, los fuertes construidos, las
@@ -1539,29 +1541,38 @@ model AdminActMatch {
 ///
 /// `day` es la **medianoche UTC** del día de la partida que otorga el objeto, no el
 /// instante de la partida ni el de la creación de la fila. Guardarlo normalizado es
-/// lo que hace que `@@unique([kind, day])` impida dos objetos del mismo tipo el
-/// mismo día: la regla es "uno de cada tipo y día", y así no depende de la hora a la
-/// que corra el worker que los crea.
+/// lo que hace que `@@unique([kind, day, winnerId])` impida dos objetos del mismo
+/// tipo, el mismo día y al mismo ganador: la regla es "uno de cada tipo, día y
+/// persona", y así no depende de la hora a la que corra el worker que los crea. El
+/// dueño del premio es `winnerId`: `holderId` cambia con los lanzamientos y no sirve
+/// para la unicidad.
 ///
 /// ## La exclusión de partidas
 ///
-/// Mientras el objeto está pendiente (`exitedAt` a `null`), las partidas del
-/// portador **no puntúan**: las que empezaron después de `heldSince` quedan
-/// excluidas. La marca de que la desventaja se cumplió es `satisfiedByMatchId`, y
-/// `exitedAt` se cierra en el `startedAt` de esa partida: la partida que la cumple
-/// cuenta, las anteriores no, y la siguiente vuelve a puntuar. Si el jugador estaba
-/// en partida cuando el objeto le llegó, `startedAt > heldSince` la deja fuera hasta
-/// la siguiente.
+/// Ganar el objeto **no** aplica la desventaja: nace con `holderId = winnerId` y
+/// `heldSince` a `null`, y las partidas del ganador puntúan con normalidad. La
+/// desventaja se activa al lanzarlo: el receptor pasa a ser el portador con
+/// `heldSince` en el instante del lanzamiento (si el lanzamiento se devuelve y el
+/// lanzador no tenía desventaja activa, se sella `heldSince` entonces). Solo esa
+/// **desventaja activa** (`heldSince` informado y `exitedAt` a `null`) hace que las
+/// partidas del portador **no puntúen**: las que empezaron después de `heldSince`
+/// quedan excluidas. La marca de que la desventaja se cumplió es
+/// `satisfiedByMatchId`, y `exitedAt` se cierra en el `startedAt` de esa partida: la
+/// partida que la cumple cuenta, las anteriores no, y la siguiente vuelve a puntuar.
+/// Si el jugador estaba en partida cuando le llegó la desventaja,
+/// `startedAt > heldSince` la deja fuera hasta la siguiente.
 model ObjectAward {
   id String @id @default(cuid())
 
   // Qué objeto es: `RELIQUIA`, `MONEDA` o `MONUMENTO`. Decide el catálogo de
-  // desventajas y, con `day`, la unicidad "uno de cada tipo y día".
+  // desventajas y, con `day` y `winnerId`, la unicidad "uno de cada tipo, día y
+  // persona".
   kind ObjectKind
 
   // Medianoche UTC del día de la partida que lo otorga. Normalizado para que el
-  // índice único `(kind, day)` diga "un objeto de este tipo por día" y no dependa
-  // de la hora de la partida ni de la del pase que crea la fila.
+  // índice único `(kind, day, winnerId)` diga "un objeto de este tipo al día por
+  // persona" y no dependa de la hora de la partida ni de la del pase que crea la
+  // fila.
   day DateTime
 
   // Id de la desventaja dentro del catálogo de `src/lib/objects.ts`
@@ -1569,24 +1580,26 @@ model ObjectAward {
   // objetivos: el texto se resuelve al leer y no se queda viejo.
   penaltyId String
 
-  // `Player.id` del vencedor de la partida que lo otorga (la primera del día UTC
-  // con un motivo que mapee a este tipo).
+  // `Player.id` del vencedor de la partida que lo otorga (su primera del día UTC
+  // con un motivo que mapee a este tipo) y dueño del premio para la unicidad.
   winnerId String
   // `Match.id` de esa partida. Se guarda la fila concreta del ganador porque el
   // mismo `gameId` tiene una fila por jugador y aquí importa la del vencedor.
   winnerMatchId String
 
-  // `Player.id` del portador actual. `null` = el objeto todavía no tiene portador
-  // (la fila se ha creado pero no se ha entregado).
+  // `Player.id` del portador actual (el ganador si aún no se ha lanzado, o el
+  // receptor del lanzamiento). `null` = sin portador.
   holderId String?
-  // Cuándo le llegó al portador actual. `null` = sin portador. La regla de
-  // exclusión compara con `>`: una partida empezada en el mismo instante no se
-  // excluye, porque el jugador ya estaba dentro cuando le llegó el objeto.
+  // Cuándo empezó la desventaja activa del portador actual. `null` = ganado sin
+  // lanzar: no hay desventaja activa y sus partidas puntúan con normalidad. Se
+  // sella al aceptarse un lanzamiento (o al devolverse si el lanzador no la tenía).
+  // La regla de exclusión compara con `>`: una partida empezada en el mismo
+  // instante no se excluye.
   heldSince DateTime?
-  // Cuándo dejó de estar pendiente. `null` = sigue pendiente y las partidas del
-  // portador posteriores a `heldSince` no puntúan. Se cierra cuando el admin da la
-  // desventaja por cumplida (en el `startedAt` de esa partida) o cuando el objeto
-  // se retira, y desde entonces no afecta a nada.
+  // Cuándo se cerró el premio. `null` = abierto; solo bloquea partidas mientras
+  // tenga desventaja activa (`heldSince` informado). Se cierra cuando la desventaja
+  // se cumple (en el `startedAt` de esa partida) o cuando el objeto se retira, y
+  // desde entonces no afecta a nada.
   exitedAt DateTime?
 
   // `Match.id` de la partida con la que se dio la desventaja por cumplida. `null`
@@ -1608,9 +1621,10 @@ model ObjectAward {
   // y el del resultado de un lanzamiento.
   notices ObjectNotice[]
 
-  // Un objeto de cada tipo por día UTC. Es la regla, no solo un dedupe: el segundo
-  // ganador del día de un tipo ya otorgado no crea fila.
-  @@unique([kind, day])
+  // Un objeto de cada tipo por día UTC y persona. Es la regla, no solo un dedupe:
+  // una persona no recibe dos objetos del mismo tipo el mismo día UTC; otra persona
+  // sí puede recibir ese mismo tipo ese día.
+  @@unique([kind, day, winnerId])
   // Objetos de un portador: la consulta de la regla de exclusión y la del panel.
   @@index([holderId])
 }

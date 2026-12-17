@@ -130,7 +130,7 @@ El incremental ya no pide el histórico jugador a jugador. El cursor es **global
    `windowComplete=false` y **detrás** las ventanas completas cuyo último recorrido venció (F2b),
    desde `max(window.from, registeredAt)`, `BULK` páginas cada uno.
 4. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
-5. **Cursor y resto**: objetos (crear el premio del día y marcar las partidas del
+5. **Cursor y resto**: objetos (crear los premios del día que falten y marcar las partidas del
    portador, ver [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
    hay algo que recalcular, ver **Salto del recálculo**), alertas, historial, Discord
    y streams.
@@ -305,7 +305,9 @@ clasificación y después de calcular los objetivos, con el mismo cerrojo:
   siguiente partida. La v2 fue por el feed del overlay, que no se sembraría sin el salto; la v3, por
   el catálogo de 94 objetivos (Vikingos y Escoceses), y la v4, por el catálogo de 120 objetivos (la
   prueba de concepto de subobjetivos, familia `maestro`).
-- **La API del overlay lee `ObjectiveProgressEvent`**: polling recomendado de 30 s. El dato cambia al
+- **La API del overlay lee `ObjectiveProgressEvent` y `ObjectiveProgressState`**: polling recomendado
+  de 30 s. El feed es la historia y el estado es la foto de ahora; la API reconcilia `eventos_objetivos`
+  con el estado actual y filtra en `/eventos` los positivos de objetivos reseteados. El dato cambia al
   ritmo de las pasadas del sincronizador (1-3 min), así que pedir más a menudo no adelanta nada.
 - **El feed se escribe en cada recálculo**: los logros y las competiciones aparecen **en vivo**, con
   el retraso de la pasada (1-3 min), no solo al cierre de la edición. El contrato publicado está en
@@ -1043,9 +1045,9 @@ from "Player" where discordUsername is not null group by 1 having count(*) > 1;
 El motor vigila **14 reglas**: **6 de patrón** sobre las clasificatorias (partidas cortas, rival
 repetido y compañero repetido, cada uno en racha y en total), **4 de estado** (historial no público,
 partidas de ladder que no llegan, Discord fuera del servidor y partidas sin resumen que revisar), **3 de
-partida desde el resumen** (sin aldeanos en el arranque, sin crecimiento militar y sin obtener
-recursos) y **1 condicional** (participante sin canal de directo, solo si la edición exige
-retransmisión).
+partida desde el resumen** (sin aldeanos en el arranque, sin que suba la puntuación militar y sin que
+suba la suma de recursos) y **1 condicional** (participante sin canal de directo, solo si la edición
+exige retransmisión).
 
 ```bash
 npm test                       # el motor, con secuencias sintéticas y SIN base de datos
@@ -1061,8 +1063,9 @@ npm run alerts:cutoffs -- --show
   `report-archive.test.ts` (los CSV y su entrecomillado) y `zip.test.ts` (estructura del ZIP).
 - **Umbrales** en `Setting["alerts.ruleset"]` (versión 1, con `DEFAULT_ALERTS_RULESET` de respaldo):
   partidas cortas < 180 s, rachas de 2 y 3, acumulados cada 5/10 y compañero repetido 7. Los cuatro del
-  resumen: primer aldeano antes de **300 s**, **300 s** de gracia militar, **300 s** seguidos sin máximo
-  militar después de la gracia y **120 s** seguidos sin recolectar. `window` y `modes` **no** se
+  resumen: primer aldeano antes de **300 s**, **300 s** de gracia militar, **300 s** seguidos sin que la
+  puntuación militar suba respecto al muestreo anterior después de la gracia y **120 s** seguidos sin que
+  suba la suma de recursos recolectados. `window` y `modes` **no** se
   duplican: se leen del ruleset de puntuación, con el mismo `rankedMatchWhere()` y el corte de
   inscripción.
 - **Un documento antiguo del ruleset sigue valiendo**: las cuatro claves nuevas no suben la versión, así
@@ -1077,11 +1080,12 @@ npm run alerts:cutoffs -- --show
   cerrar el torneo (`Setting["alerts.tournamentClose"]` lo marca) y a mano.
 - **Las tres reglas del resumen son una alerta por partida y regla** (`MATCH_DETECTED`, anclada al
   `gameId`): el jugador que no hizo aldeanos en tres partidas tiene tres alertas, no una. Se evalúan
-  solo con `summaryAnomalies` legible; si el `buildOrder` no se pudo leer, la de aldeanos **no se
+  solo con `summaryAnomalies` legible y de la **versión 2** (una evidencia antigua o de otra versión se
+  trata como desconocida y no avisa); si el `buildOrder` no se pudo leer, la de aldeanos **no se
   evalúa**, porque "no lo sé" no es "no hizo ninguno"; y **solo si la partida duró al menos la ventana
   de aldeanos** (300 s), porque una partida más corta no llegó a jugar esos primeros minutos y no se
   puede decir que no los hiciera. El tramo militar descuenta la gracia inicial (el explorador arranca la
-  puntuación en 13 y no hacer un máximo nuevo al principio es normal).
+  puntuación en 13 y no subir al principio es normal).
 - **`SUMMARY_NOT_REVIEWED` es de estado y una por jugador**: cuenta las partidas que pasaron la ventana
   de revisión del resumen sin respuesta concluyente, tras haberse intentado, y lleva en `details` sus
   `gameId` (hasta 20) y el último intento. Reevaluarla cada pasada no inserta nada nuevo. Distingue dos
@@ -1241,18 +1245,19 @@ ni avisa.
     no hay credenciales.
   - **YouTube/Kick**: se reutiliza `refreshStreamLiveStatus()`, con su reloj de **10 minutos** y su
     tope de **24 comprobaciones**; no se hacen peticiones nuevas ni se sube la cadencia.
-  - Cada muestra guarda instante, plataforma, si estaba en directo, categoría/título, desde cuándo
-    emitía (si la plataforma lo da) y una clasificación: `live_aoe4` (Twitch/Kick con categoría de Age of Empires; YouTube con el título),
-    `live_other` (en directo sin señal del juego) u `offline`. El array se acota a **24** y conserva
-    las de `live_aoe4`.
-- **Resolución al terminar.** `true` si hubo una muestra `live_aoe4`; `false` si se comprobó y no la
-  hubo; `null` si no hay ninguna muestra (no se llegó a mirar). Con la retransmisión obligatoria, la
-  misma resolución aplica la **exclusión por falta de directo** (issue 294): queda excluida si no
-  hubo ninguna muestra en directo, si el tiempo total sin emitir dentro de la partida supera el margen
-  `streamCoverageMarginMinutes` (defecto 10, entero 0-120), o si en Twitch/Kick ninguna muestra vio
-  Age of Empires IV (en YouTube basta cualquier directo); sin ninguna muestra nunca se excluye. El
-  margen aplicado es el vigente al resolver la partida: cambiarlo después no reevalúa las ya
-  resueltas. La
+  - Cada muestra guarda instante, plataforma, si estaba en directo, categoría/título (solo como
+    contexto), desde cuándo emitía (si la plataforma lo da) y una clasificación: `live_aoe4` (en
+    directo; conserva el nombre histórico), `live_other` (solo en evidencias históricas anteriores a
+    no exigir categoría/título; se lee y cuenta como directo válido si `live: true`) u `offline`. El
+    array se acota a **24** y conserva las muestras en directo.
+- **Resolución al terminar.** `true` si hubo alguna muestra en directo (incluida una histórica
+  `live_other` con `live: true`); `false` si se comprobó y no la hubo; `null` si no hay ninguna
+  muestra (no se llegó a mirar). Con la retransmisión obligatoria, la misma resolución aplica la
+  **exclusión por falta de directo** (issue 294): queda excluida si no hubo ninguna muestra en
+  directo o si el tiempo total sin emitir dentro de la partida supera el margen
+  `streamCoverageMarginMinutes` (defecto 10, entero 0-120); sin ninguna muestra nunca se excluye. No
+  se exige categoría de juego ni título. El margen aplicado es el vigente al resolver la partida:
+  cambiarlo después no reevalúa las ya resueltas. La
   cobertura se **acumula por intervalos** en `streamEvidence.coverage` (no se recalcula desde el array
   acotado de muestras): cada muestra y cada cierre de partida suman el tramo desde el cursor, con los
   huecos que cruzan el inicio de la partida contados solo desde que esta empezó. La primera muestra en
@@ -1273,11 +1278,11 @@ ni avisa.
   pasada). Un fallo **no** mueve `lastSuccessAt`: no poder comprobar un directo no ha
   parado ninguna partida.
 - **Idioma de la emisión.** La norma de `/reglas` exige que más del 50 % sea hablado en español (issue 272) y la inscripción en modo streamers lo anuncia antes de inscribirse. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mide el idioma, así que un directo en otro idioma no deja la partida sin verificar ni genera alerta nueva.
-- **Título de la emisión.** La norma de `/reglas` exige `#LaLigaHispana` en el título (issue 283) y recomienda el comando `!laligahispana` en el chat del canal. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mira el título en Twitch ni en Kick (usa la categoría) y en YouTube lo usa solo como señal del juego, así que un título sin el hashtag no deja la partida sin verificar ni genera alerta nueva.
-- **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo y,
-  en Twitch/Kick, con la categoría del juego), no sanciona a nadie y no publica la evidencia en la web
+- **Título de la emisión.** La norma de `/reglas` exige `#LaLigaHispana` en el título (issue 283) y recomienda el comando `!laligahispana` en el chat del canal. Es una comprobación de la organización al revisar el directo o el VOD: la evidencia automática no mira ni la categoría ni el título en ninguna plataforma, así que un título sin el hashtag no deja la partida sin verificar ni genera alerta nueva.
+- **Lo que no hace.** No prueba que la partida concreta se viera (solo que el canal estaba en directo,
+  sin exigir categoría ni título), no sanciona a nadie y no publica la evidencia en la web
   pública. La consecuencia automática es la exclusión de la partida si el tiempo total sin emitir supera
-  el margen o si falta la señal del juego en Twitch/Kick; la prueba real es el VOD o la revisión manual.
+  el margen o si nunca se le vio en directo; la prueba real es el VOD o la revisión manual.
 
 ## Pool de mapas
 
@@ -1311,15 +1316,16 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
 
 | Paso | Cuándo | Qué hace |
 |---|---|---|
-| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea el premio del día por tipo y sortea la desventaja |
-| `applyObjectBlocks()` | Acto seguido | Marca `Match.excludedByAwardId` en las partidas de la ventana abierta |
-| `autoFulfillObjectAwards()` | Acto seguido, antes de decidir el recálculo | Cierra el premio cuya primera partida posterior cumple la desventaja con los hechos del resumen |
+| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea los premios que falten por tipo, día UTC y jugador (sin desventaja activa: `heldSince = null`) y sortea la desventaja. Recorre toda la ventana de la edición: reparte retroactivamente los premios que falten sin tocar los existentes |
+| `applyObjectBlocks()` | Acto seguido | Marca `Match.excludedByAwardId` en las partidas de la ventana con desventaja activa (`heldSince` informado y `exitedAt` a `null`); un premio ganado sin lanzar no marca nada |
+| `autoFulfillObjectAwards()` | Acto seguido, antes de decidir el recálculo | Cierra el premio con desventaja activa cuya primera partida posterior cumple la desventaja con los hechos del resumen; un ganado sin lanzar no se revisa |
 | Privados del premio | Tras el aviso a `#objetos` | Manda al portador el objeto, la desventaja y el comando, y deja su estado en `ObjectNotice` |
 
 - **El orden importa.** El cumplimiento va **después** de marcar las ventanas (lee las
   partidas excluidas, que son las candidatas) y **después** del resumen de partida
   (necesita los hechos de la misma pasada). Si cierra algo, fuerza el recálculo:
-  desbloquea partidas y la clasificación cambia en esa misma pasada.
+  desbloquea partidas y la clasificación cambia en esa misma pasada. Crear un premio
+  no bloquea ninguna partida mientras no se lance.
 - **Una partida sin resumen detiene la evaluación** de ese objeto, y no se mira ninguna
   posterior: una anterior sin datos podría cumplir la desventaja y cerrar sobre una
   posterior la dejaría excluida para siempre. La partida sin resumen suele ser un 404
@@ -1327,6 +1333,16 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
   a propósito.
 - **Respaldo manual.** `/admin/objetos` conserva el cumplimiento manual para esos casos
   (y para corregir). Su aviso sale al canal `#objetos` igual que el automático.
+- **Alta manual por rendición.** Excepción revisada a mano solo para `RELIQUIA` y
+  `MONUMENTO`: si el rival se rinde con 5 minutos o menos para la maravilla o 3
+  minutos o menos para la victoria sagrada, el jugador lo pide por el canal del evento
+  en Discord o por privado, un admin revisa el VOD (que debe seguir disponible en la
+  plataforma) y lo otorga desde `/admin/objetos` (`grantObjectAwardAction`, con
+  `kind` y `matchId`). No es automático y `MONEDA` no se ve afectada. Deja el premio
+  con `holderId = winnerId` y `heldSince = null` (ganar no aplica la desventaja),
+  avisa por `#objetos` y por privado y recalcula como el worker; `applyObjectBlocks()`
+  no marca nada hasta que se lance. Si ese jugador ya tiene ese `(tipo, día UTC)`, el
+  servicio lo rechaza (otro jugador sí puede recibir ese mismo tipo ese día).
 - **Dónde mirar**: `objectsFulfilled` y `objectsBlocked` en el resumen de `npm run sync`
   y en `Setting["sync.lastRun"]`, y los avisos `[sync] Objetos: … desventaja(s)
   cumplida(s) con el summary` y `… privado(s) de premio enviado(s)`. Un fallo de
@@ -1376,13 +1392,28 @@ conserva el mismo lanzamiento como respaldo.
   consultas del lanzamiento. Los avisos que también van en `waitUntil` (inscripción
   aceptada y actuaciones) usan el mismo *hold*.
 - **El orden que no se puede cambiar**: `throwObject()` → `applyObjectBlocks()` →
-  `recomputeScores()`. La ventana del portador nuevo tiene que estar escrita antes del
+  `recomputeScores()`. La desventaja activa nueva (la del receptor si no se devuelve, o
+  la del lanzador si se devuelve y no la tenía) tiene que estar escrita antes del
   recálculo.
+- **Objeto y objetivo claros.** La opción `objeto` muestra siempre tipo y desventaja
+  y, si dos premios comparten rótulo, añade el día UTC o un prefijo estable del id. Lista
+  todos los premios lanzables del portador, hasta el máximo de 25 opciones de Discord.
+  La opción `objetivo`
+  **no oculta** a los bloqueados: los deja al final con el motivo
+  (`— no puede: ya tiene una desventaja activa de este tipo`, `— ya recibió uno de este tipo hoy` o
+  `— ya le lanzaste este objeto hoy`).
+- **Bloqueo antes del borrador.** Al ejecutar el comando se comprueban los bloqueos del
+  receptor con `readObjectThrowBlockers()` y `diagnoseThrowBlock()`; si está bloqueado,
+  el bot contesta en el acto con el motivo exacto (texto efímero) sin crear
+  `ObjectDraft`. Si falta elegir `objeto` u `objetivo`, el bot pide elegirlo; si el
+  cliente no muestra la opción `objeto`, el comando está registrado con una versión
+  antigua: hay que volver a ejecutar `npm run discord:commands` y esperar la
+  propagación.
 - **La frescura** no espera a la pasada del worker: la confirmación vacía la caché
   pública del isolate y revalida `/`, el layout público y `/admin/objetos`; el overlay
   lee directo y sondea cada 30 s.
-- **Si falla**, el mensaje dice el motivo y el borrador vuelve a quedar vivo; el objeto
-  no se toca.
+- **Si falla**, el mensaje dice el motivo exacto (incluido el bloqueo concreto de
+  `throwObject()`) y el borrador vuelve a quedar vivo; el objeto no se toca.
 
 ### Privados de los objetos
 
@@ -1416,7 +1447,7 @@ Por orden, y el 1 **antes** de desplegar el código:
 | 2 | **Registro del comando**: `npm run discord:commands` | Devuelve `lanzar-objeto` |
 | 3 | **Scope del bot**: `applications.commands` en la invitación | El comando aparece en el servidor y en el privado del bot |
 | 4 | **Propagación**: esperar hasta una hora | `/lanzar-objeto` autocompleta `objeto` y `objetivo` |
-| 5 | **Privados**: con un premio pendiente, el portador lo recibe | `ObjectNotice` en `SENT` con su `messageId` |
+| 5 | **Privados**: con un premio nuevo, el portador lo recibe | `ObjectNotice` en `SENT` con su `messageId` |
 | 6 | **Prueba E2E** (checklist de abajo) | Un lanzamiento real cierra el flujo completo |
 | 7 | **Objetos pendientes anteriores al despliegue**: cerrarlos a mano | El panel los enseña y `fulfillObjectAction` los cierra |
 
@@ -1425,7 +1456,9 @@ Por orden, y el 1 **antes** de desplegar el código:
 Lo que no se puede automatizar, porque es la interacción real con Discord:
 
 1. En el **servidor**, `/lanzar-objeto` con un portador que tenga objeto: aparecen las
-   dos opciones con autocompletado y la `objeto` enseña tipo y desventaja.
+   dos opciones con autocompletado, la `objeto` enseña tipo y desventaja (con día UTC o
+   prefijo del id si hay dos iguales) y la `objetivo` anota a los bloqueados con el
+   motivo al final. Si falta la opción `objeto`, ejecutar `npm run discord:commands`.
 2. En el **privado del bot**, el mismo comando: aparece y funciona igual.
 3. Elegir un objetivo y confirmar que la respuesta efímera lleva el aviso de
    definitivo, la desventaja y los dos botones.
@@ -1445,9 +1478,12 @@ Lo que no se puede automatizar, porque es la interacción real con Discord:
 10. Pulsar el botón desde **otra cuenta** (reenviando el privado): dice que no es suyo.
 11. Con un objeto **perdido** (devuelto antes), comprobar que no aparece en el
     autocompletado; forzando el valor, la confirmación contesta el motivo.
-12. Lanzar el mismo objeto desde el **panel** (respaldo) y comprobar que llegan los
+12. Con un objetivo **bloqueado** (ya tiene una desventaja activa de ese tipo o recibió
+    hoy uno del mismo tipo, o ya recibió este objeto hoy), elegirlo en `objetivo`: el bot responde en el
+    acto con el motivo exacto y no aparece el borrador ni los botones.
+13. Lanzar el mismo objeto desde el **panel** (respaldo) y comprobar que llegan los
     mismos dos privados que por el comando y que `ObjectNotice` queda igual.
-13. Reenviar un privado desde el panel y comprobar que llega otro mensaje y que
+14. Reenviar un privado desde el panel y comprobar que llega otro mensaje y que
     `ObjectNotice` se actualiza.
 
 ## Resumen de partida
@@ -1464,8 +1500,9 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
 | Petición | Una por partida a `…/players/{profileId}/games/{gameId}/summary?camelize=true`, con el `User-Agent` del proyecto |
 | Partidas por pasada | **10** (`SUMMARY_MAX_PER_RUN`; `AOE4WORLD_SUMMARY_MAX_PER_RUN`) |
 | Ritmo | **2 s** entre peticiones (`AOE4WORLD_SUMMARY_MIN_INTERVAL_MS`) |
-| Orden | Primero los **portadores de un objeto pendiente**; dentro de cada grupo, de la partida **más nueva a la más vieja**, con el histórico rellenándose por detrás |
+| Orden | Primero los **portadores con una desventaja activa**; dentro de cada grupo, de la partida **más nueva a la más vieja**, con el histórico rellenándose por detrás |
 | Reintento | Un fallo se reintenta pasada **1 h** (`AOE4WORLD_SUMMARY_RETRY_DELAY_MS`) |
+| Gracia del 404 | **2 h** (`SUMMARY_MISSING_GRACE_MS`, constante y no variable de entorno): un 404 de una partida más reciente se trata como fallo y se reintenta; pasada esa edad es concluyente |
 | Ventana de revisión | **24 h** (`AOE4WORLD_SUMMARY_REVIEW_WINDOW_HOURS`): pasada esa edad sin respuesta concluyente, la partida deja de pedirse y se avisa de que quedó **sin revisar** |
 | Columnas | Las siete métricas del resumen (`apm` … `mountedVillagersLost`), `winReason`, `summaryAnomalies`, `summaryObjectFacts` y las dos marcas de control (ver [`MODELO-DATOS.md`](./MODELO-DATOS.md)) |
 
@@ -1473,17 +1510,22 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   un jugador que no tenga el historial cerrado. El filtro `historyPublic is distinct from false` deja
   pasar el "sin comprobar" y descarta a quien consta que no publica partidas.
 - **La prioridad de los portadores** (issue 284): la consulta marca con un `exists` sobre `ObjectAward`
-  las partidas de quien porta un objeto pendiente **que empezaron después de que le llegara**, y el
-  planificador las pone delante. Sin el resumen de su partida no se puede cerrar la desventaja, y
-  mientras siga abierta sus victorias no cobran los puntos de victoria. Solo
+  las partidas de quien tiene una **desventaja activa** (`heldSince` informado y `exitedAt` a `null`)
+  **que empezaron después de que le llegara**, y el planificador las pone delante. Un objeto ganado
+  sin lanzar (`heldSince` a `null`) no entra en la prioridad. Sin el resumen de su partida no se puede
+  cerrar la desventaja, y mientras siga activa sus victorias no cobran los puntos de victoria. Solo
   **reordena**: el presupuesto y la ventana de revisión siguen siendo los mismos.
-- **Dos marcas, dos significados**: `summaryCheckedAt` es una respuesta **concluyente** (200 o 404) y
-  saca la partida de la cola para siempre; `summaryLastAttemptAt` es **cualquier intento** (200, 404,
-  fallo o 429) y es lo que sostiene el reintento de una hora y la detección de lo no revisado. `null` en
-  la primera = nunca se resolvió; `null` en la segunda = nunca se intentó.
-- **Un `404` es concluyente**: la partida no tiene resumen, se apunta en las dos marcas y no se vuelve a
-  preguntar. Un fallo de red, un `5xx` o un `200` ilegible **no escriben métricas** —solo
-  `summaryLastAttemptAt`—, así que la partida vuelve a la cola pasada la hora: no saber no es "no hay".
+- **Dos marcas, dos significados**: `summaryCheckedAt` es una respuesta **concluyente** (200 o 404
+  pasado el margen de publicación) y saca la partida de la cola para siempre; `summaryLastAttemptAt` es
+  **cualquier intento** (200, 404, fallo o 429) y es lo que sostiene el reintento de una hora y la
+  detección de lo no revisado. `null` en la primera = nunca se resolvió; `null` en la segunda = nunca se
+  intentó.
+- **Un `404` solo es concluyente pasada la gracia**: si la partida terminó hace menos de 2 h
+  (`SUMMARY_MISSING_GRACE_MS`), un 404 se trata como un fallo reintentable: se apunta solo
+  `summaryLastAttemptAt` y se vuelve a pedir pasada la hora. Pasadas las 2 h, el 404 se apunta en las dos
+  marcas y no se vuelve a preguntar. Un fallo de red, un `5xx` o un `200` ilegible **no escriben
+  métricas** —solo `summaryLastAttemptAt`—, así que la partida vuelve a la cola pasada la hora: no saber
+  no es "no hay".
 - **Un `429` corta la pasada.** No es un bache: es AoE4World pidiendo bajar el ritmo, así que se apunta
   el intento, se deja el resto de la cola para la pasada siguiente y se avisa en el rastro
   (`summariesError`). Seguir pidiendo sería la peor respuesta posible.
@@ -1497,13 +1539,16 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   `ansioso` (ver [`OBJETIVOS.md`](./OBJETIVOS.md#logros-cobra-quien-cumple)). `winReason`, que se guarda
   literal y sin enum, sigue ese mismo criterio: `null` = no hay resumen o el payload no lo traía.
 - **`summaryAnomalies`** guarda la evidencia compacta para las alertas (si el `buildOrder` se pudo leer,
-  el primer aldeano y los dos tramos sin progreso). No sustituye a las métricas ni se escribe nunca sin
-  un 200: es un resumen de cuatro datos, no el payload.
+  el primer aldeano y los dos tramos sin subida), **versionada** (`version: 2`). No sustituye a las
+  métricas ni se escribe nunca sin un 200: es un resumen compacto, no el payload. Las filas antiguas
+  (sin versión 2) se rellenan con `npm run backfill:summary-anomalies` (o `-- --dry-run` para ver qué
+  haría sin escribir); el script pide el resumen con el mismo ritmo y config que el worker y solo toca
+  `summaryAnomalies`.
 - **`summaryObjectFacts`** guarda la evidencia compacta para el **cumplimiento automático de las
   desventajas de objeto** (issue 284): centros urbanos construidos y destruidos, fuertes, murallas,
   unidades de monasterio, barcos pesqueros, unidades de combate y recogidas de reliquia, versionada. Se escribe en el
   mismo `update` que las métricas; en un 404 o en un fallo **no se escribe**, así que una partida sin
-  resumen deja el objeto pendiente en vez de darlo por cumplido. La forma y las reglas están en
+  resumen deja la desventaja activa sin cerrar en vez de darla por cumplida. La forma y las reglas están en
   [`OBJETOS.md`](./OBJETOS.md#cumplimiento-automático).
 - Con `AOE4WORLD_MOCK=1` **no sale a la red**: se sirve una fixture determinista por partida, con la
   misma forma que el resumen de verdad (series incluidas), para que los lectores, los objetivos y las
@@ -1899,9 +1944,10 @@ npm run verify:overlay-api   # solo lectura, contra DATABASE_URL
 
 Comprueba que los lectores de `src/lib/overlay-api.ts` —los mismos que sirven `/api/v0`— coinciden
 con la base: participantes aprobados y su orden, catálogo activo con puntos y `max_progreso`, vecinos
-de la clasificación, reparto de puntos, `rango`, `racha`, el feed de `ObjectiveProgressEvent` con y
-sin `desde`, y la coherencia entre `ObjectiveProgressState` y su último evento. **No escribe ni borra
-nada.**
+de la clasificación, reparto de puntos, `rango`, `racha`, la foto actual de `eventos_objetivos`
+reconciliada con `ObjectiveProgressState` (con y sin `desde`, que se ignora), el feed de `/eventos`
+filtrado por estado vigente y la coherencia entre `ObjectiveProgressState` y su último evento. **No
+escribe ni borra nada.**
 
 ### Medidas de AoE4World
 
@@ -1945,7 +1991,7 @@ npm run db:security -- --check   # comprueba RLS; aplica con db:security si sale
 npm run countries:seed           # publica la lista de países del formulario
 npm run db:window                # publica la ventana de fechas del torneo (recomendado)
 npm run alerts:cutoffs           # deriva los cortes de división de la condición de equipo
-npm run backfill:objective-leads # reconstruye el historial de liderazgos de la edición
+npm run backfill:objective-leads # herramienta manual: reconstruye el historial de liderazgos de la edición
 npm run db:cron                  # programa el reloj cada minuto
 ```
 
@@ -1963,10 +2009,12 @@ npm run db:cron                  # programa el reloj cada minuto
 - `alerts:cutoffs` deriva los cortes de división de la condición de equipo. Sin ellos la condición no
   se aplica (las partidas de equipo cuentan) y el rastro del recálculo lo avisa: no rompe nada, pero
   el torneo puntuaría de más.
-- `backfill:objective-leads` solo hace falta al desplegar el registro de liderazgos (`ObjectiveLeadEvent`)
-  con una edición ya jugada: reconstruye la secuencia de pérdidas y ganancias desde las partidas
-  contadas, con el `finishedAt` de cada partida. Es idempotente, toma el cerrojo del recálculo y
-  `-- --dry-run` lo enseña sin escribir. Si la edición empieza después del despliegue, no hace falta.
+- `backfill:objective-leads` es una herramienta manual para reconstruir el historial de liderazgos
+  (`ObjectiveLeadEvent`) de la edición desde las partidas contadas, con el `finishedAt` de cada
+  partida. Es idempotente, toma el cerrojo del recálculo y `-- --dry-run` lo enseña sin escribir.
+  Ya no hace falta ejecutarlo al desplegar: el motor reconstruye solo la edición activa cuando cambia
+  `OBJECTIVE_LEAD_HISTORY_VERSION` o la edición (marca en `Setting["scoring.objectiveLeadHistory"]`)
+  y `SCORING_CACHE_VERSION` fuerza el recálculo tras el despliegue aunque no haya partidas nuevas.
 - Variables del panel: las `NEXT_PUBLIC_*` y los secretos de servidor en las dos listas de build, y
   `YOUTUBE_API_KEY` y las de Discord en los dos sitios (Worker y build). Detalle en
   [`docs/DESPLIEGUE.md`](./DESPLIEGUE.md#variables-los-dos-sitios-del-panel).

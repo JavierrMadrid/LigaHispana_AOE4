@@ -26,7 +26,11 @@ import { DivisionIcon, divisionLabel } from "@/components/division-icon";
 import { LeagueIcon, rankLevelToLeague } from "@/components/league-icon";
 import { ObjectiveIcon } from "@/components/objective-icon";
 import { ObjectIcon } from "@/components/object-icon";
-import { OBJECT_CATALOG, objectPenaltyText } from "@/lib/objects";
+import {
+  OBJECT_CATALOG,
+  objectBadgeDescription,
+  objectPenaltyText,
+} from "@/lib/objects";
 import { countryFlagUrl } from "@/lib/flag";
 import { normalizeSearchText as normalize } from "@/lib/format";
 import { HomeDivisionFilter } from "@/components/home-division-filter";
@@ -83,37 +87,126 @@ export function HomePlayerChannels({
   );
 }
 
+type StandingObject = StandingRow["objects"][number];
+
+type ObjectBadgeEntry =
+  | {
+      role: "disadvantage";
+      kind: StandingObject["kind"];
+      origin: StandingObject["origin"];
+      penaltyId: string | null;
+      count: 1;
+    }
+  | {
+      role: "throwable";
+      kind: StandingObject["kind"];
+      origin: "won";
+      penaltyId: string | null;
+      count: number;
+    };
+
+/**
+ * Agrupa los lanzables del mismo tipo **y la misma desventaja** en una sola entrada
+ * con contador.
+ *
+ * Dos lanzables del mismo tipo con desventajas distintas (p. ej. dos monedas ganadas
+ * con desventajas diferentes) salen en iconos separados, cada uno con la suya: solo
+ * se acumula lo que comparte tipo y desventaja. Así, del mismo tipo puede haber varios
+ * grupos, cada uno con su propio contador si repite.
+ *
+ * Las desventajas activas se quedan una a una: las reglas impiden acumular dos
+ * del mismo tipo, y cada una describe su propia desventaja. Los grupos conservan
+ * el orden en que aparece su primer lanzable, y las desventajas mantienen su sitio.
+ */
+function groupObjectBadges(objects: StandingRow["objects"]): ObjectBadgeEntry[] {
+  const entries: ObjectBadgeEntry[] = [];
+  const throwables = new Map<string, Extract<ObjectBadgeEntry, { role: "throwable" }>>();
+
+  for (const badge of objects) {
+    if (badge.role === "throwable") {
+      const key = `${badge.kind}\0${badge.penaltyId ?? ""}`;
+      const existing = throwables.get(key);
+      if (existing) {
+        existing.count += 1;
+        continue;
+      }
+      const entry: Extract<ObjectBadgeEntry, { role: "throwable" }> = {
+        role: "throwable",
+        kind: badge.kind,
+        origin: "won",
+        penaltyId: badge.penaltyId,
+        count: 1,
+      };
+      throwables.set(key, entry);
+      entries.push(entry);
+    } else {
+      entries.push({
+        role: "disadvantage",
+        kind: badge.kind,
+        origin: badge.origin,
+        penaltyId: badge.penaltyId,
+        count: 1,
+      });
+    }
+  }
+
+  return entries;
+}
+
 /**
  * Los objetos activos de un jugador, junto a su nombre.
  *
  * El glifo es decorativo: el sentido lo llevan el `title` y el `sr-only`, que
- * nombran el objeto y separan los dos papeles con palabras, no solo con color. Un
- * objeto lanzable va en el tono secundario; una desventaja activa, en rojo y con
- * la desventaja que arrastra, para que se lea al pasar el puntero. Sin objetos no
- * se pinta nada: ni hueco ni marcador.
+ * redacta `objectBadgeDescription()` con el nombre, el papel, el origen, la
+ * desventaja concreta y, si hay varios lanzables del mismo tipo y desventaja, el
+ * contador, no solo con color. El color va por papel: rojo si la desventaja está
+ * activa (recibida o devuelta) y verde si el objeto está pendiente de lanzar. Los
+ * lanzables del mismo tipo y la misma desventaja se agrupan en un icono con un
+ * contador `×N` abajo a la derecha; si el mismo tipo tiene desventajas distintas,
+ * salen en iconos separados, cada uno con la suya. Las desventajas salen una a una.
+ * La fila envuelve en varias líneas si hace falta. Sin objetos no se pinta nada.
  */
 function ObjectBadges({ objects }: { objects: StandingRow["objects"] }) {
   if (!objects.length) return null;
+  const entries = groupObjectBadges(objects);
   return (
     <span className="home-objects">
-      {objects.map((badge) => {
-        const object = OBJECT_CATALOG[badge.kind];
-        const penalty =
-          badge.role === "disadvantage" && badge.penaltyId
-            ? objectPenaltyText(badge.kind, badge.penaltyId)
-            : null;
-        const text =
-          badge.role === "throwable"
-            ? `${object.name}: puede lanzarse`
-            : `${object.name}: desventaja activa.${penalty ? ` ${penalty}` : ""}`;
+      {entries.map((entry, index) => {
+        const object = OBJECT_CATALOG[entry.kind];
+        const penaltyText = entry.penaltyId
+          ? objectPenaltyText(entry.kind, entry.penaltyId)
+          : null;
+        const text = objectBadgeDescription(
+          entry.role === "throwable"
+            ? {
+                name: object.name,
+                role: "throwable",
+                origin: "won",
+                penaltyText,
+                count: entry.count,
+              }
+            : {
+                name: object.name,
+                role: "disadvantage",
+                origin: entry.origin,
+                penaltyText,
+              },
+        );
         return (
           <span
-            key={badge.kind}
+            key={`${entry.kind}-${entry.role}-${index}`}
             className="home-object"
-            data-role={badge.role}
+            data-role={entry.role}
+            data-origin={entry.origin}
+            data-count={entry.count > 1 ? entry.count : undefined}
             title={text}
           >
-            <ObjectIcon kind={badge.kind} className="home-object-icon" />
+            <ObjectIcon kind={entry.kind} className="home-object-icon" />
+            {entry.count > 1 ? (
+              <span className="home-object-count" aria-hidden="true">
+                ×{entry.count}
+              </span>
+            ) : null}
             <span className="sr-only">{text}</span>
           </span>
         );
@@ -808,6 +901,57 @@ export function HomeStandings({
                           ) : (
                             <p>Todavía no posee objetivos especiales.</p>
                           )}
+                          {row.eventBonus.awards.length > 0 ? (
+                            <div className="home-event-bonus">
+                              <h4>
+                                Bono de eventos{" "}
+                                <span>
+                                  (+{number(row.eventBonus.total)} pts)
+                                </span>
+                              </h4>
+                              <ul className="home-event-bonus-list">
+                                {row.eventBonus.awards.map((award) => (
+                                  <li
+                                    key={award.eventId}
+                                    className="home-event-bonus-award"
+                                  >
+                                    <span className="home-event-bonus-name">
+                                      {award.name}
+                                    </span>
+                                    <span
+                                      aria-hidden="true"
+                                      className="home-event-bonus-sep"
+                                    >
+                                      ·
+                                    </span>
+                                    <span className="home-event-bonus-meta">
+                                      x{award.multiplier}
+                                    </span>
+                                    <span
+                                      aria-hidden="true"
+                                      className="home-event-bonus-sep"
+                                    >
+                                      ·
+                                    </span>
+                                    <span className="home-event-bonus-meta">
+                                      {award.wins === 1
+                                        ? "1 victoria"
+                                        : `${award.wins} victorias`}
+                                    </span>
+                                    <span
+                                      aria-hidden="true"
+                                      className="home-event-bonus-sep"
+                                    >
+                                      ·
+                                    </span>
+                                    <span className="home-event-bonus-points">
+                                      +{number(award.points)}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ) : null}
                         </div>
                       </td>
                     </motion.tr>

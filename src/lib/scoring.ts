@@ -17,7 +17,10 @@ import {
 } from "@/lib/edition-events";
 import { isRecord } from "@/lib/json";
 import { reconcileObjectiveEvents } from "@/lib/objective-events";
-import { reconcileObjectiveLeadEvents } from "@/lib/objective-leads";
+import {
+  reconcileObjectiveLeadEvents,
+  rebuildObjectiveLeadHistoryIfNeeded,
+} from "@/lib/objective-leads";
 import { reconcileObjectiveProgress } from "@/lib/objective-progress-events";
 import { DEACTIVATABLE_PLAYER_STATUSES } from "@/lib/player-status";
 import {
@@ -179,9 +182,17 @@ export const LEGACY_RULESET_VERSION = 3;
  * (`Match.streamExcludedAt`) ya no puede contar, así que el valor vigente en
  * `Setting["scoring.lastRun"]` pudo correr con el predicado anterior. Sin el
  * salto, el primer pase podría saltarse el recálculo y la exclusión no se
- * aplicaría.
+ * aplicaría. La **v7** es por el avance de racha de `imbatible` y `ansioso`:
+ * ahora el progreso usa la racha actual, así que hay que forzar un recálculo que
+ * reescriba el snapshot y el estado de progreso sin esperar a la siguiente partida.
+ * La **v8** es por la reconstrucción versionada del historial de liderazgos
+ * (`ObjectiveLeadEvent`) tras cambiar el desempate de los objetivos: sin el salto el
+ * worker podría saltarse el recálculo y la marca de versión no se comprobaría hasta
+ * la siguiente partida. La **v9** es por el tope dinámico de `imparable` (los días
+ * de la ventana en vez de 14 fijos): hay que forzar el recálculo tras desplegar
+ * para reescribir los puntos, el snapshot y el progreso del objetivo.
  */
-export const SCORING_CACHE_VERSION = 6;
+export const SCORING_CACHE_VERSION = 9;
 
 /**
  * Etiqueta de la regla activa; aparece en `breakdown` y en la vista pública.
@@ -234,7 +245,13 @@ export type ScoringRuleset = {
   pointsPerWin: number;
   /** ¿Las partidas con civ aleatoria cuentan para los objetivos de civilización? */
   countRandomizedCivs: boolean;
-  /** Puntos de cada objetivo por id; los que no aparecen usan los suyos. */
+  /**
+   * Puntos de cada objetivo por id; los que no aparecen usan los suyos.
+   *
+   * Dos ids se guardan pero **se ignoran** al calcular: `victorias` vale siempre
+   * `pointsPerWin` y `imparable` tiene el tope derivado de los días de `window`
+   * (ver `effectiveObjectivePoints()`). No hay un override que los mueva.
+   */
   objectives: Record<string, number>;
   /**
    * Ids del catálogo de objetivos **desactivados** por la organización.
@@ -398,10 +415,11 @@ export function mergeRuleset(stored: unknown): RulesetMergeResult {
         if (parsed === null) {
           warnings.push(`objectives["${id}"] no es un entero positivo: ${JSON.stringify(raw)}`);
         } else {
-          // `victorias` se guarda como cualquier otro, pero el motor **no lo lee**:
-          // su valor por victoria es `pointsPerWin` (ver `computeObjectives`), así que
-          // un documento con `objectives["victorias"]` retocado a mano no cambia lo
-          // que se cobra ni se avisa de nada: no hay nada que arreglar.
+          // `victorias` e `imparable` se guardan como cualquier otro, pero el motor
+          // **no los lee**: el precio por victoria es `pointsPerWin` y el tope de
+          // `imparable` son los días de `window` (ver `effectiveObjectivePoints`),
+          // así que un documento con esos ids retocado a mano no cambia lo que se
+          // cobra ni se avisa de nada: no hay nada que arreglar.
           ruleset.objectives[id] = parsed;
         }
       }
@@ -1696,7 +1714,21 @@ export async function recomputeScores(): Promise<RecomputeScoresResult> {
       // de poseedor se anotan en cada recálculo, con el instante del pase, porque lo
       // que cuenta no es quién la posee al final sino cuándo la ganó y cuándo la
       // perdió cada uno. Y no escribe nada mientras no cambie ningún poseedor.
-      await reconcileObjectiveLeadEvents(tx, ruleset, objectives.awarded);
+      //
+      // Antes de eso, si la versión del historial o la edición activa no están al
+      // día, se reconstruye entera la secuencia desde las partidas: un cambio de
+      // reglas o de desempate deja falsos cambios de poseedor en el registro
+      // append-only, y la reconciliación normal solo sabría anexar otro encima.
+      const leadHistory = await rebuildObjectiveLeadHistoryIfNeeded(
+        tx,
+        ruleset,
+        objectiveData.rows,
+        mapPool,
+      );
+
+      if (!leadHistory.rebuilt) {
+        await reconcileObjectiveLeadEvents(tx, ruleset, objectives.awarded);
+      }
 
       // Y el progreso de los objetivos, que es lo que alimenta el overlay: el estado
       // interno de la edición y el feed `append-only` de avances, cumplimientos y

@@ -33,6 +33,17 @@ const OBJECTIVE_POINTS_FIELD_PREFIX = "objectivePoints.";
  */
 const VICTORIAS_ID = "victorias";
 
+/**
+ * El objetivo que paga un punto por día natural jugado, con tope en la duración de la
+ * ventana del torneo.
+ *
+ * Va como literal, y no importado de `@/lib/objectives`, por lo mismo que `VICTORIAS_ID`.
+ * No lleva campo de puntos propio: su tope es derivado —los días de la ventana, que el
+ * servidor pasa ya calculados en `objective.points`—, y el servidor descarta un
+ * `objectivePoints.imparable` que le llegue (ver `actions.ts`).
+ */
+const IMPARABLE_ID = "imparable";
+
 /** Una familia de ladder que puede puntuar, con su nombre para la pantalla. */
 export type ModeOption = { value: string; label: string };
 
@@ -47,7 +58,8 @@ export type ObjectiveOption = {
    *
    * Los que cobran por unidad no tienen campo de puntos editable: su importe sale del
    * catálogo (`pointsPerUnit` por unidad, con tope en `target`) y un override del
-   * ruleset no lo cambiaría.
+   * ruleset no lo cambiaría. Lo mismo pasa con `imparable`, cuyo tope sale de la
+   * duración de la ventana (ver `IMPARABLE_ID`).
    */
   pointsPerUnit: number | null;
   /** Umbral del logro, para el texto del tope; `null` en las competiciones. */
@@ -139,6 +151,10 @@ type RulesetFormStateProps = Omit<RulesetFormProps, "locked">;
  * Los puntos por objetivo son opcionales: cada fila trae el valor actual y
  * vaciarla deja el que ya tenía. La acción lo trata así a propósito, para que
  * este formulario no pueda borrar un ajuste por no mencionarlo.
+ *
+ * `victorias` e `imparable` no traen campo de puntos: el primero lo paga «Puntos por
+ * victoria» y el segundo es un tope derivado de la duración del torneo. La fila enseña
+ * su lectura en su lugar y el campo no viaja.
  *
  * Todo lo que se edita aquí es estado del cliente que **nace** de lo que manda el
  * servidor: puntos, familias y objetivos activos. Cuando el servidor manda algo
@@ -246,7 +262,7 @@ function EditableRulesetForm({
       <SectionCard
         level={2}
         title="Objetivos"
-        description="Apagar un objetivo deja de repartir sus puntos; una cifra vacía mantiene la que ya tenía. Los que pagan por unidad enseñan su reparto y no se editan aquí."
+        description="Apagar un objetivo deja de repartir sus puntos; una cifra vacía mantiene la que ya tenía. Los que pagan por unidad enseñan su reparto y no se editan aquí; el tope de Imparable sale de la duración del torneo."
       >
         <fieldset>
           <legend className="sr-only">Objetivos y sus puntos</legend>
@@ -290,6 +306,11 @@ function EditableRulesetForm({
                           {objective.id === VICTORIAS_ID ? (
                             <span className="text-xs text-muted">
                               Lo paga «Puntos por victoria»
+                            </span>
+                          ) : objective.id === IMPARABLE_ID ? (
+                            <span className="text-xs text-muted">
+                              Tope según la duración del torneo: {objective.points}{" "}
+                              {objective.points === 1 ? "día" : "días"} · 1 punto por día
                             </span>
                           ) : objective.pointsPerUnit !== null ? (
                             <span className="text-xs text-muted">

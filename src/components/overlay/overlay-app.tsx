@@ -13,7 +13,11 @@ import type {
   OverlayObjetoActivo,
   OverlayObjetoEvento,
 } from "@/lib/overlay-api";
-import { OBJECT_CATALOG, OBJECT_KINDS } from "@/lib/objects";
+import {
+  OBJECT_CATALOG,
+  OBJECT_KINDS,
+  objectBadgeDescription,
+} from "@/lib/objects";
 import { countryFlagUrl } from "@/lib/flag";
 import {
   overlayEventCompleted,
@@ -490,13 +494,84 @@ function RankingRow({
   );
 }
 
+type OverlayObjetoEntry =
+  | {
+      rol: "desventaja";
+      objeto: OverlayObjetoActivo["objeto"];
+      origen: OverlayObjetoActivo["origen"];
+      desventaja: string;
+      count: 1;
+    }
+  | {
+      rol: "lanzable";
+      objeto: OverlayObjetoActivo["objeto"];
+      origen: "ganado";
+      desventaja: string;
+      count: number;
+    };
+
+/**
+ * Agrupa los objetos lanzables del mismo tipo **y la misma desventaja** en una sola
+ * entrada con contador.
+ *
+ * Dos lanzables del mismo tipo con desventajas distintas salen en iconos separados,
+ * cada uno con la suya: solo se acumula lo que comparte tipo y desventaja. Así, del
+ * mismo tipo puede haber varios grupos, cada uno con su propio contador si repite.
+ * Los grupos conservan el orden en que aparece su primer lanzable.
+ *
+ * Las desventajas activas se quedan una a una, igual que en la web: las reglas
+ * impiden acumular dos del mismo tipo y cada una lleva su propia desventaja.
+ */
+function groupOverlayObjetos(
+  objetos: readonly OverlayObjetoActivo[],
+): OverlayObjetoEntry[] {
+  const entries: OverlayObjetoEntry[] = [];
+  const throwables = new Map<string, Extract<OverlayObjetoEntry, { rol: "lanzable" }>>();
+
+  for (const item of objetos) {
+    if (item.rol === "lanzable") {
+      const key = `${item.objeto}\0${item.desventaja}`;
+      const existing = throwables.get(key);
+      if (existing) {
+        existing.count += 1;
+        continue;
+      }
+      const entry: Extract<OverlayObjetoEntry, { rol: "lanzable" }> = {
+        rol: "lanzable",
+        objeto: item.objeto,
+        origen: "ganado",
+        desventaja: item.desventaja,
+        count: 1,
+      };
+      throwables.set(key, entry);
+      entries.push(entry);
+    } else {
+      entries.push({
+        rol: "desventaja",
+        objeto: item.objeto,
+        origen: item.origen,
+        desventaja: item.desventaja,
+        count: 1,
+      });
+    }
+  }
+
+  return entries;
+}
+
 /**
  * Los objetos activos de una fila del ranking, entre el alias y los puntos.
  *
- * El glifo es decorativo y el sentido va en el texto accesible: el nombre del
- * objeto, el papel y, en una desventaja, lo que impide. La desventaja se pinta en
- * el rojo deportivo y el lanzable en el tono secundario; la frase lo dice con
- * palabras, así que el color solo refuerza. Sin objetos no se pinta nada.
+ * El glifo es decorativo y el sentido va en el texto accesible que redacta
+ * `objectBadgeDescription()`: el nombre del objeto, el origen, el estado, la
+ * desventaja concreta y, si hay varios lanzables del mismo tipo y desventaja, el
+ * contador. El color va por papel: rojo si la desventaja está activa (recibida o
+ * devuelta) y verde si el objeto está pendiente de lanzar; la frase lo dice con
+ * palabras, así que el color solo refuerza. Los lanzables del mismo tipo y la misma
+ * desventaja se agrupan en un icono con un contador `×N` abajo a la derecha; si el
+ * mismo tipo tiene desventajas distintas, salen en iconos separados, cada uno con la
+ * suya. Las desventajas salen una a una. Si hay muchos iconos, envuelven en varias
+ * líneas y la fila crece de alto en vez de romperse. Sin objetos no se pinta nada.
  */
 function RankingObjectBadges({
   objetos,
@@ -506,24 +581,50 @@ function RankingObjectBadges({
   if (objetos.length === 0) {
     return null;
   }
+  const entries = groupOverlayObjetos(objetos);
 
   return (
-    <span className="flex shrink-0 items-center gap-0.5">
-      {objetos.map((item) => {
-        const Glifo = OBJETO_GLYPH[item.objeto] ?? Diamond;
-        const nombre = OBJETO_NOMBRE[item.objeto] ?? item.objeto;
-        const desventaja = item.rol === "desventaja";
-        const texto = desventaja
-          ? `${nombre}: desventaja activa.${item.desventaja ? ` ${item.desventaja}` : ""}`
-          : `${nombre}: puede lanzarse`;
+    <span className="flex min-w-0 max-w-[45%] flex-wrap items-center justify-end gap-0.5">
+      {entries.map((entry, index) => {
+        const Glifo = OBJETO_GLYPH[entry.objeto] ?? Diamond;
+        const nombre = OBJETO_NOMBRE[entry.objeto] ?? entry.objeto;
+        const texto = objectBadgeDescription(
+          entry.rol === "lanzable"
+            ? {
+                name: nombre,
+                role: "throwable",
+                origin: "won",
+                penaltyText: entry.desventaja || null,
+                count: entry.count,
+              }
+            : {
+                name: nombre,
+                role: "disadvantage",
+                origin: entry.origen === "ganado" ? "won" : "received",
+                penaltyText: entry.desventaja || null,
+              },
+        );
+        const tono = entry.rol === "desventaja" ? "text-loss" : "text-win";
 
         return (
           <span
-            key={item.objeto}
-            className={`flex items-center ${desventaja ? "text-loss" : "text-muted"}`}
+            key={`${entry.objeto}-${entry.rol}-${index}`}
+            className={`relative flex shrink-0 items-center ${tono} ${
+              entry.count > 1 ? "pb-1 pr-2" : ""
+            }`}
+            data-origen={entry.origen}
+            data-rol={entry.rol}
             title={texto}
           >
             <Glifo size={13} aria-hidden="true" />
+            {entry.count > 1 ? (
+              <span
+                aria-hidden="true"
+                className="absolute bottom-0 right-0 text-[8px] font-bold leading-none"
+              >
+                ×{entry.count}
+              </span>
+            ) : null}
             <span className="sr-only">{texto}</span>
           </span>
         );

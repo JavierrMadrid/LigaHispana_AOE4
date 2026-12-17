@@ -272,10 +272,16 @@ export default async function RulesPage() {
             <div className="mt-4 flex flex-col gap-3">
               <p>
                 Un <strong className="font-semibold text-foreground">objeto</strong>{" "}
-                es una carga que se gana con una victoria del día y que reparte una{" "}
+                es una carga que se gana con una victoria del día y se guarda para
+                lanzarla:{" "}
+                <strong className="font-semibold text-foreground">
+                  ganarlo no aplica la desventaja
+                </strong>
+                . El ganador lo puede lanzar a otro participante y, mientras no lo
+                haga, sus partidas puntúan con normalidad. La{" "}
                 <strong className="font-semibold text-foreground">desventaja</strong>{" "}
-                a quien lo porta. Mientras la desventaja está pendiente, las victorias
-                de quien lo porta no suman los{" "}
+                la aplica quien lo recibe al lanzarlo: desde ese momento, sus
+                victorias no suman los{" "}
                 <strong className="font-semibold text-foreground">
                   puntos del objetivo Victorias
                 </strong>{" "}
@@ -286,10 +292,27 @@ export default async function RulesPage() {
                 y para la clasificación.
               </p>
               <p>
-                Hay uno de cada tipo por{" "}
+                En la clasificación, el icono del objeto junto al nombre es{" "}
+                <strong className="font-semibold text-foreground">verde</strong> si
+                está pendiente de lanzar y{" "}
+                <strong className="font-semibold text-foreground">rojo</strong> si
+                la desventaja está activa, tanto si se recibió en un lanzamiento
+                como si se devolvió al lanzar. Los objetos ganados pendientes de
+                lanzar se acumulan y se muestran en un solo icono con un contador{" "}
+                <strong className="font-semibold text-foreground">×2</strong>,{" "}
+                <strong className="font-semibold text-foreground">×3</strong>… solo
+                si comparten tipo y desventaja; si del mismo tipo tienen desventajas
+                distintas, salen en iconos separados, cada uno con la suya. Las
+                desventajas activas no se acumulan. Se muestran todos los objetos
+                activos. El detalle del icono, al pasar el cursor o para lectores
+                de pantalla, indica el estado y la desventaja concreta.
+              </p>
+              <p>
+                Cada participante puede ganar como mucho un objeto de cada tipo por{" "}
                 <strong className="font-semibold text-foreground">día UTC</strong> (el
-                día empieza a medianoche UTC) y lo gana la primera victoria de ese día
-                que cumpla la condición del objeto:
+                día empieza a medianoche UTC), con su primera victoria de ese día que
+                cumpla la condición del objeto. Varias personas pueden ganar el mismo
+                tipo el mismo día:
               </p>
             </div>
 
@@ -346,17 +369,66 @@ export default async function RulesPage() {
               </table>
             </div>
 
-            <p className="mt-4">
-              Una{" "}
-              <strong className="font-semibold text-foreground">rendición</strong> del
-              rival no da ningún objeto: el objeto sale solo de la victoria que lo
-              desbloquea.
-            </p>
+            <div className="mt-4 flex flex-col gap-3">
+              <p>
+                Una{" "}
+                <strong className="font-semibold text-foreground">rendición</strong> del
+                rival no da ningún objeto de forma automática: el resumen de la partida
+                no dice cuánto faltaba para la victoria sagrada ni para la maravilla,
+                así que el objeto sale solo de la victoria que lo desbloquea.
+              </p>
+              <p>
+                Hay una{" "}
+                <strong className="font-semibold text-foreground">
+                  excepción revisada a mano
+                </strong>{" "}
+                para la{" "}
+                <strong className="font-semibold text-foreground">
+                  Reliquia pagana
+                </strong>{" "}
+                y el{" "}
+                <strong className="font-semibold text-foreground">Monumento</strong>: si
+                el rival se rinde cuando faltaban{" "}
+                <strong className="font-semibold text-foreground">
+                  5 minutos o menos
+                </strong>{" "}
+                para completar la{" "}
+                <strong className="font-semibold text-foreground">
+                  victoria por maravilla
+                </strong>{" "}
+                o{" "}
+                <strong className="font-semibold text-foreground">
+                  3 minutos o menos
+                </strong>{" "}
+                para la{" "}
+                <strong className="font-semibold text-foreground">
+                  victoria sagrada
+                </strong>
+                , el jugador contacta con la organización por el{" "}
+                <strong className="font-semibold text-foreground">
+                  canal del evento en Discord
+                </strong>{" "}
+                o por un{" "}
+                <strong className="font-semibold text-foreground">privado</strong>. Un
+                admin revisa el{" "}
+                <strong className="font-semibold text-foreground">
+                  VOD del directo
+                </strong>
+                , que tiene que seguir disponible en la plataforma donde se emitió, y,
+                si los tiempos encajan, le entrega el objeto a mano desde el panel. El
+                tiempo no se comprueba solo. La{" "}
+                <strong className="font-semibold text-foreground">
+                  Moneda del Rey falsificada
+                </strong>{" "}
+                no tiene esta excepción.
+              </p>
+            </div>
 
             <h3 className="mt-6 font-semibold text-foreground">Desventajas</h3>
             <p className="mt-2">
               Cada objeto sortea una desventaja de su catálogo al ganarse, y el
-              portador la conoce en un privado de Discord. Solo se cumple{" "}
+              ganador la conoce en un privado de Discord, aunque no le afecta mientras
+              no lance el objeto. Solo se cumple{" "}
               <strong className="font-semibold text-foreground">ganando</strong> una
               partida que respete la condición: una derrota no cierra ninguna
               desventaja, aunque respete la condición.
@@ -583,20 +655,23 @@ export default async function RulesPage() {
                 <strong className="font-semibold text-foreground">
                   Si no se devuelve
                 </strong>
-                , el objetivo pasa a ser el portador: la desventaja viaja con el objeto,
-                el lanzador vuelve a puntuar y el nuevo portador es quien deja de
-                cobrar los puntos de victoria hasta que la cumpla. Puede volver a
-                lanzarlo.
+                , el objetivo pasa a ser el portador y tiene que cumplir la desventaja
+                desde ese instante: sus victorias posteriores no suman los puntos de
+                victoria ni el bono de eventos hasta que la cumpla. El lanzador deja de
+                verse afectado si era él quien la tenía activa; el ganador nunca la tuvo
+                mientras no lanzó el objeto. El nuevo portador puede volver a lanzarlo.
               </p>
               <p>
                 <strong className="font-semibold text-foreground">Si se devuelve</strong>
-                , la desventaja se queda en el lanzador y el objeto se pierde: no vuelve
-                a su mano, no se puede relanzar y el objetivo no llega a recibirlo. El
-                lanzador sigue sin cobrar los puntos de victoria hasta que la cumpla.
+                , la desventaja la cumple el lanzador y el objeto se pierde: no vuelve
+                a su mano, no se puede relanzar y el objetivo no llega a recibirlo. Si
+                el lanzador no tenía una desventaja activa, esta empieza a contar desde
+                el lanzamiento; si ya la tenía, conserva su comienzo. Sus victorias
+                desde ese momento no suman los puntos de victoria hasta que la cumpla.
               </p>
               <p>
                 Un mismo objetivo no puede recibir el mismo objeto dos veces el mismo
-                día UTC, ni tener dos objetos del mismo tipo pendientes, ni recibir uno
+                día UTC, ni tener dos desventajas activas del mismo tipo, ni recibir uno
                 del mismo tipo ese día.
               </p>
             </div>
@@ -606,16 +681,18 @@ export default async function RulesPage() {
               <p>
                 La desventaja se cumple con la primera{" "}
                 <strong className="font-semibold text-foreground">victoria</strong>{" "}
-                posterior que respete la condición, según el resumen de la partida.
-                Una derrota no la cumple, respete o no la condición. Desde esa
-                victoria el portador vuelve a cobrar los puntos de victoria y el bono
-                de eventos.
+                posterior al lanzamiento —o a la devolución, si te la quedaste al
+                lanzar— que respete la condición, según el resumen de la partida. Una
+                derrota no la cumple, respete o no la condición. Desde esa victoria el
+                portador vuelve a cobrar los puntos de victoria y el bono de eventos.
               </p>
               <p>
-                Las partidas anteriores siguen contando para el resto de objetivos y
-                para la clasificación, pero no pagan esos puntos. La partida que ya
-                tenía en juego al recibir el objeto no se ve afectada; la siguiente
-                que empiece, sí.
+                Las partidas de la ventana con desventaja activa siguen contando para el
+                resto de objetivos y para la clasificación, pero no pagan esos puntos.
+                La partida que ya tenía en juego al recibir la desventaja no se ve
+                afectada; la siguiente que empiece, sí. Un objeto ganado y sin lanzar no
+                aplica ninguna desventaja: todas las partidas del ganador puntúan con
+                normalidad.
               </p>
               <p>
                 Una partida con datos insuficientes no cumple ni incumple: el objeto
@@ -694,13 +771,11 @@ export default async function RulesPage() {
                   </code>{" "}
                   al chat de tu canal, para que quien vea el directo sepa que está
                   siguiendo la liga. La organización comprueba que el canal esté
-                  emitiendo durante las partidas, con Age of Empires IV cuando la
-                  plataforma publica la categoría. Una partida deja de contar para
-                  el torneo si el canal estuvo sin emitir dentro de ella más minutos
-                  de los tolerados, si nunca se le vio en directo, o si en Twitch o
-                  Kick se emitió otro juego y no pasó por Age of Empires IV (en
-                  YouTube basta con estar en directo). Revisar el VOD puede
-                  devolverla al torneo.
+                  emitiendo durante las partidas; no se exige ninguna categoría ni
+                  título concreto, solo que el canal esté en directo. Una partida
+                  deja de contar para el torneo si el canal estuvo sin emitir dentro
+                  de ella más minutos de los tolerados o si nunca se le vio en
+                  directo. Revisar el VOD puede devolverla al torneo.
                 </li>
               ) : null}
               <li id="historial" className="league-doc-section">

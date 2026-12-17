@@ -1,7 +1,7 @@
 # API para el overlay
 
 Contrato de lectura que consume el overlay del stream. El esquema formal, para generadores y
-validadores, está en [`openapi-overlay.yaml`](./openapi-overlay.yaml) (OpenAPI 3.2.1, versión 1.5.0).
+validadores, está en [`openapi-overlay.yaml`](./openapi-overlay.yaml) (OpenAPI 3.2.1, versión 1.7.0).
 Este documento es la versión humana: qué hay, qué significa cada campo y qué se puede esperar.
 
 ## Base
@@ -63,7 +63,7 @@ sesión: no están en el `matcher` del Proxy.
 | Aspecto | Comportamiento |
 |---|---|
 | `id` | **Obligatorio**. 400 si falta o no es válido. |
-| `desde` | Opcional, ISO 8601 **con zona** (`2026-10-24T14:30:00Z` o `+02:00`). Inclusivo (`>=`). |
+| `desde` | Opcional, ISO 8601 **con zona** (`2026-10-24T14:30:00Z` o `+02:00`). Se valida pero **se ignora**: cada respuesta devuelve la foto actual completa de `eventos_objetivos`. |
 | 200 | De 1 a 3 filas, en orden de posición. |
 | 404 | No hay fila publicada para ese participante (o no está aprobado). |
 | 503 | La base de datos no responde. |
@@ -88,8 +88,8 @@ sesión: no están en el `matcher` del Proxy.
 | `rango` | `Player.elo` + `rankLevel` | `null` sin ladder. |
 | `victorias` / `derrotas` | `wins` y `matches - wins` | |
 | `racha` | `PlayerScore.streak` | Firmada: ver abajo. `null` sin partidas. Nunca 0. |
-| `eventos_objetivos` | `ObjectiveProgressEvent` | Último evento por objetivo. `{}` en los vecinos. |
-| `objetos` | `ObjectAward` activo | Objetos que **porta**: objeto, papel y desventaja. `[]` en las filas sin objeto. |
+| `eventos_objetivos` | `ObjectiveProgressEvent` + `ObjectiveProgressState` | Foto actual por objetivo, reconciliada con su estado. `{}` en los vecinos. |
+| `objetos` | `ObjectAward` activo | Objetos que **porta**: objeto, papel, origen y desventaja. `[]` en las filas sin objeto. |
 
 ### `objetos`
 
@@ -101,6 +101,7 @@ Los nombres son los de esta API, no los del tipo interno que comparte con la web
 |---|---|---|
 | `objeto` | `ObjectAward.kind` | `reliquia`, `moneda` o `monumento`: el mismo id que `objeto.id` de `/objetos`. |
 | `rol` | `holderId`, `winnerId` y los `ObjectThrow` | `lanzable` o `desventaja`, ver abajo. |
+| `origen` | `holderId` y `winnerId` | `ganado` o `recibido`, ver abajo. |
 | `desventaja` | `ObjectAward.penaltyId` + catálogo | **Texto** de la desventaja, como en [`/objetos`](#objetos-1). `""` si el id guardado no está en el catálogo ni entre las desventajas retiradas, o si el premio todavía no tiene desventaja asignada. |
 
 | `rol` | Cuándo |
@@ -108,17 +109,23 @@ Los nombres son los de esta API, no los del tipo interno que comparte con la web
 | `lanzable` | El portador es el **ganador original** y no lo ha lanzado nunca: todavía puede tirarlo. |
 | `desventaja` | Lo porta para cumplirlo: se lo lanzaron, o lo lanzó y **se le devolvió** (el objeto se pierde y la desventaja se queda con él). |
 
+| `origen` | Cuándo |
+|---|---|
+| `ganado` | El portador actual es el **ganador original** del premio (lo tenga sin lanzar o se le haya devuelto). |
+| `recibido` | Se lo lanzaron a él: el portador actual no es el ganador original. |
+
+El origen es independiente del rol: un objeto `ganado` puede ser `lanzable` (sin lanzar) o `desventaja` (devuelto), y un `recibido` siempre es `desventaja`.
+
 - Solo se publica lo **activo** (`exitedAt` a `null`) y lo que está en manos del jugador
   (`holderId`): un objeto que ya lanzó no le queda a él.
-- Un jugador tiene como mucho uno de cada tipo, en el orden del catálogo. `[]` si no tiene
-  ninguno o si el modo de objetos está apagado (al apagarlo se cierran los pendientes).
+- Salen **todos** los objetos activos, una entrada por premio, sin tope ni deduplicación: un jugador puede llevar varios lanzables del mismo tipo si tiene premios ganados de días distintos, y un objeto lanzable y una desventaja activa pueden convivir del mismo tipo. Las desventajas activas no se acumulan: las reglas impiden recibir una desventaja del mismo tipo si ya hay una activa. La web y el overlay agrupan los lanzables del mismo tipo **y la misma desventaja** en un solo icono con contador `×N`; los del mismo tipo con desventajas distintas salen separados; el contrato no cambia. Salen en el orden del catálogo (reliquia, moneda, monumento); dentro de cada tipo, primero la desventaja y después el lanzable, y los empates conservan el orden de entrada (los premios se leen por día ascendente). `[]` si no tiene ninguno o si el modo de objetos está apagado (al apagarlo se cierran los pendientes).
 - No se publica el **id** de la desventaja ni ningún otro campo del premio: solo el texto.
 - La consulta es **una** para la fila pedida y sus vecinos.
 
 ```json
 "objetos": [
-  { "objeto": "moneda", "rol": "lanzable", "desventaja": "No se puede hacer 2TC." },
-  { "objeto": "reliquia", "rol": "desventaja", "desventaja": "" }
+  { "objeto": "moneda", "rol": "lanzable", "origen": "ganado", "desventaja": "No se puede hacer 2TC." },
+  { "objeto": "reliquia", "rol": "desventaja", "origen": "recibido", "desventaja": "" }
 ]
 ```
 
@@ -145,8 +152,10 @@ Nunca vale `0`. No es la racha de la ladder de AoE4World.
 
 ### `eventos_objetivos`
 
-Mapa `id de objetivo → evento más reciente`. Solo aparecen objetivos **activos** (los desactivados
-por la organización se descartan).
+Mapa `id de objetivo → evento de la foto actual`. Solo aparecen objetivos **activos** (los
+desactivados por la organización se descartan) y con **estado actual vigente** en
+`ObjectiveProgressState`: si el progreso vuelve a 0 sin completar (una racha rota), el objetivo
+desaparece del mapa en lugar de conservar su último positivo viejo.
 
 | `tipo` | Cuándo | `progreso` | `repeticion` |
 |---|---|---|---|
@@ -169,9 +178,20 @@ competiciones aparecen **en vivo**, con el retraso de esa pasada, no solo al cie
 - `at` es el instante del pase, salvo la siembra de un logro con la ventana ya cerrada, que usa
   `window.to`.
 
-**`desde` y la fusión.** La primera llamada sin `desde` devuelve la foto completa (el último evento
-de cada objetivo). Las siguientes, con `desde`, devuelven solo lo nuevo. El cliente debe **fusionar
-y deduplicar** por `id` + `fechahora`: dos eventos pueden compartir instante.
+**Reconciliación con el estado actual.** El feed es *append-only* y una bajada no deja evento, así
+que el último positivo de un objetivo puede no describir su estado de ahora. La API lee también
+`ObjectiveProgressState` de la edición activa: si el último evento coincide en `progreso.propio` y
+`repeticion` (y su `tipo` no contradice `completed`), se publica tal cual; si no, se publica un
+evento con los valores actuales (`cumplido` si está completado, `progresado` si solo hay avance)
+reutilizando la `fechahora` del último evento —o `updatedAt` si no había— para no cambiar la clave
+del evento ni disparar animaciones falsas. Un `perdido` de competición se conserva aunque no tenga
+estado; un positivo histórico sin estado se descarta.
+
+**`desde` y la sustitución.** `desde` se acepta por compatibilidad y se ignora: cada llamada
+devuelve la **foto actual completa** (el estado conciliado de cada objetivo). El cliente debe
+**sustituir** su mapa por el recibido en cada sondeo, no fusionarlo, para que desaparezcan los
+objetivos reseteados; dentro de la respuesta no hay dos eventos del mismo objetivo. Su clave sigue
+siendo `id` + `fechahora`.
 
 **Una bajada no se publica.** Revertir una partida (o anularla) actualiza el estado interno pero no
 genera evento: el contrato no tiene un tipo `retrocedido`. La siguiente subida vuelve a anotarse; en
@@ -219,7 +239,7 @@ competiciones, perder el liderazgo sí genera `perdido`.
         "repeticion": 9
       }
     },
-    "objetos": [{ "objeto": "moneda", "rol": "desventaja", "desventaja": "No se puede hacer 2TC." }]
+    "objetos": [{ "objeto": "moneda", "rol": "desventaja", "origen": "recibido", "desventaja": "No se puede hacer 2TC." }]
   },
   {
     "id": "2194511",
@@ -247,8 +267,10 @@ competiciones, perder el liderazgo sí genera `perdido`.
 | 503 | La base de datos no responde. |
 
 Solo aparecen `cumplido` y `progresado`: un `perdido` no se celebra y no entra en
-el feed. Se filtra por la **edición activa** y por los objetivos que la
-organización no ha apagado, igual que `eventos_objetivos` de `/clasificacion`.
+el feed. Se filtra por la **edición activa**, por los objetivos que la
+organización no ha apagado y por los que tienen **estado actual vigente** en
+`ObjectiveProgressState`, igual que `eventos_objetivos` de `/clasificacion`: un
+objetivo reseteado a 0 sin completar no devuelve sus eventos positivos históricos.
 
 Un mismo objetivo puede repetirse si tiene varias anotaciones entre los eventos
 pedidos (por ejemplo, `victorias` con cada victoria): la lista es una secuencia,
@@ -355,14 +377,14 @@ Catálogo activo, en orden de presentación. Sin parámetros.
 |---|---|
 | `id` | Id estable del catálogo (`loco-por-ganar`, `victorias`, `imparable`, `lider-japanese`). |
 | `nombre` | Etiqueta para pintar. |
-| `descripcion` | Frase de la regla. |
+| `descripcion` | Frase de la regla; en `imparable` incluye el tope de días de la ventana. |
 | `icono_url` | URL **absoluta** en los objetivos de civilización; `""` en el resto. |
-| `puntos` | Puntos con la regla activa. En `victorias`, el precio **por victoria**; en los objetivos por unidad con tope (`maestro-<civ>`), el premio **máximo**. |
+| `puntos` | Puntos con la regla activa. En `victorias`, el precio **por victoria**; en `imparable`, el tope de días de la ventana; en los objetivos por unidad con tope (`maestro-<civ>`), el premio **máximo**. |
 | `puntos_por_unidad` | Lo que paga **por unidad** un repetible: `pointsPerWin` en `victorias`, 1 por día en `imparable` y 1 por victoria en los `maestro-<civ>`. `null` en metas y competiciones, que cobran una sola vez. |
-| `metrica` | Qué mide el objetivo: `partidas`, `victorias`, `racha`, `racha-partidas`, `dias`, `civilizaciones`, `mapas` o `subobjetivos`. El overlay la usa para las unidades («6 victorias», «6/14 días»). |
+| `metrica` | Qué mide el objetivo: `partidas`, `victorias`, `racha`, `racha-partidas`, `dias`, `civilizaciones`, `mapas` o `subobjetivos`. El overlay la usa para las unidades («6 victorias», «6/7 días»). |
 | `volatil` | `true` en competiciones (se poseen y se pierden); `false` en logros. |
 | `repetible` | `true` en `victorias`, `imparable` y los `maestro-<civ>`. |
-| `max_progreso` | `null` en competiciones y en `victorias`; umbral en los logros con tope; tamaño del pool en `por-tierra-y-agua`. |
+| `max_progreso` | `null` en competiciones y en `victorias`; umbral en los logros con tope (en `imparable`, los días de la ventana); tamaño del pool en `por-tierra-y-agua`. |
 
 `max_progreso` no es un cero: `null` significa "sin tope".
 

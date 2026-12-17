@@ -103,16 +103,20 @@ async function ParticipantFrame({
     notFound();
   }
 
-  const { player, options } = read.data;
+  const { player, options, eventBonus } = read.data;
 
   // Las cifras de la cabecera son del catálogo entero —los carruseles de familia
   // también son objetivos, y sus puntos cuentan—, la misma cuenta que hacía la
-  // ficha cuando la cabecera vivía en la pestaña de objetivos.
+  // ficha cuando la cabecera vivía en la pestaña de objetivos. El total suma
+  // además el bono de eventos, como la clasificación: los objetivos publican su
+  // punto base y el bono viaja aparte.
   const achieved = options.filter((option) => option.achieved);
   const figures: ParticipantFigures = {
     owned: achieved.length,
     total: options.length,
-    points: achieved.reduce((total, option) => total + option.points, 0),
+    points:
+      achieved.reduce((total, option) => total + option.points, 0) +
+      eventBonus.total,
     contending: options.filter(
       (option) => !option.achieved && option.position !== null,
     ).length,

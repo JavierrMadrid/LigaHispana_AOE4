@@ -46,8 +46,8 @@ const RESULT_LABELS = { WIN: "Victoria", LOSS: "Derrota" } as const;
  * Revisión de la evidencia de directo (issue 261).
  *
  * La pantalla existe para cerrar el único hueco que deja la comprobación
- * automática: una partida en la que se miró el canal y no se le vio emitiendo con
- * Age of Empires IV. Esas partidas (`streamVerified = false`) son la cola por
+ * automática: una partida en la que se miró el canal y no se le vio emitiendo
+ * durante la partida. Esas partidas (`streamVerified = false`) son la cola por
  * defecto; las "sin comprobar" (`null`) se pueden consultar pero **no** son un
  * problema, y las verificadas dejan ver el VOD que puso el admin.
  *
@@ -211,11 +211,9 @@ function StreamStatesLegend() {
             <StreamStateBadge state={false} />
           </dt>
           <dd className="mt-1.5 max-w-[38ch] text-xs leading-relaxed text-muted">
-            Se miró durante la partida y no estaba emitiendo con Age of Empires IV.
-            Es la cola de revisión: sin ninguna muestra en directo, o sin ninguna
-            muestra con Age of Empires IV en Twitch o Kick, la partida queda
-            excluida y no puntúa. En YouTube basta con estar en directo, aunque sea
-            con otro juego.
+            Se miró durante la partida y no estaba emitiendo. Es la cola de
+            revisión: sin ninguna muestra en directo, o con el canal sin emitir más
+            tiempo que el margen, la partida queda excluida y no puntúa.
           </dd>
         </div>
         <div>
@@ -230,10 +228,9 @@ function StreamStatesLegend() {
         <div>
           <StreamStateBadge state={null} excluded />
           <dd className="mt-1.5 max-w-[38ch] text-xs leading-relaxed text-muted">
-            El canal estuvo sin emitir dentro de la partida más que el margen,
-            nunca se le vio en directo, o en Twitch o Kick se emitió otro juego sin
-            ninguna muestra con Age of Empires IV. No puntúa ni da objetivos;
-            verificar el VOD la devuelve al torneo.
+            El canal estuvo sin emitir dentro de la partida más que el margen o
+            nunca se le vio en directo. No puntúa ni da objetivos; verificar el VOD
+            la devuelve al torneo.
           </dd>
         </div>
       </dl>
@@ -415,15 +412,15 @@ function StreamStateBadge({ state, excluded = false }: { state: boolean | null; 
 }
 
 const EVIDENCE_STATUS = {
-  live_aoe4: { label: "En directo con AoE IV", style: "text-win" },
-  live_other: { label: "En directo, otro juego", style: "text-accent" },
+  live_aoe4: { label: "En directo", style: "text-win" },
+  live_other: { label: "En directo (otro juego, legado)", style: "text-accent" },
   offline: { label: "Canal sin directo", style: "text-loss" },
   unknown: { label: "Sin muestras", style: "text-muted" },
 } as const;
 
 /**
- * Lo que dejó la comprobación automática: plataformas observadas, la señal de
- * juego o título de la última muestra y cuántas hubo. La cobertura se enseña con
+ * Lo que dejó la comprobación automática: plataformas observadas, la categoría
+ * o título de la última muestra como contexto y cuántas hubo. La cobertura se enseña con
  * el margen que la decide, para que la fila se pueda leer sin abrir la edición;
  * el detalle completo está en la partida, no aquí.
  */
@@ -440,8 +437,9 @@ function EvidenceSummary({
 
   const status = EVIDENCE_STATUS[evidence.status];
   const platforms = [...new Set(evidence.samples.map((sample) => sample.platform))];
-  // Las muestras pueden venir recortadas y con las live_aoe4 conservadas fuera de
-  // orden: la "última" se elige por instante, no por posición en el array.
+  // Las muestras pueden venir recortadas y con las muestras en directo
+  // conservadas fuera de orden: la "última" se elige por instante, no por
+  // posición en el array.
   const last =
     [...evidence.samples].sort((a, b) => a.at.localeCompare(b.at)).at(-1) ?? null;
   const game = last === null ? null : (last.gameName ?? last.title);

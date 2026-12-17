@@ -16,7 +16,7 @@ publicable, y las tablas no son accesibles desde la Data API ([RLS](#rls-y-privi
 | `Match` | Una fila por (jugador, partida). | `id`; único `(playerId, gameId)` |
 | `PlayerScore` | La clasificación agregada, por version de reglas. | pk `(playerId, ruleSetVersion)` |
 | `ObjectiveEvent` | Un **logro** cobrado por un jugador y cuándo. | único `(objectiveId, playerId)` |
-| `ObjectiveLeadEvent` | Un cambio de poseedor de una **competición** (append-only). | `id` |
+| `ObjectiveLeadEvent` | Un cambio de poseedor de una **competición** (append-only, reconstruible al cambiar la versión del historial). | `id` |
 | `ObjectiveProgressEvent` | Un cambio de **progreso** de un objetivo, con sus valores (append-only). Lo lee la API del overlay. | `id` |
 | `ObjectiveProgressState` | El progreso **actual** de un jugador en un objetivo, por edición. Uso interno de la reconciliación. | pk `(playerId, objectiveId, editionFrom)` |
 | `Alert` | Un comportamiento anómalo detectado (append-only). | `id`; único `dedupeKey` |
@@ -26,7 +26,7 @@ publicable, y las tablas no son accesibles desde la Data API ([RLS](#rls-y-privi
 | `Admin` | Una cuenta con acceso al panel de administración. | `id`; `email` único |
 | `RateLimitCounter` | Un contador de frecuencia por IP hasheada. | `key` |
 | `Setting` | Configuración y memoria de los procesos. | `key` |
-| `ObjectAward` | Un objeto utilizable: tipo, día, portador y si sigue pendiente. | `id`; único `(kind, day)` |
+| `ObjectAward` | Un objeto utilizable: tipo, día, ganador, portador y si sigue pendiente. | `id`; único `(kind, day, winnerId)` |
 | `ObjectThrow` | Un lanzamiento de un objeto y si se devolvió (append-only). | `id` |
 | `ObjectDraft` | Un **borrador de lanzamiento** pedido desde Discord, con su token y su caducidad. | `id`; `token` único |
 | `ObjectNotice` | El último **privado** de un objeto a un jugador y cómo acabó (enviado, sin cuenta o fallido). | `id`; único `(awardId, playerId, kind)` |
@@ -164,14 +164,14 @@ puntúa lo aplica el motor, no el importador.
 | `feudalAgeSeconds`, `castleAgeSeconds`, `imperialAgeSeconds` | `Int?` | Segundos de partida en que se alcanzó cada edad; gana el **primer** instante. |
 | `villagersLost`, `gildedVillagersLost`, `mountedVillagersLost` | `Int?` | Aldeanos perdidos, por tipo. Los dorados y los montados van aparte porque `defensor-del-pueblo` los exige por separado. |
 | `winReason` | `String?` | Motivo de la victoria tal cual lo publica el resumen (`"Surrender"`, `"Conquest"`, `"Elimination"`…). Sin enum: AoE4World puede añadir valores. `null` = no hay resumen o el payload no traía el campo; **no** significa "sin motivo". |
-| `summaryCheckedAt` | `DateTime?` | Cuándo se obtuvo una respuesta **concluyente** del resumen (200 o 404). `null` = nunca. Saca la partida de la cola: ya se sabe si hay resumen o no. |
+| `summaryCheckedAt` | `DateTime?` | Cuándo se obtuvo una respuesta **concluyente** del resumen (200 o 404 pasado el margen de publicación). `null` = nunca. Saca la partida de la cola: ya se sabe si hay resumen o no. |
 | `summaryLastAttemptAt` | `DateTime?` | Cuándo se pidió el resumen por última vez, con **cualquier** desenlace (200, 404, fallo o 429). `null` = nunca se intentó. Sostiene el reintento de 1 h y detecta las partidas que se intentaron y nunca se resolvieron (`SUMMARY_NOT_REVIEWED`). |
-| `summaryAnomalies` | `Json?` | Evidencia compacta del resumen para las alertas. `null` = no hay resumen. Forma: `{ buildOrderReadable, firstVillagerSeconds, militaryNoGrowth: { fromSeconds, toSeconds }[], noResourceGain: { fromSeconds, toSeconds } \| null }`, con `null` en lo que no se pudo leer. `militaryNoGrowth` es una **lista** (todos los tramos sin máximo nuevo, los 10 más largos y de mayor a menor) porque la gracia inicial se descuenta después; `noResourceGain` es solo el más largo. Ver `src/lib/aoe4world/summary-anomalies.ts`. |
+| `summaryAnomalies` | `Json?` | Evidencia compacta del resumen para las alertas. `null` = no hay resumen. Forma **versionada**: `{ version: 2, buildOrderReadable, firstVillagerSeconds, militaryNoGrowth: { fromSeconds, toSeconds }[], noResourceGain: { fromSeconds, toSeconds } \| null }`, con `null` en lo que no se pudo leer. `militaryNoGrowth` es una **lista** (todos los tramos en que la puntuación militar no sube respecto al muestreo anterior, los 10 más largos y de mayor a menor) porque la gracia inicial se descuenta después; `noResourceGain` es solo el más largo de la suma de recursos sin subida. El lector solo acepta la versión 2: la evidencia antigua (sin versión) se lee como "no hay datos" hasta rellenarla con `npm run backfill:summary-anomalies`. Ver `src/lib/aoe4world/summary-anomalies.ts`. |
 | `summaryObjectFacts` | `Json?` | Evidencia compacta del resumen para las **desventajas de objeto**. `null` = no hay resumen o no se pudo leer; nunca "cero". Forma **versionada**: `{ version: 2, townCentersBuilt, townCentersDestroyed, keepsBuilt, monasteryUnitsFinished, fishingBoatsFinished, combatUnitsFinished, relicPickups, wallsBuilt }`, cada lista de segundos desde el inicio, ordenada y **sin el segundo 0** (lo que existe en el arranque no se creó en la partida), o `null` si esa parte del payload no se pudo leer. Se guarda el resumen del `buildOrder` y de `actions`, no el payload. El lector tolera la **v1** (sin `wallsBuilt` y con depósitos en vez de recogidas): conserva las seis listas compartidas y deja los dos hechos nuevos a `null`. Ver `src/lib/aoe4world/summary-objects.ts` y [`OBJETOS.md`](./OBJETOS.md#la-forma-de-los-hechos). |
-| `streamVerified` | `Boolean?` | Evidencia de directo (issue 261). `null` = sin comprobar (no se muestreó: sin canal, sin credenciales o la partida empezó y acabó entre dos pasadas); `true` = se vio el canal en directo con Age of Empires IV, o el admin lo verificó a mano; `false` = se comprobó y no hubo evidencia válida. Con la retransmisión obligatoria, la exclusión por falta de directo (issue 294) marca la partida aparte y no genera alerta; `false` ya no dispara ninguna. |
-| `streamEvidence` | `Json?` | Muestras y cobertura de directo de la partida. Forma: `{ status: "live_aoe4" \| "live_other" \| "offline" \| "unknown", lastCheckedAt, samples: [{ at, platform, live, gameName, title, startedAt }], coverage: { cursor, uncoveredMs, longestGapMs, live, sawLive, sawGameSignal?, samples } \| null }`. `samples` está acotado a 24 y conserva las de `live_aoe4`; `coverage` es el acumulador por intervalos que decide la exclusión (issue 294) y vale `null` en evidencias antiguas o sin muestras. `sawGameSignal` es opcional para las coberturas guardadas antes de existir y se acumula como `sawLive` para que el recorte del array no pierda un directo de YouTube. `startedAt` lo publican Twitch y Kick (`started_at`) y YouTube (`actualStartTime`). `null` = sin comprobar. Ver `src/lib/streams/evidence.ts`. |
+| `streamVerified` | `Boolean?` | Evidencia de directo (issue 261). `null` = sin comprobar (no se muestreó: sin canal, sin credenciales o la partida empezó y acabó entre dos pasadas); `true` = se vio el canal en directo durante la partida (sin exigir categoría ni título), o el admin lo verificó a mano; `false` = se comprobó y no hubo ninguna muestra en directo. Con la retransmisión obligatoria, la exclusión por falta de directo (issue 294) marca la partida aparte y no genera alerta; `false` ya no dispara ninguna. |
+| `streamEvidence` | `Json?` | Muestras y cobertura de directo de la partida. Forma: `{ status: "live_aoe4" \| "live_other" \| "offline" \| "unknown", lastCheckedAt, samples: [{ at, platform, live, gameName, title, startedAt }], coverage: { cursor, uncoveredMs, longestGapMs, live, sawLive, samples } \| null }`. `samples` está acotado a 24 y conserva las muestras en directo; `status: "live_other"` solo aparece en evidencias históricas anteriores a no exigir categoría/título y se lee como directo válido si `live: true`. `coverage` es el acumulador por intervalos que decide la exclusión (issue 294) y vale `null` en evidencias antiguas o sin muestras; el campo histórico `sawGameSignal` se ignora al leer. `startedAt` lo publican Twitch y Kick (`started_at`) y YouTube (`actualStartTime`). `null` = sin comprobar. Ver `src/lib/streams/evidence.ts`. |
 | `streamManualUrl`, `streamManualAt` | `String?`, `DateTime?` | VOD e instante de la revisión manual del admin. Se escriben juntos desde `verifyMatchStream` y se limpian al deshacerla. El worker no los toca. |
-| `streamExcludedAt` | `DateTime?` | Marca de exclusión por **falta de directo** (issue 294): el tiempo total sin emitir dentro de la partida supera el margen configurado, o nunca hubo una muestra en directo, o en Twitch/Kick nunca hubo una muestra con Age of Empires IV (en YouTube basta estar en directo). `null` = la partida cuenta. La escribe la captura de evidencia al resolver la partida y la quita la verificación manual con VOD; apagar la retransmisión obligatoria las limpia todas. Es la séptima condición del filtro de clasificatorias (`src/lib/ranked-match.ts`), ausente en `classificatoryWhere()`. La cobertura que la decide vive en `streamEvidence.coverage`, acumulada por intervalos. |
+| `streamExcludedAt` | `DateTime?` | Marca de exclusión por **falta de directo** (issue 294): el tiempo total sin emitir dentro de la partida supera el margen configurado, o nunca hubo una muestra en directo. No se exige categoría ni título. `null` = la partida cuenta. La escribe la captura de evidencia al resolver la partida y la quita la verificación manual con VOD; apagar la retransmisión obligatoria las limpia todas. Es la séptima condición del filtro de clasificatorias (`src/lib/ranked-match.ts`), ausente en `classificatoryWhere()`. La cobertura que la decide vive en `streamEvidence.coverage`, acumulada por intervalos. |
 | `points` | `Int` (`0`) | Puntos que aporta según el ruleset: `pointsPerWin` en una victoria clasificatoria, 0 en el resto. Solo lo escribe el motor. |
 | `revertedAt` | `DateTime?` | Marca de "deja de puntuar" (reversible). `null` = puntúa. |
 | `excludedByAwardId` | `String?` | Marca de una **desventaja de objeto** (`ObjectAward.id`): la partida la jugó el portador mientras el objeto estaba pendiente. `null` = no hay desventaja que la marque. La escribe `applyObjectBlocks()` y la quita `fulfillObject()`. **No excluye la partida del torneo**: cuenta para los objetivos, `wins`, `matches`, `streak` y los desempates; solo deja de cobrar los puntos de victoria y el bono de evento (`paysVictoryPoints()` / `victoryPointsSql()`). Ver [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas). |
@@ -195,14 +195,16 @@ ellas `null` significa "**no hay resumen**", nunca "cero": una partida sin resum
 hazaña y corta la racha de `ansioso`. `apm` es la marca de que la partida tiene resumen. `winReason` no
 lo lee ningún objetivo: se guarda el literal, sin enum, y su `null` es "no hay resumen o el payload no
 lo traía", no "sin motivo". Las dos marcas de control no son métricas del juego: `summaryCheckedAt` dice
-si hubo respuesta concluyente y `summaryLastAttemptAt` cuándo se intentó por última vez.
+si hubo respuesta concluyente (un 404 solo cuenta pasado el margen de publicación) y `summaryLastAttemptAt`
+cuándo se intentó por última vez.
 `summaryAnomalies` no lo lee ningún objetivo: es la evidencia que consume el motor de alertas
 (`NO_VILLAGERS_FIRST_MINUTES`, `NO_MILITARY_GAP` y `NO_RESOURCES_GAP`), y `null` ahí es "no hay resumen
-o no se pudo leer", que no genera alerta.
+o no se pudo leer", que no genera alerta. Está **versionado** (`version: 2`) para no reinterpretar
+datos viejos: una versión que el código no entiende se lee como "no hay datos".
 
 `summaryObjectFacts` tampoco lo lee ningún objetivo: es la evidencia que consume el cumplimiento
 automático de las desventajas de objeto (`autoFulfillObjectAwards()`), y su `null` —la columna o
-cualquiera de sus listas— significa "no hay datos", que deja el objeto pendiente en vez de darlo por
+cualquiera de sus listas— significa "no hay datos", que deja la desventaja activa sin cerrar en vez de darla por
 cumplido. Está **versionado** para poder cambiar la forma sin malinterpretar lo guardado: una versión
 que el código no entiende se lee como "no hay datos".
 
@@ -301,9 +303,9 @@ escribe nada. Un objetivo apagado (`disabledObjectives`) no llega al cómputo y 
 
 Un **cambio de poseedor de una competición**: quién pasa a poseerla (`GAINED`) o deja de poseerla
 (`LOST`), y **cuándo**. Es lo que permite contar "ahora lidera" y "ya no lidera" en los dos
-historiales, en vivo y tantas veces como una competición cambie de manos. Si la edición ya se jugó
-antes de activar el registro, `npm run backfill:objective-leads` reconstruye la secuencia desde las
-partidas contadas.
+historiales, en vivo y tantas veces como una competición cambie de manos. La secuencia se puede
+reconstruir desde las partidas contadas: lo hace el propio motor cuando la versión del historial no
+está al día, y `npm run backfill:objective-leads` sigue disponible como herramienta manual.
 
 Es un registro **append-only**, al revés que `ObjectiveEvent`: describe un hecho de un instante —el
 jugador pasó a liderar «Rey del 1v1»— y eso no deja de ser cierto porque después cambie el poseedor.
@@ -311,13 +313,22 @@ Lo escribe `reconcileObjectiveLeadEvents()` (`src/lib/objective-leads.ts`) dentr
 `recomputeScores()`, derivando el poseedor actual de `awarded` y comparándolo con el último estado
 anotado; no escribe nada mientras no cambie ningún poseedor (el worker pasa 288 veces al día).
 
+**Reconstrucción versionada.** Un cambio de reglas o de desempate puede dejar en el registro
+append-only cambios de poseedor que con las reglas nuevas nunca existieron. Para evitarlo, la versión
+`OBJECTIVE_LEAD_HISTORY_VERSION` y la edición activa se guardan en
+`Setting["scoring.objectiveLeadHistory"]` (`{ version, editionFrom }`, escrito por el mismo motor).
+Antes de reconciliar, `recomputeScores()` comprueba esa marca: si falta, o no coincide con la versión
+del código o con el `window.from` activo, borra los `ObjectiveLeadEvent` de `editionFrom`, escribe la
+secuencia reconstruida por `rebuildObjectiveLeadEvents()` (con el `finishedAt` de cada partida) y
+actualiza la marca en la misma transacción. Con la marca al día, el camino normal es solo append-only.
+
 | Campo | Tipo | Nota |
 |---|---|---|
 | `id` | `String` (cuid) | |
 | `objectiveId` | `String` | Id del catálogo de una **competición** (`loco-por-ganar`, `rey-1v1`, `masterizando-…`). |
 | `playerId` | `String` | FK a `Player.id`, cascada. El que pasa a poseerla o el que la suelta. |
 | `kind` | `ObjectiveLeadKind` | `GAINED` o `LOST`. |
-| `at` | `DateTime` | Instante del recálculo que lo detectó; en el backfill, el `finishedAt` de la partida que cambió el poseedor. **El mismo en las dos filas** de un cambio. |
+| `at` | `DateTime` | Instante del recálculo que lo detectó; en la reconstrucción automática y en el backfill, el `finishedAt` de la partida que cambió el poseedor. **El mismo en las dos filas** de un cambio. |
 | `editionFrom` | `DateTime` | `window.from` de la ventana **con la que se escribió** la fila; sella la cohorte (ver abajo). |
 | `recordedAt` | `DateTime` | Cuándo lo registró el motor. |
 
@@ -368,8 +379,9 @@ El contrato que lo publica —endpoints, campos, tipos y errores— está en
 | `repetition` | `Int?` | Solo en los objetivos repetibles (`victorias`, `imparable`); `null` en el resto. |
 | `recordedAt` | `DateTime` | Cuándo lo registró el motor. |
 
-Índices: `(playerId, editionFrom, at)` (consulta de la API por jugador y `desde`, con el orden del
-feed detrás) y `(editionFrom, at, objectiveId)` (cohorte y orden del feed completo de una edición).
+Índices: `(playerId, editionFrom, at)` (consulta de la API por jugador y edición, con el orden del
+feed detrás; `desde` se ignora en la foto actual) y `(editionFrom, at, objectiveId)` (cohorte y orden
+del feed completo de una edición).
 
 Es **append-only**, al revés que `ObjectiveEvent`, y **no es un espejo**: describe un hecho de un
 instante —"pasó de 7 a 8 victorias"— que no deja de ser cierto porque después se revierta una partida;
@@ -391,7 +403,9 @@ pase que la descubre, porque el momento en que el progreso empezó no consta en 
 ## `ObjectiveProgressState`
 
 El **estado actual** del progreso de un jugador en un objetivo, dentro de una edición: la memoria de
-trabajo de la reconciliación. **No se publica** y no tiene relación con la API.
+trabajo de la reconciliación. **No se publica directamente**: la API del overlay lo lee para
+reconciliar `eventos_objetivos` con el estado de ahora y para filtrar los positivos de `/eventos`
+que ya no están vigentes (ver [`API-OVERLAY.md`](./API-OVERLAY.md)).
 
 | Campo | Tipo | Nota |
 |---|---|---|
@@ -442,7 +456,7 @@ remate: la partida o el número), salvo en `STATE_DETECTED`, que es solo (regla,
 porque un estado no tiene remate y si no insertaría una fila nueva cada 12 horas.
 
 `MATCH_DETECTED` es lo contrario de `STATE_DETECTED`: es el **hallazgo de una partida concreta** (no
-creó aldeanos en el arranque, no hizo un máximo militar, no recolectó), lleva el `anchorGameId` en la
+creó aldeanos en el arranque, no le subió la puntuación militar, no recolectó), lleva el `anchorGameId` en la
 clave y por eso hay **una fila por partida y regla**. `SUMMARY_NOT_REVIEWED` es de **estado** y una por
 jugador: cuenta las partidas que pasaron la ventana de revisión del resumen sin respuesta concluyente,
 tras haberse intentado. Las dos existen a la vez porque `HISTORY_NOT_PUBLIC` afirma que el historial está
@@ -589,7 +603,8 @@ Claves vivas en producción, con quién las escribe:
 | `scoring.mapPool` | Pool de mapas del objetivo `por-tierra-y-agua`. | Worker (`refreshMapPool()`) o a mano (organización) |
 | `scoring.mapPoolSync` | Contabilidad del último refresco del pool (`fetchedAt`, `startedAt`, `nextRefresh`, `maps`). | Worker (`refreshMapPool()`) |
 | `scoring.lastRun` | Rastro del último recálculo: `ruleSetVersion`, `cacheVersion` (`SCORING_CACHE_VERSION`), `playersRanked` y las cifras del resultado. Lo lee el worker para decidir si puede saltarse el recálculo. | `recomputeScores()` |
-| `scoring.objectives` | Vista pública de objetivos (`ObjectiveView`) con su `snapshotVersion` (hoy 6) y la huella del contenido. La leen `/objetivos` y la ficha de participante; si falta o no valida, se recomputa en vivo. | `recomputeScores()` |
+| `scoring.objectives` | Vista pública de objetivos (`ObjectiveView`) con su `snapshotVersion` (hoy 8) y la huella del contenido. La leen `/objetivos` y la ficha de participante; si falta o no valida, se recomputa en vivo. | `recomputeScores()` |
+| `scoring.objectiveLeadHistory` | Marca de la reconstrucción del historial de liderazgos: `{ version, editionFrom }`. Si no coincide con `OBJECTIVE_LEAD_HISTORY_VERSION` o con la edición activa, el recálculo reconstruye `ObjectiveLeadEvent` desde las partidas y actualiza la marca. | `recomputeScores()`; también `npm run backfill:objective-leads` |
 | `sync.lastRun` | Rastro de la última pasada de sincronización. | Worker (`src/lib/aoe4world/sync.ts`) |
 | `sync.gamesCursor` | Cursor global de partidas: `updatedAt` (el `updated_since` de la siguiente pasada), `seededAt`, `seededFrom`, la racha de lotes truncados y el mejor `backfillPending` visto. | Worker (`src/lib/aoe4world/sync.ts`), con `writeGamesCursor()` |
 | `streams.lastRun` | Cuándo se comprobó por última vez el estado de directo de YouTube/Kick, en ISO-8601 UTC. Separa el reloj del paso (10 min) del de las partidas (1-3 min) para no gastar la cuota de YouTube. | Worker (`src/lib/aoe4world/sync.ts`), con `writeStreamsLastRun()` |
@@ -621,34 +636,46 @@ pendiente. Es el estado; las reglas están en
 |---|---|---|
 | `id` | `String` (cuid) | |
 | `kind` | `ObjectKind` | `RELIQUIA`, `MONEDA` o `MONUMENTO`. Decide el catálogo de desventajas. |
-| `day` | `DateTime` | Medianoche **UTC** del día de la partida que lo otorga. Normalizado para que el índice único `(kind, day)` sea "un objeto de este tipo por día". |
+| `day` | `DateTime` | Medianoche **UTC** del día de la partida que lo otorga. Normalizado para que el índice único `(kind, day, winnerId)` sea "un objeto de este tipo por día y persona". |
 | `penaltyId` | `String` | Id de la desventaja del catálogo (`sin-2tc`, `sin-fuertes`…). Se guarda el id y no el texto, como en los objetivos: el texto se resuelve al leer con `objectPenaltyText()`, que además resuelve las **retiradas o renombradas** (`RETIRED_PENALTY_TEXTS`: `sin-fuerte-toda-la-partida` y `sin-guarecer-reliquias`, que dejaron de sortearse y siguen siendo legibles en el histórico). |
-| `winnerId`, `winnerMatchId` | `String` | `Player.id` y `Match.id` de la partida que lo otorga (la primera del día UTC con un motivo que mapee). |
-| `holderId` | `String?` | `Player.id` del portador actual. `null` = todavía sin portador. |
-| `heldSince` | `DateTime?` | Cuándo le llegó al portador. `null` = sin portador. La exclusión compara con `>`: una partida empezada en el mismo instante no se excluye. |
-| `exitedAt` | `DateTime?` | Cuándo dejó de estar pendiente. `null` = sigue pendiente y las victorias del portador posteriores a `heldSince` no cobran los puntos de victoria. Se cierra en el `startedAt` de la partida que cumple la desventaja. |
-| `satisfiedByMatchId` | `String?` | `Match.id` de la partida con la que se dio la desventaja por cumplida. `null` mientras siga pendiente o si se cerró sin una partida concreta. |
+| `winnerId`, `winnerMatchId` | `String` | `Player.id` y `Match.id` de la partida que lo otorga (la primera del día UTC de ese jugador con un motivo que mapee). `winnerId` es el dueño del premio para la unicidad; `holderId` cambia con los lanzamientos. |
+| `holderId` | `String?` | `Player.id` del portador actual. Al ganar es `winnerId`; cambia con los lanzamientos; en una devolución vuelve a ser el lanzador. `null` = todavía sin portador. |
+| `heldSince` | `DateTime?` | Cuándo empezó la **desventaja activa**. `null` = sin desventaja activa: el ganador lo tiene sin lanzar (o no hay portador) y sus partidas puntúan con normalidad. Al lanzar sin devolución se fija en el instante del lanzamiento; en una devolución se fija en ese instante si el lanzador no tenía desventaja activa y se conserva si ya la tenía. La exclusión compara con `>`: una partida empezada en el mismo instante no se excluye. |
+| `exitedAt` | `DateTime?` | Cuándo dejó de estar abierto. `null` = sigue abierto; si además `heldSince` está informado, la desventaja está activa y las victorias del portador posteriores a `heldSince` no cobran los puntos de victoria. Se cierra en el `startedAt` de la partida que cumple la desventaja. |
+| `satisfiedByMatchId` | `String?` | `Match.id` de la partida con la que se dio la desventaja activa por cumplida. `null` mientras siga abierto o si se cerró sin una partida concreta. |
 | `createdAt` | `DateTime` | Rastro de proceso, no fecha del torneo: la fecha que manda es `day`. |
 
-Índices: único `(kind, day)` (un objeto por tipo y día UTC: el segundo ganador del
-día no crea fila) y `(holderId)` (objetos de un portador, para la regla de exclusión
-y el panel).
+Índices: único `(kind, day, winnerId)` (un objeto por tipo, día UTC y persona: la
+segunda victoria del mismo jugador ese día no crea fila, pero otro jugador sí puede
+ganar el mismo tipo ese día) y `(holderId)` (objetos de un portador, para la regla
+de exclusión y el panel).
 
 **Sin relaciones con `Player`.** `winnerId`, `holderId`, `penaltyId`,
 `winnerMatchId` y `satisfiedByMatchId` son `String` sueltos, como
 `AdminAction.targetId`: el histórico del objeto tiene que sobrevivir al borrado de un
 participante y una baja no puede arrastrar lo que ya pasó.
 
-**La ventana.** `heldSince`/`exitedAt` describen la ventana **actual** del objeto, no
-un histórico: al lanzarlo sin devolución se consolidan las partidas de la ventana
-anterior y se reabre con el nuevo portador. Al devolverse, no se tocan —la desventaja
-sigue en el lanzador— pero el objeto se pierde. Los estados y
-la mecánica completa están en [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker).
+**Estados.** `heldSince = null` con `exitedAt = null` es un objeto **ganado sin lanzar**:
+inactivo, no bloquea partidas y se puede lanzar. La **desventaja activa** es
+`heldSince != null` con `exitedAt = null`: bloquea partidas, se puede cumplir y entra
+en el cumplimiento automático. Si `holderId != winnerId` el objeto fue **recibido** por
+lanzamiento; si `holderId = winnerId` con `heldSince != null` es una devolución (o un
+premio histórico anterior a esta semántica). El `origin` del badge se deriva de
+`holderId === winnerId ? "won" : "received"`.
 
-**La exclusión.** Mientras `exitedAt` es `null`, las victorias del portador con
-`startedAt > heldSince` no cobran los puntos de victoria; si `exitedAt` está
-informado, solo las de `heldSince < startedAt < exitedAt`. Las dos comparaciones son
-estrictas: la partida que le dio el objeto y la que cumple la desventaja **cobran**.
+**La ventana.** `heldSince`/`exitedAt` describen la ventana activa **actual** del
+objeto, no un histórico: al lanzarlo sin devolución se consolidan las partidas de la
+ventana activa anterior (si la había; un ganado sin lanzar no tiene) y se reabre con
+el nuevo portador. Al devolverse, si el lanzador no tenía desventaja activa se fija
+`heldSince = now`; si ya la tenía, se conserva. El objeto se pierde. Los estados y la
+mecánica completa están en [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker).
+
+**La exclusión.** Solo cuando `heldSince` está informado y `exitedAt` es `null`, las
+victorias del portador con `startedAt > heldSince` no cobran los puntos de victoria;
+si `exitedAt` está informado, solo las de `heldSince < startedAt < exitedAt`. Las dos
+comparaciones son estrictas y un premio ganado sin lanzar (`heldSince` a `null`) no
+marca ninguna partida. La partida que le dio el objeto y la que cumple la desventaja
+**cobran**.
 El worker lo materializa en `Match.excludedByAwardId` (`applyObjectBlocks()`) y
 `fulfillObject()` desbloquea las de `startedAt >= exitedAt`. La ventana la cierra el
 **cumplimiento automático** con la primera **victoria** que respeta la desventaja
@@ -681,7 +708,7 @@ después; lo que se anota es el siguiente, no se corrige el anterior.
 | `fromId`, `toId` | `String` | `Player.id` del lanzador y del objetivo del lanzamiento. |
 | `at` | `DateTime` | Instante del lanzamiento. Con su día UTC sostiene la regla Y: un mismo objetivo no recibe el mismo objeto dos veces el mismo día. |
 | `roll` | `Float` | Tirada de la devolución (0-1), tal cual la consumió `returnProbability()`. Se guarda para poder auditar el resultado. |
-| `returned` | `Boolean` | `true` = se devolvió: la desventaja se aplica al lanzador y el objeto se pierde, sin posibilidad de relanzarlo. `false` = el portador pasó a ser el objetivo. |
+| `returned` | `Boolean` | `true` = se devolvió: la desventaja se aplica al lanzador (si no tenía desventaja activa, empieza en ese instante) y el objeto se pierde, sin posibilidad de relanzarlo. `false` = el portador pasó a ser el objetivo con desventaja activa desde el lanzamiento. |
 
 Índices: `(awardId)`, los lanzamientos de un objeto y el `Cascade` desde `ObjectAward`; y
 `(fromId, at)` y `(toId, at)`, el feed de objetos de la API del overlay (`/api/v0/objetos`): los
@@ -773,13 +800,13 @@ aparece en una consulta, no se crea.**
 | `PlayerScore` | `(ruleSetVersion, rank)` | **La consulta más caliente**: la clasificación, ordenada por `rank` y, dentro del puesto compartido, por `Player.profileId`. |
 | `ObjectiveEvent` | `(objectiveId, playerId)` (único), `(achievedAt, objectiveId)`, `(playerId, achievedAt)` | Reconciliación; feed paginado por ventanas (fecha y desempate por objetivo); filtro por jugador y cascada. |
 | `ObjectiveLeadEvent` | `(editionFrom, at, objectiveId, kind)`, `(playerId, editionFrom, at)` | Feed paginado por ventanas (cohorte, rango de fecha y orden del merge); filtro por jugador y cascada. |
-| `ObjectiveProgressEvent` | `(playerId, editionFrom, at)`, `(editionFrom, at, objectiveId)` | Consulta de la API del overlay por jugador, edición y `at >= desde`; cohorte y orden del feed de una edición. |
+| `ObjectiveProgressEvent` | `(playerId, editionFrom, at)`, `(editionFrom, at, objectiveId)` | Consulta de la API del overlay por jugador y edición (foto actual); cohorte y orden del feed de una edición. |
 | `ObjectiveProgressState` | pk `(playerId, objectiveId, editionFrom)`, `(editionFrom, objectiveId)` | Estado de un jugador y cascada desde su primera columna; carga del estado de una edición en la reconciliación. |
 | `Alert` | `dedupeKey` (único), `createdAt`, `(playerId, rule)` | Idempotencia, listado, detalle por jugador. |
 | `AdminAction` | `createdAt`, `(type, createdAt)` | Listado y filtro por tipo. |
 | `AdminAct` | `createdAt`, `(kind, createdAt)`, `(playerId, createdAt)`, `(revertedAt, kind)`, `(reversedByActId)` | Listado y filtros por tipo, jugador y estado; autorrelación de la reversión. |
 | `AdminActMatch` | pk `(actId, matchId)`, `(matchId)` | Vínculos de una anulación; cascada desde `Match`. |
-| `ObjectAward` | único `(kind, day)`, `(holderId)` | Un objeto de cada tipo por día UTC; objetos de un portador (exclusión y panel). |
+| `ObjectAward` | único `(kind, day, winnerId)`, `(holderId)` | Un objeto de cada tipo por día UTC y persona; objetos de un portador (exclusión y panel). |
 | `ObjectThrow` | `(awardId)`, `(fromId, at)`, `(toId, at)` | Lanzamientos de un objeto y cascada desde `ObjectAward`; feed de objetos del overlay: los que hizo un jugador y los que recibió, recortados por fecha. |
 | `ObjectDraft` | `token` (único), `(awardId)`, `(expiresAt)` | Encontrar el borrador desde el `custom_id` del botón; cascada desde el premio; barrido de los caducados. |
 | `ObjectNotice` | único `(awardId, playerId, kind)`, `(playerId)` | El `upsert` del reenvío y el último aviso del portador; los avisos de un jugador. |
@@ -802,8 +829,8 @@ aparece en una consulta, no se crea.**
 | Inscripción | `RateLimitCounter` con `ON CONFLICT` | `key` (pk) |
 | Acceso al panel (`requireAdmin`) | `Admin` por `email` (una fila por petición con sesión) | `email` (único) |
 | Motor (recálculo) | `Match where mode = any(...) and startedAt en ventana and result/finishedAt no nulos` | `(mode, startedAt)` |
-| API del overlay (`GET /api/v0/clasificacion`) | `ObjectiveProgressEvent where playerId = X and editionFrom = edición and at >= desde order by at` | `(playerId, editionFrom, at)` |
-| API del overlay (`GET /api/v0/eventos`) | `ObjectiveProgressEvent where playerId = X and editionFrom = edición and kind in (CUMPLIDO, PROGRESADO) and objectiveId en los activos order by at desc, objectiveId asc limit N` | `(playerId, editionFrom, at)`; el `objectiveId` se filtra después de la búsqueda por jugador y edición |
+| API del overlay (`GET /api/v0/clasificacion`) | `ObjectiveProgressEvent where playerId = X and editionFrom = edición order by at` + `ObjectiveProgressState where playerId = X and editionFrom = edición` (reconciliación de la foto actual; `desde` se ignora) | `(playerId, editionFrom, at)` para el feed y la PK `(playerId, objectiveId, editionFrom)` para el estado |
+| API del overlay (`GET /api/v0/eventos`) | `ObjectiveProgressState where playerId = X and editionFrom = edición`, después `ObjectiveProgressEvent where playerId = X and editionFrom = edición and kind in (CUMPLIDO, PROGRESADO) and objectiveId en los activos con estado order by at desc, objectiveId asc limit N` | PK `(playerId, objectiveId, editionFrom)` para el estado y `(playerId, editionFrom, at)` para el feed; el `objectiveId` se filtra después de la búsqueda por jugador y edición |
 | Motor (reconciliación del progreso) | `ObjectiveProgressState where editionFrom = edición`, y una fila por `(playerId, objectiveId, editionFrom)` al comparar | `(editionFrom, objectiveId)`; pk `(playerId, objectiveId, editionFrom)` |
 
 El filtro de qué cuenta es **uno solo**: `src/lib/ranked-match.ts` (ventana, corte de inscripción,

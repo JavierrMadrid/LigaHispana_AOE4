@@ -236,8 +236,8 @@ export type AlertsThresholds = {
   /** Gracia al principio de la partida en la que el militar puede no crecer. */
   noMilitaryGraceSeconds: number;
   /**
-   * Ventana seguida, **después de la gracia**, sin que la puntuación militar haga
-   * un máximo nuevo, para avisar (`NO_MILITARY_GAP`).
+   * Ventana seguida, **después de la gracia**, sin que la puntuación militar suba
+   * respecto al muestreo anterior, para avisar (`NO_MILITARY_GAP`).
    */
   noMilitaryGapSeconds: number;
   /**
@@ -262,8 +262,8 @@ export type AlertsRuleset = {
  * motor de puntuación.
  *
  * Los cuatro últimos son los del resumen de partida: primer aldeano antes de los 5
- * minutos, 5 minutos de gracia y 5 seguidos sin máximo militar, y 2 seguidos sin
- * recolectar. **No suben `ALERTS_RULESET_VERSION`**: un documento guardado con la
+ * minutos, 5 minutos de gracia y 5 seguidos sin que suba la puntuación militar, y
+ * 2 seguidos sin recolectar. **No suben `ALERTS_RULESET_VERSION`**: un documento guardado con la
  * versión 1 y solo las siete claves antiguas sigue siendo válido, y las nuevas se
  * completan con estos valores. Subir la versión invalidaría el documento entero —es
  * el criterio de `mergeAlertsRuleset()`— y eso borraría la configuración de la
@@ -515,7 +515,7 @@ export type AlertAnchorDetail = {
    * ninguno, que es lo que dispara la regla.
    */
   firstVillagerSeconds?: number | null;
-  /** Inicio del tramo sin máximo militar (`NO_MILITARY_GAP`). */
+  /** Inicio del tramo sin que suba la puntuación militar (`NO_MILITARY_GAP`). */
   militaryNoGrowthFromSeconds?: number;
   /** Fin de ese tramo. */
   militaryNoGrowthToSeconds?: number;
@@ -678,6 +678,30 @@ export function minutos(seconds: number): string {
   const text = Number.isInteger(value) ? String(value) : value.toFixed(1).replace(".", ",");
 
   return `${text} ${value === 1 ? "minuto" : "minutos"}`;
+}
+
+/**
+ * Formatea el valor `count` de una alerta para la columna Conteo del panel.
+ *
+ * Solo `NO_MILITARY_GAP` y `NO_RESOURCES_GAP` miden en segundos: a partir de
+ * 60 se leen como `min:ss` y por debajo como segundos. El resto conserva el
+ * número tal cual (partidas, aldeanos, minutos de `MISSING_LADDER_MATCHES`…).
+ */
+export function formatAlertCount(rule: AlertsRuleName, count: number): string {
+  const value = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
+
+  if (rule !== "NO_MILITARY_GAP" && rule !== "NO_RESOURCES_GAP") {
+    return String(value);
+  }
+
+  if (value < 60) {
+    return `${value} s`;
+  }
+
+  const minutes = Math.floor(value / 60);
+  const seconds = value % 60;
+
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
 }
 
 /**

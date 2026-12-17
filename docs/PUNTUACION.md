@@ -18,11 +18,11 @@ Una partida puntúa si cumple **todo** esto:
 - **No anulada por una actuación de la organización**: la marca es reversible y la partida sigue en el
   histórico.
 - **No excluida por falta de directo** (issue 294, solo con la retransmisión obligatoria): si el
-  tiempo total sin emitir dentro de la partida supera el margen configurado, si nunca se le vio en
-  directo, o si en Twitch/Kick nunca hubo una muestra con Age of Empires IV (en YouTube basta estar
-  en directo), la partida queda marcada y no puntúa ni da victorias ni objetivos. Sin ninguna muestra
-  nunca se excluye. El margen que se aplica es el vigente cuando la partida se resuelve: cambiarlo no
-  reevalúa las ya resueltas. Verificar el VOD a mano la devuelve al torneo.
+  tiempo total sin emitir dentro de la partida supera el margen configurado o si nunca se le vio en
+  directo (no se exige categoría ni título), la partida queda marcada y no puntúa ni da victorias ni
+  objetivos. Sin ninguna muestra nunca se excluye. El margen que se aplica es el vigente cuando la
+  partida se resuelve: cambiarlo no reevalúa las ya resueltas. Verificar el VOD a mano la devuelve al
+  torneo.
 - **Equipo equilibrado** (solo partidas por equipos): ningún compañero está a **dos escalones o
   más** de división del jugador (ver abajo).
 - El jugador está `APPROVED`.
@@ -34,11 +34,12 @@ partidas que no puntúan. El estado `APPROVED` lo aplica cada consulta que publi
 
 ### La desventaja de un objeto no saca la partida de la clasificación
 
-Mientras un participante porta un objeto pendiente, **sus victorias no suman los 2 puntos del objetivo
-Victorias ni el bono de eventos**, pero la partida **sí es clasificatoria** y cuenta para el resto de
-objetivos, para `wins`, `matches`, `streak` y los desempates. La ventana se cierra con la primera
-**victoria** que cumple la desventaja según su resumen —una derrota no cumple ninguna—, y desde esa
-partida vuelve a cobrar los puntos de victoria (ver
+Mientras un participante tiene la **desventaja activa** de un objeto (recibido al lanzarlo o devuelto),
+**sus victorias no suman los 2 puntos del objetivo Victorias ni el bono de eventos**, pero la partida
+**sí es clasificatoria** y cuenta para el resto de objetivos, para `wins`, `matches`, `streak` y los
+desempates. Un objeto ganado y sin lanzar no aplica desventaja: sus victorias cobran con normalidad.
+La ventana se cierra con la primera **victoria** que cumple la desventaja según su resumen —una
+derrota no cumple ninguna—, y desde esa partida vuelve a cobrar los puntos de victoria (ver
 [`OBJETOS.md`](./OBJETOS.md#exclusión-de-partidas)).
 
 La marca (`Match.excludedByAwardId`) **no** está en la regla de partida clasificatoria: se consulta
@@ -84,14 +85,16 @@ de la base falla, cae al texto genérico y no inventa fechas.
 
 La página `/puntuacion` lee además el **ruleset activo** para las demás cifras: los puntos por victoria
 y los **objetivos activos**, de los que salen el recuento y el total que reparten (con el catálogo por
-defecto, 122 y 3.292 puntos). No hay cifras escritas a mano en el copy. Con la base caída la banda de
-resumen no se pinta y los párrafos caen a su forma genérica, en vez de enseñar los números de la
-edición anterior.
+defecto, 122 y 3.278 puntos fijos más los días de la ventana). No hay cifras escritas a mano en el copy.
+Con la base caída la banda de resumen no se pinta y los párrafos caen a su forma genérica, en vez de
+enseñar los números de la edición anterior.
 
-El **total nominal** del catálogo es de **3.292 puntos**: cada objetivo de premio fijo contado una
-vez, `imparable` a su tope de 14 y cada `maestro-<civ>` a su máximo de 5. `victorias` queda fuera
-porque no reparte un premio fijo, sino `pointsPerWin` por victoria y sin tope. El criterio está en
-`hasFixedPrize()`; el desglose, en [`OBJETIVOS.md`](./OBJETIVOS.md#total-de-puntos).
+El **total nominal** del catálogo es de **3.278 puntos fijos más los días del torneo**: cada objetivo
+de premio fijo contado una vez —`imparable` a su tope, que es la duración de la ventana: 7 con una
+edición de 7 días (3.285 en total) y 14 con una de 14 (3.292)— y cada `maestro-<civ>` a su máximo de
+5. `victorias` queda fuera porque no reparte un premio fijo, sino `pointsPerWin` por victoria y sin
+tope. El criterio está en `hasFixedPrize()`; el desglose, en
+[`OBJETIVOS.md`](./OBJETIVOS.md#total-de-puntos).
 
 En la subpestaña `Fechas` (`/admin/administracion/fechas`, acción `saveTournamentWindow`) la ventana
 se escribe como **fecha y hora local de Europe/Madrid** (`datetime-local`), que es la zona con la que
@@ -115,7 +118,7 @@ entrar. `registeredAt` es la fecha del envío del alta (no la de la aprobación)
 | Hecho | Puntos |
 |---|---|
 | Victoria clasificatoria | `pointsPerWin` del ruleset (hoy **2**) |
-| Victoria con la desventaja de un objeto pendiente | 0 (cuenta para todo lo demás; ver arriba) |
+| Victoria con una desventaja de objeto activa | 0 (cuenta para todo lo demás; ver arriba) |
 | Derrota clasificatoria | 0 (cuenta para las partidas jugadas y los ratios, no para la suma) |
 | Partida en curso, abandonada, anulada o de equipo desequilibrado | 0 |
 
@@ -131,8 +134,9 @@ paga `ruleset.pointsPerWin` por victoria. `pointsPerWin` es la **única fuente**
 victoria —un `objectives["victorias"]` guardado en `Setting` se ignora—, así que no puede haber dos
 cifras distintas de lo mismo.
 
-La excepción es la desventaja de un objeto pendiente: esa victoria es clasificatoria y cuenta para
-todo lo demás, pero no paga `pointsPerWin` ni el bono de eventos (ver arriba).
+La excepción es una victoria con la desventaja de un objeto **activa** (recibido o devuelto; no por
+ganar el objeto): esa victoria es clasificatoria y cuenta para todo lo demás, pero no paga
+`pointsPerWin` ni el bono de eventos (ver arriba).
 
 Con eso, **todo punto base de un jugador sale de sus objetivos**: `PlayerScore.total` es la suma de
 los objetivos de esa fila más el bono de los eventos puntuales (ver abajo). `Match.points` y
@@ -154,8 +158,8 @@ La clasificación publica el total partido en dos columnas, y las dos suman **si
 El motor guarda, por objetivo cobrado, su importe real y sus repeticiones (`breakdown.objectives.awards`),
 así que el total es exacto. Para repartirlo entre las dos columnas, las competiciones suman su precio de
 catálogo —su precio es fijo— recortado al total de objetivos; los logros, incluidos `imparable`
-(1 punto por día, con tope) y `victorias` (paga por victoria), son **el resto** hasta el total de la
-fila. El bono de eventos tampoco es una competición, así que cae también en permanentes. La diferencia
+(1 punto por día, con el tope de días de la ventana) y `victorias` (paga por victoria), son **el
+resto** hasta el total de la fila. El bono de eventos tampoco es una competición, así que cae también en permanentes. La diferencia
 entre competición y logro está en [`OBJETIVOS.md`](./OBJETIVOS.md).
 
 ## Eventos puntuales
@@ -164,7 +168,7 @@ Un **evento** es una ventana de tiempo dentro de la edición durante la que cada
 paga un extra. No es un objetivo ni una competición: es un multiplicador sobre el punto base.
 
 - **Solo victorias que cobren.** El multiplicador no toca derrotas, objetivos ni partidas que no
-  cuentan, ni una victoria con la desventaja de un objeto pendiente (esa cuenta para los objetivos pero
+  cuentan, ni una victoria con la desventaja de un objeto activa (esa cuenta para los objetivos pero
   no cobra el bono). La partida es la misma que puntúa para todo lo demás: modo del ruleset, resuelta,
   dentro de la ventana, después del corte de inscripción, no anulada, equipo equilibrado y jugador
   aprobado.
@@ -186,6 +190,15 @@ paga un extra. No es un objetivo ni una competición: es un multiplicador sobre 
 - **Configuración.** Los eventos viven en `Setting["edition.events"]`, se crean y editan **antes** de
   `window.from`, caen dentro de la ventana del torneo, no se solapan y cumplen `to > from`. El detalle de
   las claves está en [`MODELO-DATOS.md`](./MODELO-DATOS.md).
+- **Cómo se publica el bono.** El desglose de la clasificación (`StandingRow.eventBonus`) y la ficha del
+  jugador (`ParticipantObjectives.eventBonus`) lo enseñan como bloque aparte: `total` y `awards`, uno por
+  evento con su nombre, victorias, multiplicador y puntos (`eventId`, `name`, `wins`, `points`,
+  `multiplier`). El objetivo `victorias` sigue mostrando solo su punto base (`pointsPerWin × victorias`),
+  así que la cuenta cuadra sumando los puntos de los objetivos y el bono (`PlayerScore.total =
+  objectives.points + events.points`). Si el evento ya no está en `Setting["edition.events"]`, se publica un
+  nombre de respaldo
+  (`Evento x<multiplicador>`). Ni `/objetivos` ni el historial de puntos lo enseñan: su bono solo se suma al
+  total de la clasificación (ver [Forma del desglose](#forma-del-desglose)).
 
 ## Desempates de la clasificación
 
@@ -292,8 +305,10 @@ aprobado; la reinscripción desde `INACTIVE` reescribe `registeredAt`, así que 
 la edición nueva es ese envío y no cuenta nada de lo jugado antes. Queda el rastro
 `PLAYERS_DEACTIVATED` con los recuentos en `/admin/acciones`.
 
-Forma del desglose (`PlayerScore.breakdown`): las dos familias y el bloque de eventos, con ceros si no
-aplican. Una fila escrita antes de que existieran los eventos no trae `events`.
+### Forma del desglose
+
+`PlayerScore.breakdown`: las dos familias y el bloque de eventos, con ceros si no aplican. Una fila escrita
+antes de que existieran los eventos no trae `events`.
 
 ```json
 {
@@ -320,11 +335,15 @@ aplican. Una fila escrita antes de que existieran los eventos no trae `events`.
 ```
 
 - `objectives.points` es el total de los objetivos de la fila; el del jugador es eso más `events.points`
-  (ver [Eventos puntuales](#eventos-puntuales)).
+  (ver [Eventos puntuales](#eventos-puntuales)). En `objectives.awards`, `victorias` guarda solo el
+  **punto base** de sus victorias; el bono de eventos va entero en `events` y se publica como bloque aparte
+  en la clasificación y en la ficha del jugador (ver [Eventos puntuales](#eventos-puntuales)).
 - `awards` guarda, por id cobrado, el **importe real** y las **repeticiones** (`count`), que es lo que
   permite publicar `2 x Imparable +2` sin rehacer la cuenta desde el catálogo. Va aparte de `earned` (los
   ids, en orden) y **falta** en las filas escritas antes de que existiera: quien lo lea cae al precio de
   catálogo y a una repetición.
+- `events` es opcional en las filas anteriores a los eventos; `events.awards` va por `EditionEvent.id` con
+  `wins`, `points` y `multiplier`. Un `events` ausente o mal formado se publica como bono 0 y lista vacía.
 - `byMode` y `Match.points` son **auditoría** y no se suman al total.
 
 ## Ejemplo

@@ -2,7 +2,7 @@ import "server-only";
 
 import { ObjectKind } from "@/generated/prisma/enums";
 import { db } from "@/lib/db";
-import { OBJECT_KINDS } from "@/lib/objects";
+import { OBJECT_KINDS, type ObjectOrigin } from "@/lib/objects";
 
 /**
  * El **icono de objeto** de una fila de la clasificación (issue 243): qué objeto
@@ -16,17 +16,22 @@ import { OBJECT_KINDS } from "@/lib/objects";
  *
  * Un `ObjectAward` está activo mientras `exitedAt` es `null`. Solo se publica el del
  * **portador** (`holderId`): el premio sigue viajando, pero a quien ya lo lanzó no le
- * queda nada que enseñar. De ahí salen los dos papeles:
+ * queda nada que enseñar. De ahí salen los dos papeles y el origen:
  *
  * | Papel | Cuándo | Qué significa |
  * |---|---|---|
- * | `throwable` | El portador es el ganador original **y no lo ha lanzado nunca** | Todavía puede lanzarlo |
- * | `disadvantage` | Cualquier otro caso | Lo porta y le toca cumplir la desventaja |
+ * | `throwable` | El portador es el ganador original **y no lo ha lanzado nunca** | Lo tiene ganado sin lanzar: puede lanzarlo y no tiene desventaja activa |
+ * | `disadvantage` | Cualquier otro caso | Tiene una **desventaja activa** y le toca cumplirla |
  *
- * El segundo caso incluye la **devolución** (`ObjectThrow.returned`): el objeto se
- * perdió, no vuelve a su mano y el lanzador se queda con la desventaja. Por eso no
- * basta con comparar `holderId` y `winnerId`: un objeto que salió y volvió tiene al
- * ganador como portador y ya no se puede lanzar (`objectLost()`).
+ * El segundo caso incluye lo **recibido** por lanzamiento y la **devolución**
+ * (`ObjectThrow.returned`): el objeto se perdió, no vuelve a su mano y el lanzador se
+ * queda con la desventaja. Por eso no basta con comparar `holderId` y `winnerId`: un
+ * objeto que salió y volvió tiene al ganador como portador y ya no se puede lanzar
+ * (`objectLost()`).
+ *
+ * El **origen** (`origin`) es independiente del papel: es `won` si el portador actual es
+ * el ganador original (lo tenga sin lanzar o se le haya devuelto) y `received` si es otra
+ * persona a la que se lo lanzaron.
  *
  * ## Por qué no hay N+1
  *
@@ -38,6 +43,9 @@ import { OBJECT_KINDS } from "@/lib/objects";
 
 /** El papel de un objeto activo, tal y como lo pinta la interfaz. */
 export type ObjectBadgeRole = "throwable" | "disadvantage";
+
+/** El origen del objeto respecto a su portador actual: lo ganó o lo recibió. */
+export type ObjectBadgeOrigin = ObjectOrigin;
 
 /**
  * Un objeto activo de un participante, ya resuelto para pintar.
@@ -51,6 +59,8 @@ export type ObjectBadgeRole = "throwable" | "disadvantage";
 export type ObjectBadge = {
   kind: ObjectKind;
   role: ObjectBadgeRole;
+  /** `won` = lo tiene quien lo ganó (sin lanzar o devuelto); `received` = se lo lanzaron. */
+  origin: ObjectBadgeOrigin;
   penaltyId: string | null;
 };
 
@@ -77,44 +87,45 @@ export type ObjectBadgeSource = {
  * Los badges de los premios **de un mismo portador**, en el orden del catálogo.
  *
  * Se descarta lo que no se puede atribuir a nadie (`holderId` a `null`) y lo que ya
- * no está activo (`exitedAt` informado). Un jugador puede tener varios objetos
- * activos —uno por tipo, por `sameKindBlocked()`— y salen todos.
+ * no está activo (`exitedAt` informado). Cada premio activo produce su propio badge:
+ * no se deduplica ni se limita el número de iconos, porque un jugador puede tener
+ * varios premios ganados del mismo tipo de **días distintos** (uno por día UTC y
+ * tipo); la interfaz agrupa esos lanzables en un icono con contador. Las desventajas
+ * activas no se acumulan: las reglas impiden recibir una del mismo tipo si ya hay
+ * una activa. Un jugador también puede tener a la vez un objeto lanzable y una
+ * desventaja activa **del mismo tipo** (issue 225): son dos badges.
  *
- * Si por un fallo de datos aparecieran dos del mismo tipo, se queda uno: manda el
- * de `disadvantage`, que es el que está bloqueando partidas. Sin esa deduplicación
- * el mismo objeto se pintaría dos veces.
+ * El orden es el del catálogo (`OBJECT_KINDS`); dentro de cada tipo, primero las
+ * desventajas y después los lanzables. Los empates —mismo tipo y papel— conservan
+ * el orden de entrada, que en la consulta es el de los días ascendentes
+ * (`day asc, kind asc`).
  */
 export function objectBadges(awards: readonly ObjectBadgeSource[]): ObjectBadge[] {
-  const byKind = new Map<ObjectKind, ObjectBadge>();
-
-  for (const award of awards) {
-    if (award.holderId === null || award.exitedAt !== null) {
-      continue;
-    }
-
-    const badge: ObjectBadge = {
+  const active = awards
+    .filter((award) => award.holderId !== null && award.exitedAt === null)
+    .map((award): ObjectBadge => ({
       kind: award.kind,
       role: isThrowable(award) ? "throwable" : "disadvantage",
+      origin: award.holderId === award.winnerId ? "won" : "received",
       penaltyId: award.penaltyId,
-    };
+    }));
 
-    const current = byKind.get(award.kind);
+  return OBJECT_KINDS.flatMap((kind) => {
+    const ofKind = active.filter((badge) => badge.kind === kind);
 
-    if (current === undefined || (current.role === "throwable" && badge.role === "disadvantage")) {
-      byKind.set(award.kind, badge);
-    }
-  }
-
-  return [...byKind.values()].sort(
-    (a, b) => OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind),
-  );
+    return [
+      ...ofKind.filter((badge) => badge.role === "disadvantage"),
+      ...ofKind.filter((badge) => badge.role === "throwable"),
+    ];
+  });
 }
 
 /**
  * Si el portador todavía puede **lanzar** el objeto.
  *
  * Es el ganador original y no lo ha lanzado nunca. En cuanto se lanza, aunque se
- * devuelva, deja de ser lanzable: un objeto devuelto se pierde (`objectLost()`).
+ * devuelva, deja de ser lanzable: un objeto devuelto se pierde (`objectLost()`). Un
+ * objeto ganado sin lanzar no tiene desventaja activa (`heldSince` a `null`).
  */
 function isThrowable(award: ObjectBadgeSource): boolean {
   return award.holderId === award.winnerId && !award.thrown;
@@ -164,7 +175,8 @@ export async function readObjectBadges(
       _count: { select: { throws: true } },
     },
     // Orden estable para que el reparto no dependa del plan: los badges se ordenan
-    // después por el catálogo, pero dos del mismo tipo se resuelven en este orden.
+    // después por el catálogo, pero dos del mismo tipo y papel se resuelven en este
+    // orden (el día ascendente).
     orderBy: [{ day: "asc" }, { kind: "asc" }],
   });
 

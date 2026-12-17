@@ -41,8 +41,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Miles con el separador de español, el punto. Con CLDR, `es-ES` no agrupa las
- * cifras de cuatro dígitos —3292, no 3.292—, así que `useGrouping: "always"` lo
- * fuerza y el total del torneo se lee 3.292.
+ * cifras de cuatro dígitos —3285, no 3.285—, así que `useGrouping: "always"` lo
+ * fuerza y el total del torneo se lee 3.285.
  */
 const countFormat = new Intl.NumberFormat("es-ES", { useGrouping: "always" });
 
@@ -252,10 +252,8 @@ export default async function ScoringPage() {
                   <Check size={16} aria-hidden="true" />
                   <span>
                     No deja de contar por falta de directo: el canal no estuvo sin
-                    emitir dentro de la partida más minutos de los tolerados, no se
-                    quedó sin ver en directo y en Twitch o Kick no se emitió otro
-                    juego sin pasar por Age of Empires IV (en YouTube basta con estar
-                    en directo). Revisar el VOD puede devolverla al torneo.
+                    emitir dentro de la partida más minutos de los tolerados y se le
+                    vio en directo. Revisar el VOD puede devolverla al torneo.
                   </span>
                 </li>
               ) : null}
@@ -280,13 +278,15 @@ export default async function ScoringPage() {
             </p>
 
             <p className="scoring-note">
-              Mientras un jugador porta una desventaja sin cumplir, sus victorias no
-              suman{" "}
+              Mientras un jugador tiene una desventaja activa (recibida al lanzarle un
+              objeto o devuelta), sus victorias no suman{" "}
               {pointsPerWin !== null
                 ? `los ${pointsPerWin} ${pointsPerWin === 1 ? "punto" : "puntos"} del objetivo Victorias`
                 : "los puntos del objetivo Victorias"}{" "}
               ni el bono de eventos, pero la partida cuenta para el resto de objetivos
-              y para la clasificación. La desventaja se cumple solo ganando.{" "}
+              y para la clasificación. Un objeto ganado y sin lanzar no aplica
+              desventaja: sus partidas puntúan con normalidad. La desventaja se cumple
+              solo ganando.{" "}
               <Link href="/reglas#objetos">Reglas de los objetos</Link>.
             </p>
 

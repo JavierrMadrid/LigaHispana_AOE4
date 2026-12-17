@@ -13,14 +13,14 @@ Hay **dos formas de cobrar**, y es la diferencia de fondo de este catálogo:
 - **Competición** (`competition`): *winner-takes-all*. Lo cobra **una sola persona**, la que va
   primera. Un único poseedor.
 - **Logro** (`achievement`): lo cobra **todo el que cumple la condición**. Puede ser binario (se
-  cumple o no), con tope (`imparable`: 1 punto por día, hasta 14), **por unidad**
-  (`maestro-<civ>`: 1 punto por victoria, hasta 5) o **sin tope** (`victorias`: paga los puntos por
-  victoria de la regla activa por cada victoria). **No hay poseedor único.**
+  cumple o no), con tope (`imparable`: 1 punto por día, hasta la duración de la ventana del torneo),
+  **por unidad** (`maestro-<civ>`: 1 punto por victoria, hasta 5) o **sin tope** (`victorias`: paga
+  los puntos por victoria de la regla activa por cada victoria). **No hay poseedor único.**
 
 Se resuelven sobre las mismas partidas que puntúan, así que el corte de inscripción de cada jugador
 también les aplica: un alta a mitad de torneo no puede ganar un objetivo con partidas anteriores. Una
-victoria con la desventaja de un objeto pendiente cuenta para **todos los objetivos menos
-`victorias`** (ver [Objetos](#los-objetos-no-son-objetivos)). El catálogo está en código
+victoria con la desventaja de un objeto **activa** (recibido o devuelto; no por ganar el objeto) cuenta
+para **todos los objetivos menos `victorias`** (ver [Objetos](#los-objetos-no-son-objetivos)). El catálogo está en código
 (`src/lib/objectives.ts`) y la web lo lee con `getObjectives()`.
 
 En la clasificación, los puntos de un logro se publican como **permanentes** y los de una competición
@@ -52,14 +52,14 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
   partida cuyo formato no se pueda determinar no entra en ningún `rey-*`.
 - Las partidas con civilización **aleatoria** quedan fuera de los objetivos de civilización (no de los
   demás). El interruptor es `countRandomizedCivs` del ruleset.
-- En caso de empate lo cobra quien alcanzó esa cifra antes (desempate 3, ver
+- En caso de empate lo cobra quien alcanzó esa cifra antes (desempate 2, ver
   [Desempates](#desempates-dentro-de-un-objetivo)); la tarjeta lo dice en su descripción.
 
 ## Logros (cobra quien cumple)
 
 | Objetivo | Puntos | Condición |
 |---|---|---|
-| Imparable | 1 por día, tope 14 | Al menos una partida clasificatoria cada **día natural** (Europe/Madrid). |
+| Imparable | 1 por día, tope = días de la ventana | Al menos una partida clasificatoria cada **día natural** (Europe/Madrid). |
 | Victorias | `pointsPerWin` por victoria, sin tope | Cada victoria clasificatoria. Es el objetivo que paga las victorias del torneo. |
 | Imbatible | 32 | Conseguir una racha de 5 victorias seguidas. |
 | Ansioso | 6 | Encadenar 3 partidas clasificatorias seguidas con 120 APM o más. |
@@ -82,6 +82,12 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
 - `victorias` **no tiene premio propio**: cada victoria vale lo que diga `pointsPerWin` del ruleset (hoy
   2). Es la única fuente de lo que vale una victoria, así que un `objectives["victorias"]` retocado en
   `Setting` se ignora. Su `points` en el catálogo (2) es documental.
+- **`imparable` se adapta a la duración del torneo**: paga 1 punto por día natural jugado con un tope
+  igual al número de días de la **ventana del torneo** (`ruleset.window`, redondeado al día más
+  cercano). Una edición de 7 días tiene tope 7 y reparte como mucho 7 puntos; una de 14, tope 14. El
+  `objectives["imparable"]` guardado en `Setting` se ignora, igual que el de `victorias`, porque el
+  tope siempre sale de la ventana (el 14 del catálogo es solo el respaldo cuando la ventana está
+  abierta o no se puede leer).
 - Los importes son enteros porque `PlayerScore.total` es entero y el panel solo admite enteros: 41 y 5
   son los valores redondeados de 40,5 y 4,5; 134 y 69 son los importes pactados para el extra por
   totalidad de Polifacético y Jugón.
@@ -90,14 +96,21 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
   (APM, tiempos de edad y pérdidas), que vive en el sitio de AoE4World —no en su API— y el worker pide
   aparte y guarda en `Match`. Una partida
   **sin resumen** no cumple ninguna hazaña y **corta** la racha de `ansioso`: un umbral sobre un dato que
-  no existe no se puede afirmar. `ansioso` publica su racha (métrica `racha-partidas`, la de partidas
-  seguidas por APM) y los tres `avance-relampago-*` y `defensor-del-pueblo` el recuento de partidas que
-  consiguen la hazaña (métrica `partidas`): ese recuento es su valor de ranking, con umbral 1. La
-  cabeza `avance-relampago` no mira partidas, sino cuántos de esos tres subobjetivos están completos
+  no existe no se puede afirmar. `ansioso` publica su racha actual (métrica `racha-partidas`, la de
+  partidas seguidas por APM) y los tres `avance-relampago-*` y `defensor-del-pueblo` el recuento de
+  partidas que consiguen la hazaña (métrica `partidas`): ese recuento es su valor de ranking, con umbral 1.
+  La cabeza `avance-relampago` no mira partidas, sino cuántos de esos tres subobjetivos están completos
   (métrica `subobjetivos`). Cómo se consigue, en
   [`OPERACION.md`](./OPERACION.md#resumen-de-partida).
-- En `imparable` el valor del ranking es el número real de días; los puntos van con tope (14). Las
-  **repeticiones** que publica la web también son los días reales ("20 x Imparable +14").
+- **Rachas progresivas (`imbatible` y `ansioso`):** mientras el logro no está conseguido, el valor del
+  ranking y del progreso es la **racha actual** del jugador (victorias seguidas en `imbatible`; partidas
+  seguidas con APM ≥ 120 en `ansioso`). Al romperse (una derrota, APM bajo o partida sin resumen) baja a 0
+  y vuelve a empezar desde la racha actual. Una vez alcanzado el umbral (5 victorias o 3 partidas), el
+  premio fijo se conserva aunque después se rompa la racha y el valor queda en el umbral para mostrar el
+  logro como conseguido. `bienhadado` no cambia: sigue siendo la racha de victorias más larga del torneo.
+- En `imparable` el valor del ranking es el número real de días; los puntos van con el tope de la
+  ventana (7 en una edición de 7 días). Las **repeticiones** que publica la web también son los días
+  reales ("20 x Imparable +7" con una ventana de 7 días).
 - Las partidas con civilización aleatoria no cuentan para los objetivos de civilización.
 - En la familia **Maestro** el subobjetivo cobra **por unidad**: 1 punto por victoria con esa
   civilización, hasta 5. El padre es un **bonus extra**, no el total de la familia: paga 50 solo cuando
@@ -202,8 +215,8 @@ Cadena lineal y estable, para **competiciones** (decide el poseedor) y para orde
 logro (que no decide puntos: todos los que cumplen cobran):
 
 1. La **métrica** del objetivo, descendente.
-2. **Victorias totales** clasificatorias, descendente.
-3. **Antigüedad**: quién alcanzó antes el valor que sostiene el empate.
+2. **Antigüedad**: quién alcanzó antes el valor que sostiene el empate.
+3. **Victorias totales** clasificatorias, descendente.
 4. **`profileId`**, ascendente (único, así que el empate siempre se rompe).
 
 ## Calendario
@@ -219,23 +232,27 @@ logro (que no decide puntos: todos los que cumplen cobran):
   instante —`LOST` para el que la suelta y `GAINED` para el que la agarra—, y la primera vez que se
   ve un poseedor se siembra con una sola `GAINED`. Es lo que permite contar en `/historial` "ahora
   lidera" y "ya no lidera" durante el torneo. Una competición que no cambia de dueño no escribe nada.
-- Si la edición ya se jugó antes de activar ese registro, `npm run backfill:objective-leads`
-  reconstruye la secuencia desde las partidas contadas: borra y reescribe las filas de la edición,
-  con el `finishedAt` de la partida que cambió el poseedor. Es idempotente, toma el cerrojo del
-  recálculo y `-- --dry-run` lo enseña sin escribir.
+- La secuencia de `ObjectiveLeadEvent` se reconstruye automáticamente al cambiar las reglas o el
+  desempate: `recomputeScores()` compara la marca `Setting["scoring.objectiveLeadHistory"]`
+  (`OBJECTIVE_LEAD_HISTORY_VERSION` más la edición activa) y, si no está al día, borra y reescribe
+  las filas de la edición desde las partidas contadas, con el `finishedAt` de la partida que cambió el
+  poseedor, dentro de su misma transacción. Con la marca al día, los cambios nuevos se anexan en vivo.
+- `npm run backfill:objective-leads` sigue siendo la herramienta manual para reconstruir la edición
+  (también tras activar el registro en una edición ya jugada): usa la misma reconstrucción pura, es
+  idempotente, toma el cerrojo del recálculo y `-- --dry-run` lo enseña sin escribir.
 
 ## Total de puntos
 
 El total en juego **no es un número cerrado**: un logro lo cobra
 cada participante que lo cumple, así que su reparto se multiplica por el número de beneficiarios.
 `imparable` reparte puntos variables por jugador. La **suma nominal** del catálogo —cada objetivo de
-premio fijo contado una vez, `imparable` a su tope de 14 y cada `maestro-<civ>` a su premio máximo de
-5— es **3.292 puntos**: es la cifra que resume la
-banda de `/puntuacion`. `victorias` **queda fuera** de esa suma, porque no reparte un premio fijo sino
-`pointsPerWin` por victoria y sin tope: contarlo una vez diría que el catálogo reparte una cifra que no
-reparte. El criterio está en código (`hasFixedPrize()`), y en una tarjeta ya resuelta se lee en
-`kind === "achievement" && target === null`. Los puntos por objetivo, uno a uno, están en las tablas de
-arriba y en `OBJECTIVE_POINTS`.
+premio fijo contado una vez, con `imparable` a su tope de días de la ventana y cada `maestro-<civ>` a su
+premio máximo de 5— es de **3.278 puntos fijos más los días del torneo**: **3.285** con una ventana de
+7 días y **3.292** con una de 14. Es la cifra que resume la banda de `/puntuacion`. `victorias` **queda
+fuera** de esa suma, porque no reparte un premio fijo sino `pointsPerWin` por victoria y sin tope:
+contarlo una vez diría que el catálogo reparte una cifra que no reparte. El criterio está en código
+(`hasFixedPrize()`), y en una tarjeta ya resuelta se lee en `kind === "achievement" && target === null`.
+Los puntos por objetivo, uno a uno, están en las tablas de arriba y en `OBJECTIVE_POINTS`.
 
 ## Los objetos no son objetivos
 
@@ -252,5 +269,6 @@ solo ganando, y la primera victoria que la respeta vuelve a pagar. El detalle es
 Los **eventos puntuales** (una ventana con multiplicador) no forman parte de este catálogo: no se
 poseen, no se cobran y no aparecen en `/objetivos`; su bono se suma aparte en
 `PlayerScore.breakdown.events`, no altera `victorias` ni `Match.points` y no entra en la suma
-nominal ni en los desempates. La regla está en
+nominal ni en los desempates. En la clasificación y en la ficha del jugador se publica como bloque aparte
+del de objetivos, y la ficha cuadra su total sumando los objetivos cobrados y el bono. La regla está en
 [`PUNTUACION.md`](./PUNTUACION.md#eventos-puntuales).

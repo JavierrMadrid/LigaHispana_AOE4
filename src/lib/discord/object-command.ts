@@ -1,10 +1,10 @@
 import type { ObjectKind, ObjectNoticeKind } from "@/generated/prisma/enums";
 import {
+  diagnoseThrowBlock,
   OBJECT_CATALOG,
   objectPenaltyText,
-  sameKindBlocked,
-  sameTargetBlocked,
   type KindApplication,
+  type ObjectThrowBlockReason,
   type ObjectThrowRecord,
 } from "@/lib/objects";
 
@@ -212,6 +212,8 @@ export type AwardChoiceInput = {
   awardId: string;
   kind: ObjectKind;
   penaltyId: string;
+  /** Día UTC del premio; desempata dos premios con el mismo tipo y desventaja. */
+  day?: Date | null;
 };
 
 /** Un jugador candidato a la opción `objetivo`, con su puesto si lo tiene. */
@@ -259,24 +261,82 @@ function awardChoiceName(award: AwardChoiceInput): string {
 }
 
 /**
+ * Desempata dos premios que comparten tipo y desventaja: primero el día UTC del
+ * premio (`AAAA-MM-DD`) y, si no lo hay o no basta, los primeros 8 caracteres del
+ * id del premio. Así el rótulo es estable entre cargas y dice cuál se lanza.
+ */
+function awardChoiceDisambiguator(award: AwardChoiceInput, duplicatedDay: boolean): string {
+  const day = award.day;
+  const dayKey =
+    day instanceof Date && !Number.isNaN(day.getTime())
+      ? day.toISOString().slice(0, 10)
+      : null;
+
+  if (dayKey !== null && !duplicatedDay) {
+    return dayKey;
+  }
+
+  return award.awardId.slice(0, 8);
+}
+
+/**
  * Las opciones de `objeto`: los premios que el portador puede lanzar.
  *
- * El servicio le pasa solo los premios **pendientes y no perdidos**; aquí se filtra
- * por el texto escrito y se ordena por el catálogo (el orden de los tres objetos),
- * que es estable y no depende del plan de la consulta.
+ * El servicio le pasa todos los premios **abiertos y no perdidos** del portador; aquí
+ * se filtra por el texto escrito y se ordena por el catálogo (el orden de los tres
+ * objetos), que es estable y no depende del plan de la consulta. Un participante
+ * puede acumular varios premios lanzables y todos tienen que salir para poder
+ * lanzarlos desde Discord; no hay tope de iconos que replicar. Solo se recorta al
+ * máximo de opciones que acepta Discord (25). Si dos premios producen el mismo rótulo (mismo
+ * tipo y desventaja), se añade el día UTC y, si coincide o falta, un prefijo estable
+ * del id del premio.
  */
 export function awardChoices(
   awards: readonly AwardChoiceInput[],
   query: string | null,
 ): ObjectCommandChoice[] {
-  return awards
-    .map((award) => ({ award, name: awardChoiceName(award) }))
+  const bases = awards.map((award) => ({ award, base: awardChoiceName(award) }));
+  const byBase = new Map<string, AwardChoiceInput[]>();
+
+  for (const { award, base } of bases) {
+    const group = byBase.get(base) ?? [];
+
+    group.push(award);
+    byBase.set(base, group);
+  }
+
+  const ordered = bases
+    .map(({ award, base }) => {
+      const group = byBase.get(base) ?? [];
+
+      if (group.length <= 1) {
+        return { award, name: base };
+      }
+
+      const dayKey =
+        award.day instanceof Date && !Number.isNaN(award.day.getTime())
+          ? award.day.toISOString().slice(0, 10)
+          : null;
+      const sameDayCount = group.filter((item) => {
+        const itemKey =
+          item.day instanceof Date && !Number.isNaN(item.day.getTime())
+            ? item.day.toISOString().slice(0, 10)
+            : null;
+
+        return itemKey !== null && itemKey === dayKey;
+      }).length;
+      const label = `${base} · ${awardChoiceDisambiguator(award, sameDayCount > 1)}`;
+
+      return { award, name: clipChoiceName(label) };
+    })
     .filter(({ name }) => matchesQuery(query, [name]))
     .sort(
       (a, b) =>
         orderOfKind(a.award.kind) - orderOfKind(b.award.kind) ||
         compareIds(a.award.awardId, b.award.awardId),
-    )
+    );
+
+  return ordered
     .slice(0, AUTOCOMPLETE_MAX_CHOICES)
     .map(({ award, name }) => ({ name, value: award.awardId }));
 }
@@ -290,21 +350,37 @@ function compareIds(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** Sufijo corto del autocompletado que explica por qué un objetivo está bloqueado. */
+function targetBlockSuffix(reason: ObjectThrowBlockReason): string {
+  switch (reason) {
+    case "same-object-today":
+      return "ya le lanzaste este objeto hoy";
+    case "same-kind-active":
+      return "ya tiene una desventaja activa de este tipo";
+    case "same-kind-received-today":
+      return "ya recibió uno de este tipo hoy";
+  }
+}
+
 /**
  * Las opciones de `objetivo`: los participantes a los que el lanzamiento pasaría las
- * reglas que ya existen.
+ * reglas que ya existen, y los bloqueados **anotados** con el motivo.
  *
- * Se descartan el propio portador, quien ya recibió **este** objeto hoy
- * (`sameTargetBlocked()`) y quien ya tiene un objeto de **este tipo** pendiente o
- * recibido hoy (`sameKindBlocked()`, issue 225). Es el mismo criterio que aplica
- * `throwObject()` al confirmar; la validación definitiva sigue siendo la suya.
+ * Se descarta el propio portador. Quien ya recibió **este** objeto hoy, quien ya
+ * tiene una **desventaja activa** de este tipo o recibió hoy uno de este tipo
+ * (`sameKindBlocked()`, issue 225) sigue apareciendo en el desplegable con un sufijo
+ * que explica el bloqueo; un objeto ganado sin lanzar del mismo tipo no bloquea. Al
+ * elegirlo, el comando responde el motivo exacto sin crear borrador. Es el mismo
+ * criterio que aplica `throwObject()` al confirmar.
  *
  * `blockers` puede ser `null` cuando todavía no se sabe qué objeto se va a lanzar
  * (la opción `objetivo` enfocada antes de elegir el objeto): entonces solo se
  * descarta al propio portador. La lista sigue sirviendo para escribir el nombre.
  *
- * El orden es el del desplegable del panel: puesto ascendente y, sin puesto, al
- * final; dentro del empate, por nombre y por id, para que la lista sea estable.
+ * El orden es el del desplegable del panel —puesto ascendente y, sin puesto, al
+ * final— pero los disponibles van antes que los bloqueados para que un motivo no
+ * empuje fuera del tope de 25 a quien sí puede recibir el objeto; dentro del empate,
+ * por nombre y por id, para que la lista sea estable.
  */
 export function targetChoices(input: {
   holderId: string;
@@ -321,27 +397,54 @@ export function targetChoices(input: {
 
   return input.candidates
     .filter((candidate) => candidate.playerId !== input.holderId)
-    .filter(
-      (candidate) =>
-        blockers === null || !sameTargetBlocked(blockers.throws, candidate.playerId, blockers.day),
-    )
-    .filter(
-      (candidate) =>
-        blockers === null ||
-        !sameKindBlocked(blockers.applications, blockers.kind, candidate.playerId, blockers.day),
-    )
-    .map((candidate) => ({ candidate, name: targetChoiceName(candidate) }))
+    .map((candidate) => {
+      const block =
+        blockers === null
+          ? null
+          : diagnoseThrowBlock({
+              kind: blockers.kind,
+              throws: blockers.throws,
+              applications: blockers.applications,
+              toId: candidate.playerId,
+              day: blockers.day,
+            });
+
+      return {
+        candidate,
+        blocked: block !== null,
+        name: targetChoiceName(candidate, block?.reason ?? null),
+      };
+    })
     .filter(({ name }) => matchesQuery(input.query, [name]))
-    .sort((a, b) => compareTargets(a.candidate, b.candidate))
+    .sort((a, b) => {
+      if (a.blocked !== b.blocked) {
+        return a.blocked ? 1 : -1;
+      }
+
+      return compareTargets(a.candidate, b.candidate);
+    })
     .slice(0, AUTOCOMPLETE_MAX_CHOICES)
-    .map(({ candidate }) => ({ name: targetChoiceName(candidate), value: candidate.playerId }));
+    .map(({ candidate, name }) => ({ name, value: candidate.playerId }));
 }
 
-/** «Nombre · #3» o «Nombre · sin clasificar». */
-function targetChoiceName(target: TargetChoiceInput): string {
-  return clipChoiceName(
-    target.rank === null ? `${target.name} · sin clasificar` : `${target.name} · #${target.rank}`,
-  );
+/** «Nombre · #3» o «Nombre · sin clasificar», con el motivo si está bloqueado. */
+function targetChoiceName(
+  target: TargetChoiceInput,
+  blockReason: ObjectThrowBlockReason | null,
+): string {
+  const base =
+    target.rank === null ? `${target.name} · sin clasificar` : `${target.name} · #${target.rank}`;
+
+  if (blockReason === null) {
+    return clipChoiceName(base);
+  }
+
+  const suffix = ` — no puede: ${targetBlockSuffix(blockReason)}`;
+  const maxBase = CHOICE_NAME_LIMIT - suffix.length;
+  const clippedBase =
+    base.length <= maxBase ? base : `${base.slice(0, Math.max(0, maxBase - 1))}…`;
+
+  return `${clippedBase}${suffix}`;
 }
 
 /** Puesto ascendente, los sin puesto al final, y después nombre e id. */
@@ -423,6 +526,20 @@ export function noLosableAwardsText(): string {
   );
 }
 
+/** Texto efímero cuando falta la opción `objeto`. */
+export function missingObjectText(): string {
+  return (
+    "Falta elegir el objeto. Usa la opción `objeto` y elige uno de los objetos pendientes que tienes " +
+    "en tu poder. Si el comando no muestra la opción `objeto`, la organización tiene que registrarlo " +
+    "de nuevo con `npm run discord:commands`."
+  );
+}
+
+/** Texto efímero cuando falta la opción `objetivo`. */
+export function missingTargetText(): string {
+  return "Falta elegir el objetivo. Usa la opción `objetivo` y elige a un participante aprobado.";
+}
+
 /** Texto efímero cuando el `awardId` del autocompletado ya no vale. */
 export function awardUnavailableText(): string {
   return "Ese objeto ya no está pendiente o no está en tus manos. Vuelve a ejecutar el comando.";
@@ -500,7 +617,7 @@ export function draftConfirmationText(input: DraftTextInput): string {
     "",
     `Desventaja: ${penaltyLabel(input.kind, input.penaltyId)}`,
     "",
-    "El lanzamiento es **definitivo** y puede devolverse: si se devuelve, la desventaja se queda contigo y el objeto se pierde.",
+    `El lanzamiento es **definitivo** y puede devolverse: si no se devuelve, **${input.toName}** tiene que cumplir la desventaja; si se devuelve, la desventaja se queda contigo y el objeto se pierde.`,
     "",
     `Confirma con el botón de abajo. El borrador caduca en ${input.expiresInMinutes} minutos.`,
   ].join("\n");
@@ -518,8 +635,8 @@ export type ThrowResultTextInput = {
  * El texto con el que se edita el mensaje del borrador al resolverlo.
  *
  * Si se devuelve, el objeto **se pierde** y la desventaja se queda en el lanzador:
- * eso no puede quedar implícito. Si no, el objeto viaja y el aviso dice lo único que
- * el lanzador necesita saber: que sus partidas vuelven a puntuar.
+ * eso no puede quedar implícito. Si no, el aviso dice lo único que el lanzador
+ * necesita saber: que el objetivo tiene que cumplir la desventaja.
  */
 export function draftResultText(input: ThrowResultTextInput): string {
   const from = input.fromName ?? "el portador";
@@ -531,10 +648,7 @@ export function draftResultText(input: ThrowResultTextInput): string {
     );
   }
 
-  return (
-    `«${objectLabel(input.kind)}» pasa a manos de **${input.toName}**. ` +
-    `${from} vuelve a puntuar desde la siguiente partida y el objeto queda pendiente para quien lo recibe.`
-  );
+  return `Has lanzado «${objectLabel(input.kind)}» a **${input.toName}**. **${input.toName}** tiene que cumplir la desventaja.`;
 }
 
 /**
@@ -557,9 +671,11 @@ export type HolderNoticeTextInput = {
 /**
  * «Has ganado el objeto»: qué objeto, qué desventaja y cómo lanzarlo.
  *
- * Añade lo que no es obvio y es lo que más se pregunta: que mientras lo porte sus
- * partidas no puntúan, y que la desventaja se cumple sola con la primera que la
- * respete. No repite el comando completo de la desventaja: eso está en la web.
+ * Añade lo que no es obvio y es lo que más se pregunta: ganar no aplica la desventaja;
+ * mientras lo tenga sin lanzar sus partidas puntúan con normalidad, y la desventaja la
+ * cumple quien lo recibe al lanzarlo con `/lanzar-objeto`. Si el lanzamiento se
+ * devuelve, la cumple él y el objeto se pierde. No repite el comando completo de la
+ * desventaja: eso está en la web.
  */
 export function holderNoticeText(input: HolderNoticeTextInput): string {
   return [
@@ -567,9 +683,9 @@ export function holderNoticeText(input: HolderNoticeTextInput): string {
     "",
     `Desventaja: ${penaltyLabel(input.kind, input.penaltyId)}`,
     "",
-    "Mientras lo portes, tus partidas no puntúan hasta que cumplas la desventaja; se cumple sola con la primera partida que la respete.",
+    "Ganar el objeto no aplica la desventaja: mientras lo tengas sin lanzar, tus partidas puntúan con normalidad. La desventaja la cumple quien recibe el objeto cuando lo lanzas; se cumple sola con la primera partida posterior que la respete.",
     "",
-    "Puedes lanzarlo a otro participante con `/lanzar-objeto` (también desde este privado).",
+    "Puedes lanzarlo a otro participante con `/lanzar-objeto` (también desde este privado). Si el lanzamiento se devuelve, la desventaja la cumples tú y el objeto se pierde.",
   ].join("\n");
 }
 
@@ -595,7 +711,7 @@ export function targetNoticeText(input: TargetNoticeTextInput): string {
     "",
     `Desventaja: ${penaltyLabel(input.kind, input.penaltyId)}`,
     "",
-    "Tus partidas no puntúan hasta que la cumplas. La partida que ya tengas en juego no se ve afectada; la siguiente que empiece, sí.",
+    "Tus victorias no suman los puntos de victoria hasta que la cumplas. La partida que ya tengas en juego no se ve afectada; la siguiente que empiece, sí.",
     "",
     "Puedes lanzarlo a otro participante con `/lanzar-objeto`.",
   ].join("\n");
@@ -611,7 +727,7 @@ export type ResultNoticeTextInput = {
 /**
  * El resultado al lanzador. Es su propio aviso y no el del objetivo: si se devolvió,
  * lo que tiene que saber es que el objeto se perdió y que la desventaja sigue con
- * él; si no, que ya se ha ido y que vuelve a puntuar.
+ * él; si no, que el objetivo tiene que cumplir la desventaja.
  */
 export function resultNoticeText(input: ResultNoticeTextInput): string {
   if (input.returned) {
@@ -625,7 +741,7 @@ export function resultNoticeText(input: ResultNoticeTextInput): string {
   return [
     `Has lanzado «${objectLabel(input.kind)}» a **${input.toName}**.`,
     "",
-    "El objeto ya está en sus manos y tú vuelves a puntuar desde la siguiente partida.",
+    `**${input.toName}** tiene que cumplir la desventaja. Tus partidas puntúan con normalidad.`,
   ].join("\n");
 }
 

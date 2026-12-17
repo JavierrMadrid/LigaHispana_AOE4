@@ -1290,23 +1290,48 @@
   height: auto;
   border-radius: 1px;
 }
-/* Objetos activos junto al nombre (issue 243). Ocupan su ancho y no crecen: si
-   aprieta, trunca el nombre, nunca la fila. */
+/* Objetos activos junto al nombre (issue 243). Se pintan todos los activos: si
+   son muchos, envuelven en varias líneas y la fila crece de alto antes que
+   ocultar un icono o desbordar. */
 .home-objects {
+  display: inline-flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px 5px;
+}
+.home-object {
+  position: relative;
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 3px;
-}
-.home-object {
-  display: inline-flex;
-  align-items: center;
   color: var(--muted);
 }
+/* Los grupos de lanzables reservan un poco de caja para el contador, que se apoya
+   en la esquina inferior derecha del icono sin pisar a los vecinos. */
+.home-object[data-count] {
+  padding: 0 5px 4px 0;
+}
+.home-object-count {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  color: var(--foreground);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow: 0 1px 2px var(--background);
+  pointer-events: none;
+}
 /* El tono del glifo lo fija ObjectIcon con una utilidad; el selector con atributo
-   gana por especificidad sin tocar el componente compartido. */
+   gana por especificidad sin tocar el componente compartido. Rojo = desventaja
+   activa (recibida o devuelta); verde = pendiente de lanzar. */
 .home-object[data-role="disadvantage"] .home-object-icon {
   color: var(--loss);
+}
+.home-object[data-role="throwable"] .home-object-icon {
+  color: var(--win);
 }
 .home-object-icon {
   width: 14px;
@@ -1492,6 +1517,48 @@
   font-size: 12px;
   line-height: 1.6;
   margin-bottom: 12px;
+}
+/* El bono de eventos no es un objetivo y no abre ventana: se pinta como ficha
+   estática en tono dorado, aparte de los objetivos y nombrando el total. La
+   lista lleva clase propia porque los selectores de `ul`/`li` del panel le
+   imponen la rejilla y el borde de las tarjetas de objetivos. */
+.home-event-bonus {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.home-objective-content .home-event-bonus-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.home-objective-content .home-event-bonus-award {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  max-width: 100%;
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: 4px;
+  overflow: visible;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.home-event-bonus-name {
+  color: var(--foreground);
+  font-weight: 500;
+}
+.home-event-bonus-meta,
+.home-event-bonus-sep {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.home-event-bonus-points {
+  color: var(--accent-strong);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 /* La ficha del jugador es el único destino del panel: un control redondo
    anclado arriba a la derecha, a la altura de la cabecera, con el rótulo debajo.
@@ -2113,8 +2180,15 @@
   .home-flag {
     width: 14px;
   }
+  /* En móvil los iconos se reparten en columnas de 3 y tantas filas como hagan
+     falta: así la fila no se sale de la celda ni tapa la columna de puntos y no
+     se oculta ninguno. */
   .home-objects {
-    gap: 2px;
+    display: grid;
+    flex-shrink: 0;
+    grid-template-columns: repeat(3, auto);
+    justify-items: center;
+    gap: 2px 4px;
   }
   .home-object-icon {
     width: 13px;

@@ -7,6 +7,7 @@ import {
   FAST_CASTLE_ID,
   FAST_FEUDAL_ID,
   FAST_IMPERIAL_ID,
+  IMPARABLE_FALLBACK_DAYS,
   IMPARABLE_ID,
   JUGON_ID,
   OBJECTIVES_SNAPSHOT_VERSION,
@@ -23,6 +24,7 @@ import {
   computeObjectives,
   currentTournamentStreak,
   hasFixedPrize,
+  imparableDays,
   matchAchievements,
   objectiveRepeatable,
   objectiveStanding,
@@ -104,6 +106,7 @@ function aggregate(profileId: number, overrides: Partial<PlayerAggregate> = {}):
     longWins: 0,
     apmStreak: 0,
     apmStreakEndsAt: 0,
+    currentApmStreak: 0,
     fastFeudal: 0,
     fastCastle: 0,
     fastImperial: 0,
@@ -248,6 +251,75 @@ describe("objetivos de logro: los cobra todo el que cumple", () => {
     expect(optionById(options, "acolito-french").parent).toBe(JUGON_ID);
   });
 
+  it("a igualdad de métrica, la antigüedad decide antes que las victorias totales", () => {
+    // Caso de masterizando-japanese: los dos llegan a 2 victorias con japoneses,
+    // pero el segundo en alcanzarlas tiene más victorias totales.
+    const players = [
+      aggregate(1, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(4, 2, 2_000)]]),
+      }),
+      aggregate(2, {
+        wins: 6,
+        byCiv: new Map([["japanese", civ(4, 2, 1_000)]]),
+      }),
+    ];
+
+    const masterizando = optionById(
+      computeObjectives(players, DEFAULT_RULESET, []).options,
+      "masterizando-japanese",
+    );
+
+    expect(masterizando.holder?.profileId).toBe(2);
+    expect(masterizando.ranking.map((contender) => contender.profileId)).toEqual([2, 1]);
+  });
+
+  it("si métrica y antigüedad empatan, deciden las victorias totales", () => {
+    const players = [
+      aggregate(1, {
+        wins: 5,
+        byCiv: new Map([["japanese", civ(3, 2, 1_000)]]),
+      }),
+      aggregate(2, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(3, 2, 1_000)]]),
+      }),
+    ];
+
+    const masterizando = optionById(
+      computeObjectives(players, DEFAULT_RULESET, []).options,
+      "masterizando-japanese",
+    );
+
+    expect(masterizando.holder?.profileId).toBe(2);
+    expect(masterizando.ranking.map((contender) => contender.profileId)).toEqual([2, 1]);
+  });
+
+  it("si métrica, antigüedad y victorias totales empatan, manda el profileId", () => {
+    const players = [
+      aggregate(3, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(4, 2, 1_000)]]),
+      }),
+      aggregate(2, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(4, 2, 1_000)]]),
+      }),
+      aggregate(1, {
+        wins: 7,
+        byCiv: new Map([["japanese", civ(4, 2, 1_000)]]),
+      }),
+    ];
+
+    const masterizando = optionById(
+      computeObjectives(players, DEFAULT_RULESET, []).options,
+      "masterizando-japanese",
+    );
+
+    expect(masterizando.holder?.profileId).toBe(1);
+    expect(masterizando.ranking.map((contender) => contender.profileId)).toEqual([1, 2, 3]);
+  });
+
   it("una competición sigue teniendo un único poseedor", () => {
     const players = [
       aggregate(1, { byCiv: new Map([["french", civ(3, 3)]]) }),
@@ -343,38 +415,124 @@ describe("objetivos desactivados: no se computan, no se publican y no dan puntos
   });
 });
 
-describe("imparable: 1 punto por día natural, con tope", () => {
+describe("imparableDays: la duración de la ventana es el tope de imparable", () => {
+  it("cuenta los días exactos de la ventana", () => {
+    expect(
+      imparableDays({
+        from: "2026-12-14T17:00:00.000Z",
+        to: "2026-12-21T17:00:00.000Z",
+      }),
+    ).toBe(7);
+  });
+
+  it("redondea al día más cercano y nunca baja de 1", () => {
+    // 6 días y 20 h redondea a 7; 6 días y 10 h, a 6.
+    expect(
+      imparableDays({
+        from: "2026-12-14T00:00:00.000Z",
+        to: "2026-12-20T20:00:00.000Z",
+      }),
+    ).toBe(7);
+    expect(
+      imparableDays({
+        from: "2026-12-14T00:00:00.000Z",
+        to: "2026-12-20T10:00:00.000Z",
+      }),
+    ).toBe(6);
+    expect(
+      imparableDays({
+        from: "2026-12-14T00:00:00.000Z",
+        to: "2026-12-14T06:00:00.000Z",
+      }),
+    ).toBe(1);
+  });
+
+  it("una ventana abierta o ilegible cae al respaldo de 14 días", () => {
+    expect(imparableDays({ from: "2026-12-14T17:00:00.000Z", to: null })).toBe(
+      IMPARABLE_FALLBACK_DAYS,
+    );
+    expect(
+      imparableDays({ from: "no-es-fecha", to: "2026-12-21T17:00:00.000Z" }),
+    ).toBe(IMPARABLE_FALLBACK_DAYS);
+    expect(
+      imparableDays({
+        from: "2026-12-21T17:00:00.000Z",
+        to: "2026-12-14T17:00:00.000Z",
+      }),
+    ).toBe(IMPARABLE_FALLBACK_DAYS);
+  });
+});
+
+describe("imparable: 1 punto por día natural, con tope de la ventana", () => {
+  const ventana7Dias = {
+    from: "2026-12-14T17:00:00.000Z",
+    to: "2026-12-21T17:00:00.000Z",
+  };
+  const ruleset7Dias = { ...DEFAULT_RULESET, window: ventana7Dias };
+
   function days(count: number): Set<string> {
     return new Set(Array.from({ length: count }, (_, index) => `2026-09-${index + 1}`));
   }
 
-  it("cobra un punto por día y se queda en el tope aunque haya más días", () => {
+  it("cobra un punto por día con el tope de días de la ventana", () => {
     const players = [
       aggregate(1, { playedDays: days(20), matches: 20 }),
-      aggregate(2, { playedDays: days(5), matches: 5 }),
+      aggregate(2, { playedDays: days(3), matches: 3 }),
     ];
 
-    const { options } = computeObjectives(players, DEFAULT_RULESET, []);
+    const { options, pointsByPlayer } = computeObjectives(players, ruleset7Dias, []);
     const imparable = optionById(options, IMPARABLE_ID);
 
-    expect(imparable.target).toEqual({ unit: "dias", value: 14 });
+    expect(imparable.points).toBe(7);
+    expect(imparable.target).toEqual({ unit: "dias", value: 7 });
+    expect(imparable.description).toContain("hasta 7.");
     // El valor del ranking es el número real de días (sin tope)…
     expect(imparable.ranking.find((c) => c.profileId === 1)?.value).toBe(20);
-    // …y los puntos que cobra cada uno van con tope.
-    expect(imparable.beneficiaries.find((b) => b.profileId === 1)?.points).toBe(14);
-    expect(imparable.beneficiaries.find((b) => b.profileId === 2)?.points).toBe(5);
+    // …y los puntos que cobra cada uno van con el tope de la ventana.
+    expect(imparable.beneficiaries.find((b) => b.profileId === 1)?.points).toBe(7);
+    expect(imparable.beneficiaries.find((b) => b.profileId === 2)?.points).toBe(3);
+    expect(pointsByPlayer.get("p1")?.awards[IMPARABLE_ID]).toEqual({ points: 7, count: 20 });
   });
 
   it("las repeticiones son los días reales, sin el tope de los puntos", () => {
-    // Es lo que permite pintar "20 x Imparable +14": se cobran 14 puntos, pero el
+    // Es lo que permite pintar "20 x Imparable +7": se cobran 7 puntos, pero el
     // objetivo se ha conseguido 20 veces.
     const players = [aggregate(1, { playedDays: days(20), matches: 20 })];
-    const { options } = computeObjectives(players, DEFAULT_RULESET, []);
+    const { options } = computeObjectives(players, ruleset7Dias, []);
 
     expect(optionById(options, IMPARABLE_ID).beneficiaries[0]).toMatchObject({
-      points: 14,
+      points: 7,
       count: 20,
     });
+  });
+
+  it("ignora un override guardado de imparable: manda la ventana", () => {
+    const rulesetConOverride = {
+      ...ruleset7Dias,
+      objectives: { ...OBJECTIVE_POINTS, [IMPARABLE_ID]: 99 },
+    };
+    const players = [aggregate(1, { playedDays: days(20), matches: 20 })];
+
+    const { options, pointsByPlayer } = computeObjectives(players, rulesetConOverride, []);
+    const imparable = optionById(options, IMPARABLE_ID);
+
+    expect(imparable.points).toBe(7);
+    expect(imparable.target).toEqual({ unit: "dias", value: 7 });
+    expect(imparable.description).toContain("hasta 7.");
+    expect(imparable.beneficiaries[0]?.points).toBe(7);
+    expect(pointsByPlayer.get("p1")?.awards[IMPARABLE_ID]?.points).toBe(7);
+  });
+
+  it("con la ventana abierta usa el respaldo de 14 días", () => {
+    const abierta = { ...DEFAULT_RULESET, window: { ...ventana7Dias, to: null } };
+    const players = [aggregate(1, { playedDays: days(20), matches: 20 })];
+
+    const { options } = computeObjectives(players, abierta, []);
+    const imparable = optionById(options, IMPARABLE_ID);
+
+    expect(imparable.points).toBe(IMPARABLE_FALLBACK_DAYS);
+    expect(imparable.target).toEqual({ unit: "dias", value: IMPARABLE_FALLBACK_DAYS });
+    expect(imparable.beneficiaries[0]?.points).toBe(IMPARABLE_FALLBACK_DAYS);
   });
 });
 
@@ -632,15 +790,16 @@ describe("hasFixedPrize: qué cuenta la suma nominal", () => {
     expect(hasFixedPrize(definition(VICTORIAS_ID))).toBe(false);
   });
 
-  it("el catálogo nominal sigue sumando 3.292 puntos", () => {
-    // Es la cifra de `docs/OBJETIVOS.md`, que es la que resume la banda de
-    // `/puntuacion`. `victorias` queda fuera porque reparte por victoria y sin tope.
-    const total = OBJECTIVE_DEFINITIONS.filter(hasFixedPrize).reduce(
-      (sum, item) => sum + item.points,
-      0,
-    );
+  it("la suma nominal es la base fija de 3.278 más los días de la ventana", () => {
+    // Es la cifra de `docs/OBJETIVOS.md`: `victorias` queda fuera porque reparte por
+    // victoria y sin tope, e `imparable` no suma su respaldo de 14 sino los días de la
+    // ventana. Con la ventana por defecto de 30 días son 3.308.
+    const baseSinImparable = OBJECTIVE_DEFINITIONS.filter(
+      (item) => hasFixedPrize(item) && item.id !== IMPARABLE_ID,
+    ).reduce((sum, item) => sum + item.points, 0);
 
-    expect(total).toBe(3292);
+    expect(baseSinImparable).toBe(3278);
+    expect(baseSinImparable + imparableDays(DEFAULT_RULESET.window)).toBe(3308);
   });
 });
 
@@ -734,12 +893,78 @@ describe("por tierra y agua: cubre cada mapa del pool", () => {
   });
 });
 
-describe("los objetivos del summary", () => {
-  it("ansioso usa la racha de APM: umbral 3 y el valor es la racha más larga", () => {
+describe("objetivos de racha actual", () => {
+  it("imbatible muestra la racha actual: con 4 victorias y una derrota, el avance baja a 0", () => {
     const players = [
-      aggregate(1, { apmStreak: 3, apmStreakEndsAt: 500, matches: 6, wins: 2 }),
+      // Mejor racha histórica 4, pero la última partida se perdió.
+      aggregate(1, { streak: 4, currentStreak: -1, matches: 5, wins: 4 }),
+    ];
+
+    const { options, pointsByPlayer } = computeObjectives(players, DEFAULT_RULESET, []);
+    const imbatible = optionById(options, "imbatible");
+    const contender = imbatible.ranking.find((c) => c.profileId === 1);
+
+    expect(contender?.value).toBe(0);
+    expect(contender?.eligible).toBe(false);
+    expect(imbatible.beneficiaries).toEqual([]);
+    expect(pointsByPlayer.get("p1")?.earned ?? []).not.toContain("imbatible");
+  });
+
+  it("imbatible refleja la racha actual 2 aunque la mejor histórica sea 4", () => {
+    const players = [
+      aggregate(1, { streak: 4, currentStreak: 2, matches: 7, wins: 5 }),
+    ];
+
+    const { options } = computeObjectives(players, DEFAULT_RULESET, []);
+    const imbatible = optionById(options, "imbatible");
+    const contender = imbatible.ranking.find((c) => c.profileId === 1);
+
+    expect(contender?.value).toBe(2);
+    expect(contender?.eligible).toBe(false);
+    expect(imbatible.beneficiaries).toEqual([]);
+  });
+
+  it("imbatible conserva el premio conseguido a 5 aunque después se rompa la racha", () => {
+    const players = [
+      aggregate(1, {
+        streak: 5,
+        streakEndsAt: 900,
+        currentStreak: -2,
+        matches: 8,
+        wins: 5,
+      }),
+    ];
+
+    const { options, pointsByPlayer } = computeObjectives(players, DEFAULT_RULESET, []);
+    const imbatible = optionById(options, "imbatible");
+    const contender = imbatible.ranking.find((c) => c.profileId === 1);
+
+    expect(playerIds(imbatible.beneficiaries)).toEqual([1]);
+    expect(contender?.value).toBe(5);
+    expect(contender?.eligible).toBe(true);
+    expect(pointsByPlayer.get("p1")?.awards.imbatible).toEqual({ points: 32, count: 1 });
+  });
+
+  it("bienhadado sigue usando la racha más larga del torneo", () => {
+    const players = [
+      aggregate(1, { streak: 4, currentStreak: -1, matches: 5, wins: 4 }),
+    ];
+
+    const { options } = computeObjectives(players, DEFAULT_RULESET, []);
+    const bienhadado = optionById(options, "bienhadado");
+
+    expect(bienhadado.holder?.profileId).toBe(1);
+    expect(bienhadado.holder?.value).toBe(4);
+  });
+
+  it("ansioso usa la racha actual de APM y conserva el premio tras romperla", () => {
+    const players = [
+      // Ya conseguido con racha de 3: la última partida rompió la racha, pero cobra.
+      aggregate(1, { apmStreak: 3, apmStreakEndsAt: 500, currentApmStreak: 0, matches: 6, wins: 2 }),
       // Con 2 seguidas aparece en el ranking pero no cobra.
-      aggregate(2, { apmStreak: 2, apmStreakEndsAt: 400, matches: 5, wins: 4 }),
+      aggregate(2, { apmStreak: 2, apmStreakEndsAt: 400, currentApmStreak: 2, matches: 5, wins: 4 }),
+      // Mejor racha 2 pero actual 0: se muestra a 0 sin cobrar.
+      aggregate(3, { apmStreak: 2, apmStreakEndsAt: 600, currentApmStreak: 0, matches: 7, wins: 3 }),
     ];
 
     const { options, pointsByPlayer } = computeObjectives(players, DEFAULT_RULESET, []);
@@ -751,9 +976,17 @@ describe("los objetivos del summary", () => {
     expect(ansioso.target).toEqual({ unit: "racha-partidas", value: 3 });
     expect(ansioso.points).toBe(6);
     expect(playerIds(ansioso.beneficiaries)).toEqual([1]);
+    expect(ansioso.ranking.find((c) => c.profileId === 1)?.value).toBe(3);
+    expect(ansioso.ranking.find((c) => c.profileId === 2)?.value).toBe(2);
     expect(ansioso.ranking.find((c) => c.profileId === 2)?.eligible).toBe(false);
+    expect(ansioso.ranking.find((c) => c.profileId === 3)?.value).toBe(0);
+    expect(ansioso.ranking.find((c) => c.profileId === 3)?.eligible).toBe(false);
     expect(pointsByPlayer.get("p1")?.awards[ANSIOSO_ID]).toEqual({ points: 6, count: 1 });
+    expect(pointsByPlayer.get("p3")?.earned ?? []).not.toContain(ANSIOSO_ID);
   });
+});
+
+describe("los objetivos del summary", () => {
 
   it("los tres avance-relampago-* se cobran con una sola partida", () => {
     const players = [
@@ -808,25 +1041,54 @@ describe("apmRunStreak", () => {
   }
 
   it("sin partidas devuelve racha 0", () => {
-    expect(apmRunStreak([])).toEqual({ streak: 0, endsAt: 0 });
+    expect(apmRunStreak([])).toEqual({ streak: 0, endsAt: 0, current: 0 });
   });
 
   it("tres partidas seguidas por encima del umbral son una racha de 3", () => {
-    expect(apmRunStreak(games(120, 130, 200))).toEqual({ streak: 3, endsAt: 300 });
+    expect(apmRunStreak(games(120, 130, 200))).toEqual({
+      streak: 3,
+      endsAt: 300,
+      current: 3,
+    });
   });
 
-  it("se queda con la racha más larga, no con la última", () => {
-    expect(apmRunStreak(games(150, 150, 150, 90, 150))).toEqual({ streak: 3, endsAt: 300 });
+  it("se queda con la racha más larga para el premio y la última para el avance", () => {
+    expect(apmRunStreak(games(150, 150, 150, 90, 150))).toEqual({
+      streak: 3,
+      endsAt: 300,
+      current: 1,
+    });
   });
 
   it("una partida sin summary rompe la racha: no se sabe si cumplía", () => {
     // Las tres primeras van seguidas por encima del umbral, pero la cuarta no tiene
     // summary: encadenarlas sería inventarse el APM de esa partida.
-    expect(apmRunStreak(games(150, 150, null, 150, 150))).toEqual({ streak: 2, endsAt: 200 });
+    expect(apmRunStreak(games(150, 150, null, 150, 150))).toEqual({
+      streak: 2,
+      endsAt: 200,
+      current: 2,
+    });
+  });
+
+  it("una partida con APM bajo o sin summary al final deja la racha actual a 0", () => {
+    expect(apmRunStreak(games(150, 150, 150, 90))).toEqual({
+      streak: 3,
+      endsAt: 300,
+      current: 0,
+    });
+    expect(apmRunStreak(games(150, 150, 150, null))).toEqual({
+      streak: 3,
+      endsAt: 300,
+      current: 0,
+    });
   });
 
   it("justo por debajo del umbral no cuenta", () => {
-    expect(apmRunStreak(games(150, 119, 150))).toEqual({ streak: 1, endsAt: 100 });
+    expect(apmRunStreak(games(150, 119, 150))).toEqual({
+      streak: 1,
+      endsAt: 100,
+      current: 1,
+    });
   });
 });
 
@@ -947,7 +1209,7 @@ describe("catálogo de puntos", () => {
   });
 
   it("las competiciones dicen en su descripción cómo se desempata", () => {
-    // Es el desempate 3 de `docs/OBJETIVOS.md`, y va en la tarjeta porque decide
+    // Es el desempate 2 de `docs/OBJETIVOS.md`, y va en la tarjeta porque decide
     // quién cobra.
     const conDesempate = ["loco-por-ganar", "bienhadado", "rey-1v1", "masterizando-japanese"];
 
@@ -1001,9 +1263,11 @@ describe("snapshot de la vista de objetivos", () => {
     // `por-tierra-y-agua`, la v3 el catálogo de 88 objetivos (los cinco del
     // summary), la v4 el de 94 (Vikingos y Escoceses), la v5 el de 120 con el
     // campo `pointsPerUnit` (familia `maestro`) y la v6 el de 122 con las familias
-    // de hazañas `avance-relampago` y `tira-y-afloja`: un documento con la forma o
-    // el catálogo viejo se rechaza y la vista se recalcula en vivo, que es lo que
-    // evita publicar un reparto a medias.
+    // de hazañas `avance-relampago` y `tira-y-afloja`; la v7 cambió el valor de la
+    // racha actual en `imbatible` y `ansioso`, la v8 el orden de la cadena de
+    // desempate y la v9 el tope de `imparable` dependiente de la ventana: un documento
+    // viejo se rechaza y la vista se recalcula en vivo, que es lo que evita publicar
+    // un reparto o un ranking desfasados.
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 1 }), RULESET_VERSION),
     ).toBeNull();
@@ -1019,7 +1283,16 @@ describe("snapshot de la vista de objetivos", () => {
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 5 }), RULESET_VERSION),
     ).toBeNull();
-    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(6);
+    expect(
+      readObjectivesSnapshotValue(snapshot({ snapshotVersion: 6 }), RULESET_VERSION),
+    ).toBeNull();
+    expect(
+      readObjectivesSnapshotValue(snapshot({ snapshotVersion: 7 }), RULESET_VERSION),
+    ).toBeNull();
+    expect(
+      readObjectivesSnapshotValue(snapshot({ snapshotVersion: 8 }), RULESET_VERSION),
+    ).toBeNull();
+    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(9);
   });
 
   it("un snapshot de otra versión de las reglas no vale", () => {

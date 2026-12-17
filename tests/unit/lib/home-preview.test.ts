@@ -3,7 +3,13 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_COUNTRIES } from "@/lib/countries";
 import { DIVISIONS, divisionFromRankLevel } from "@/lib/divisions";
 import { createHomeStressRows, HOME_STRESS_PLAYER_COUNT } from "@/lib/home-preview";
-import { IMPARABLE_ID, OBJECTIVE_DEFINITIONS, VICTORIAS_ID } from "@/lib/objectives";
+import {
+  IMPARABLE_ID,
+  OBJECTIVE_DEFINITIONS,
+  VICTORIAS_ID,
+  imparableDays,
+  objectiveDescription,
+} from "@/lib/objectives";
 import { DEFAULT_RULESET } from "@/lib/scoring";
 
 describe("clasificación de desarrollo para carga completa", () => {
@@ -45,7 +51,7 @@ describe("clasificación de desarrollo para carga completa", () => {
         expect(definition.label).toBe(objective.label);
         expect(definition.kind).toBe(objective.kind);
         expect(definition.metric).toBe(objective.metric);
-        expect(definition.description).toBe(objective.description);
+        expect(objectiveDescription(definition, DEFAULT_RULESET)).toBe(objective.description);
         expect(objective.count).toBeGreaterThan(0);
         if (objective.id === VICTORIAS_ID) continue;
         if (objective.id === IMPARABLE_ID) expect(objective.points).toBe(objective.count);
@@ -76,7 +82,14 @@ describe("clasificación de desarrollo para carga completa", () => {
 
   it("incluye repeticiones parciales en lugar de cobrar los máximos del catálogo", () => {
     const objectives = createHomeStressRows().flatMap((row) => row.objectives);
-    expect(objectives.some(({ id, points, count }) => id === IMPARABLE_ID && count === points && points < DEFAULT_RULESET.objectives[IMPARABLE_ID])).toBe(true);
+    expect(
+      objectives.some(
+        ({ id, points, count }) =>
+          id === IMPARABLE_ID &&
+          count === points &&
+          points < imparableDays(DEFAULT_RULESET.window),
+      ),
+    ).toBe(true);
     expect(objectives.some(({ id, count }) => id.startsWith("maestro-") && count > 1)).toBe(true);
     expect(objectives.some(({ metric }) => metric === "racha-partidas")).toBe(true);
   });
@@ -108,5 +121,15 @@ describe("clasificación de desarrollo para carga completa", () => {
     expect(firstRows.some((row) => !row.isPlaying && !isLive(row))).toBe(true);
     expect(firstRows.some((row) => !row.twitchChannel && !row.youtubeChannel && !row.kickChannel)).toBe(true);
     expect(firstRows.some((row) => !isLive(row) && (row.twitchChannel || row.youtubeChannel || row.kickChannel))).toBe(true);
+  });
+
+  it("incluye una fila de demo con 6 objetos: 3 lanzables y 3 desventajas", () => {
+    const rows = createHomeStressRows();
+    const full = rows.find((row) => row.objects.length === 6);
+
+    expect(full).toBeDefined();
+    expect(full?.objects.filter(({ role }) => role === "throwable")).toHaveLength(3);
+    expect(full?.objects.filter(({ role }) => role === "disadvantage")).toHaveLength(3);
+    expect(rows.every((row) => row.objects.length <= 6)).toBe(true);
   });
 });

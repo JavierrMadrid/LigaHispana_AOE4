@@ -20,26 +20,14 @@ type ThrowFormProps = {
   holderName: string;
   /** Destinos que hoy no están bloqueados, ya ordenados por puesto. */
   targets: ThrowTargetOption[];
-  /** Nombres que hoy no pueden recibirlo: ya lo recibieron o ya tienen uno del tipo. */
+  /** Nombres que no pueden recibirlo: ya lo recibieron, ya recibieron uno del tipo hoy o ya tienen una desventaja activa de ese tipo. */
   blockedNames: string[];
 };
 
 /**
- * Formulario de lanzamiento de un objeto.
- *
- * Es el **respaldo** del comando `/lanzar-objeto` de Discord (issue 284): el
- * camino normal es que el portador lo lance desde allí, y esta vía existe para
- * cuando no puede —sin cuenta, privados cerrados— o para corregir. Hace el mismo
- * trabajo y deja el mismo estado, privados incluidos.
- *
- * El fallo de la Server Action se pinta **tal cual llega** bajo el botón, y el
- * éxito se publica en la banda del panel: al revalidar, un lanzamiento devuelto deja
- * el objeto perdido y la tarjeta cambia este formulario por su explicación, así que
- * el mensaje del servicio necesita un sitio que sobreviva al refresco. La página
- * decide qué se ofrece; aquí solo queda elegir destino y enviar.
- *
- * El destino va ordenado por puesto y quien no tiene fila queda al final; el
- * desplegable lo muestra para que se vea de un vistazo a quién se lanza.
+ * Lanzamiento en nombre del portador, como respaldo de `/lanzar-objeto`.
+ * El error se queda bajo el botón; el éxito va a la banda del panel porque al
+ * revalidar la tarjeta puede cambiar de estado o desaparecer.
  */
 export function ThrowForm({
   awardId,
@@ -51,14 +39,7 @@ export function ThrowForm({
   const report = useActionFeedback();
   const [state, formAction] = useActionState(runAction, INITIAL_THROW_OBJECT_STATE);
   const selectId = useId();
-  const hintId = `${selectId}-hint`;
 
-  /**
-   * El éxito se publica en la banda del panel y no solo bajo el botón: tras un
-   * lanzamiento la ruta se revalida, y si la tirada se devuelve el formulario se
-   * sustituye por la explicación de la regla. Sin la banda, el mensaje del
-   * servicio desaparecería con él. El error se queda aquí, al lado del botón.
-   */
   async function runAction(
     previous: ObjectActionState,
     formData: FormData,
@@ -75,27 +56,21 @@ export function ThrowForm({
   return (
     <form
       action={formAction}
-      aria-label={`Lanzar ${objectName} en nombre de ${holderName} (respaldo)`}
-      className="mt-3 flex flex-col gap-3"
+      aria-label={`Lanzar ${objectName} en nombre de ${holderName}`}
+      className="flex flex-col gap-2"
     >
       <input type="hidden" name="awardId" value={awardId} />
 
-      <p className="max-w-[60ch] text-xs leading-relaxed text-muted">
-        Respaldo del comando <span className="text-foreground">/lanzar-objeto</span> de
-        Discord: deja el mismo estado y manda los mismos privados.
-      </p>
-
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor={selectId} className="text-sm text-muted">
-          Jugador de destino
-        </label>
+      <label htmlFor={selectId} className="text-xs text-muted">
+        Destino
+      </label>
+      <div className="flex flex-wrap items-center gap-2">
         <select
           id={selectId}
           name="toId"
           defaultValue=""
           required
-          aria-describedby={hintId}
-          className="h-11 w-full rounded-sm border border-line bg-background px-3 text-foreground"
+          className="h-11 min-w-0 flex-1 rounded-sm border border-line bg-background px-3 text-sm text-foreground"
         >
           <option value="" disabled>
             Elige un jugador
@@ -108,33 +83,22 @@ export function ThrowForm({
             </option>
           ))}
         </select>
-        <p id={hintId} className="max-w-[60ch] text-xs leading-relaxed text-muted">
-          La tirada decide si se devuelve: cuanto peor clasificado esté el destino
-          respecto a {holderName}, más probable es que el objeto vuelva. Si vuelve, la
-          desventaja se queda en {holderName} y el objeto se pierde: no se puede volver
-          a lanzar.
-        </p>
+        <SubmitButton idleLabel="Lanzar" pendingLabel="Lanzando…" />
       </div>
 
       {blockedNames.length > 0 ? (
-        <p className="max-w-[60ch] text-xs leading-relaxed text-muted">
-          Fuera del reparto: {blockedNames.join(", ")}. Ya lo recibieron hoy o ya
-          tienen un objeto de este tipo.
+        <p className="text-xs text-muted">
+          No disponibles: {blockedNames.join(", ")}.
         </p>
       ) : null}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <SubmitButton idleLabel="Lanzar" pendingLabel="Lanzando…" />
-        <p
-          role="status"
-          aria-live="polite"
-          className={`max-w-[60ch] text-sm leading-relaxed ${
-            state.ok ? "text-muted" : "text-loss"
-          }`}
-        >
-          {state.ok ? "" : state.message}
-        </p>
-      </div>
+      <p
+        role="status"
+        aria-live="polite"
+        className={`text-sm leading-relaxed ${state.ok ? "text-muted" : "text-loss"}`}
+      >
+        {state.ok ? "" : state.message}
+      </p>
     </form>
   );
 }

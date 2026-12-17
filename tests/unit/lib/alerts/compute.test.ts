@@ -555,6 +555,7 @@ describe("las tres reglas por partida, desde el resumen", () => {
   }
 
   const anomalies = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    version: 2,
     buildOrderReadable: true,
     firstVillagerSeconds: 21,
     militaryNoGrowth: null,
@@ -735,6 +736,33 @@ describe("las tres reglas por partida, desde el resumen", () => {
     const roto = conResumen({ anomalies: { militaryNoGrowth: { fromSeconds: 900, toSeconds: 0 } } });
 
     const evaluacion = evaluar({ matches: [sinResumen, roto] });
+
+    expect(de(evaluacion, "NO_VILLAGERS_FIRST_MINUTES")).toHaveLength(0);
+    expect(de(evaluacion, "NO_MILITARY_GAP")).toHaveLength(0);
+    expect(de(evaluacion, "NO_RESOURCES_GAP")).toHaveLength(0);
+  });
+
+  it("una evidencia de una versión anterior no genera alertas", () => {
+    const vieja = conResumen({
+      anomalies: {
+        ...anomalies({
+          firstVillagerSeconds: null,
+          militaryNoGrowth: [{ fromSeconds: 0, toSeconds: 900 }],
+          noResourceGain: { fromSeconds: 0, toSeconds: 300 },
+        }),
+        version: 1,
+      },
+    });
+    const sinVersion = conResumen({
+      anomalies: {
+        buildOrderReadable: true,
+        firstVillagerSeconds: null,
+        militaryNoGrowth: [{ fromSeconds: 0, toSeconds: 900 }],
+        noResourceGain: { fromSeconds: 0, toSeconds: 300 },
+      },
+    });
+
+    const evaluacion = evaluar({ matches: [vieja, sinVersion] });
 
     expect(de(evaluacion, "NO_VILLAGERS_FIRST_MINUTES")).toHaveLength(0);
     expect(de(evaluacion, "NO_MILITARY_GAP")).toHaveLength(0);

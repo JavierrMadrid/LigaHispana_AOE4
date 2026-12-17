@@ -126,8 +126,12 @@ describe("objectiveMaxProgress: el tope de cada objetivo del catálogo", () => {
   });
 
   it("los logros con umbral fijo usan su `target`", () => {
-    expect(objectiveMaxProgress(definition(IMPARABLE), 9)).toBe(14);
     expect(objectiveMaxProgress(definition(LIDER_JAPANESE), 9)).toBe(3);
+  });
+
+  it("`imparable` usa los días de la ventana que le pasa el llamador o el respaldo de 14", () => {
+    expect(objectiveMaxProgress(definition(IMPARABLE), 9)).toBe(14);
+    expect(objectiveMaxProgress(definition(IMPARABLE), 9, 7)).toBe(7);
   });
 
   it("la familia Maestro usa su umbral: 5 por civilización y 25 el global", () => {
@@ -375,6 +379,79 @@ describe("currentObjectiveProgress: el estado de cada jugador y objetivo", () =>
     expect(estados.has(objectiveProgressKey("b", VICTORIAS))).toBe(false);
   });
 
+  it("imbatible sigue el valor de la racha actual: 2 tras 4, 0 al romperse y 5 si ya está conseguido", () => {
+    const base = {
+      id: "imbatible",
+      group: "racha" as const,
+      kind: "achievement" as const,
+      metric: "racha" as const,
+      points: 32,
+      target: { unit: "racha" as const, value: 5 },
+    };
+
+    const actual2 = currentObjectiveProgress(
+      [baseOption({ ...base, ranking: [contender(1, 2, { eligible: false })], beneficiaries: [] })],
+      jugadores,
+    );
+
+    expect(actual2.get(objectiveProgressKey("a", "imbatible"))).toEqual({
+      objectiveId: "imbatible",
+      playerId: "a",
+      value: 2,
+      completed: false,
+      repetition: null,
+    });
+
+    const rota = currentObjectiveProgress(
+      [baseOption({ ...base, ranking: [contender(1, 0, { eligible: false })], beneficiaries: [] })],
+      jugadores,
+    );
+
+    expect(rota.has(objectiveProgressKey("a", "imbatible"))).toBe(false);
+
+    const conseguido = currentObjectiveProgress(
+      [
+        baseOption({
+          ...base,
+          ranking: [contender(1, 5, { eligible: true })],
+          beneficiaries: [beneficiario(1, 1)],
+        }),
+      ],
+      jugadores,
+    );
+
+    expect(conseguido.get(objectiveProgressKey("a", "imbatible"))).toEqual({
+      objectiveId: "imbatible",
+      playerId: "a",
+      value: 5,
+      completed: true,
+      repetition: null,
+    });
+  });
+
+  it("ansioso conserva el estado completado aunque la racha actual se haya roto", () => {
+    const option = baseOption({
+      id: "ansioso",
+      group: "racha",
+      kind: "achievement",
+      metric: "racha-partidas",
+      points: 6,
+      target: { unit: "racha-partidas", value: 3 },
+      ranking: [contender(1, 3, { eligible: true })],
+      beneficiaries: [beneficiario(1, 1)],
+    });
+
+    const estados = currentObjectiveProgress([option], jugadores);
+
+    expect(estados.get(objectiveProgressKey("a", "ansioso"))).toEqual({
+      objectiveId: "ansioso",
+      playerId: "a",
+      value: 3,
+      completed: true,
+      repetition: null,
+    });
+  });
+
   it("un `profileId` que no está en el mapa de jugadores se ignora", () => {
     const option = baseOption({
       id: LOCO,
@@ -534,6 +611,28 @@ describe("diffObjectiveProgress: la diferencia entre el estado guardado y el act
         otherValue: null,
         repetition: 16,
       },
+    ]);
+  });
+
+  it("un logro de racha que se queda a 0 desaparece del estado sin emitir evento", () => {
+    const previo = estado(fila("imbatible", "a", 4, false));
+
+    // currentObjectiveProgress ya no genera fila para 0 sin completar.
+    expect(diffObjectiveProgress(previo, new Map(), [])).toEqual([]);
+    expect(planObjectiveProgressStateWrites(previo, new Map())).toEqual({
+      create: [],
+      update: [],
+      remove: [fila("imbatible", "a", 4, false)],
+    });
+  });
+
+  it("una bajada de racha actual actualiza el estado al valor nuevo sin emitir evento", () => {
+    const previo = estado(fila("imbatible", "a", 4, false));
+    const actual = estado(fila("imbatible", "a", 2, false));
+
+    expect(diffObjectiveProgress(previo, actual, [])).toEqual([]);
+    expect(planObjectiveProgressStateWrites(previo, actual).update).toEqual([
+      fila("imbatible", "a", 2, false),
     ]);
   });
 

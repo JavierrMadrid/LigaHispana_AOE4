@@ -42,22 +42,55 @@ const FIRST_ROWS_ACTIVITY = [
   { platform: "youtube", isLive: false, isPlaying: false },
   { platform: "twitch", isLive: true, isPlaying: false },
 ] as const;
-// Objetos activos de las dos primeras filas de la demo: una con uno y otra con los
-// tres del catálogo, una desventaja incluida, para revisar el icono junto al nombre.
+// Objetos activos de las dos primeras filas de la demo: una con uno y otra con seis
+// (tres lanzables y tres desventajas), para revisar los iconos junto al nombre en
+// una fila cargada.
 const FIRST_ROWS_OBJECTS: readonly (readonly ObjectBadge[])[] = [
-  [{ kind: ObjectKind.MONEDA, role: "disadvantage", penaltyId: "sin-2tc" }],
+  [
+    {
+      kind: ObjectKind.MONEDA,
+      role: "disadvantage",
+      origin: "received",
+      penaltyId: "sin-2tc",
+    },
+  ],
   [
     {
       kind: ObjectKind.RELIQUIA,
+      role: "disadvantage",
+      origin: "received",
+      penaltyId: "sin-unidades-monasterio",
+    },
+    {
+      kind: ObjectKind.RELIQUIA,
       role: "throwable",
+      origin: "won",
       penaltyId: "sin-recoger-reliquias",
     },
     {
       kind: ObjectKind.MONEDA,
       role: "disadvantage",
+      origin: "received",
       penaltyId: "sin-militares-5min",
     },
-    { kind: ObjectKind.MONUMENTO, role: "throwable", penaltyId: "sin-fuertes" },
+    {
+      kind: ObjectKind.MONEDA,
+      role: "throwable",
+      origin: "won",
+      penaltyId: "sin-2tc",
+    },
+    {
+      kind: ObjectKind.MONUMENTO,
+      role: "disadvantage",
+      origin: "received",
+      penaltyId: "sin-murallas",
+    },
+    {
+      kind: ObjectKind.MONUMENTO,
+      role: "throwable",
+      origin: "won",
+      penaltyId: "sin-fuertes",
+    },
   ],
 ];
 
@@ -131,6 +164,7 @@ export function createHomeStressRows(ruleset: ScoringRuleset = DEFAULT_RULESET):
       country: index % 41 === 0 ? null : DEFAULT_COUNTRIES[index % DEFAULT_COUNTRIES.length],
       points,
       ...splitStandingPoints(points, breakdown, lookup),
+      eventBonus: { total: 0, awards: [] },
       wins,
       losses,
       elo: unranked ? null : ELO_BASE[divisionIndex] + (tier - 1) * 65 + index % 45,

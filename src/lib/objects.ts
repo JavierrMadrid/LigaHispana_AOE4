@@ -4,36 +4,45 @@ import { ObjectKind } from "@/generated/prisma/enums";
  * Los **objetos utilizables** del POC de la issue 134: el catálogo y las reglas
  * puras que lo rodean.
  *
- * Un objeto se gana con una victoria del día y reparte una **desventaja** a quien lo
- * porta. Este módulo decide **quién lo gana**, **qué desventaja le toca** y **qué
- * partidas deja sin los puntos de victoria** mientras lo tiene; no escribe nada, no lee la base y no
- * mira el reloj: las fechas y el azar entran por parámetro. La mecánica completa,
- * con las tablas y los ejemplos, está en `docs/OBJETOS.md`.
+ * Un objeto se gana con una victoria del día y se guarda en la mano del ganador para
+ * lanzarlo; ganarlo **no** aplica su desventaja. La desventaja la cumple quien lo
+ * recibe al lanzarlo. Este módulo decide **quién lo gana**, **qué desventaja le toca** y
+ * **qué partidas dejan sin los puntos de victoria** mientras la tiene activa; no escribe
+ * nada, no lee la base y no mira el reloj: las fechas y el azar entran por parámetro. La
+ * mecánica completa, con las tablas y los ejemplos, está en `docs/OBJETOS.md`.
  *
  * ## La mecánica acordada
  *
- * 1. El objeto lo gana el **vencedor de la primera partida del día UTC** que cumpla
- *    el motivo de victoria del objeto (una victoria sagrada, de conquista o de
- *    maravilla). `pickDailyAwards()` hace esa selección sobre partidas ya
- *    filtradas como clasificatorias.
- * 2. El portador puede **lanzarlo a otro jugador**. En el POC el lanzamiento se hace
- *    desde el panel de admin, no hay automatismo. Cada objeto se juega una sola vez:
- *    o viaja al objetivo o se pierde, pero no hay segunda tirada.
+ * 1. El objeto lo gana **cada participante** con **su primera partida del día UTC**
+ *    que cumpla el motivo de victoria del objeto (una victoria sagrada, de conquista
+ *    o de maravilla): como mucho un objeto de cada tipo al día UTC por persona.
+ *    Varias personas pueden ganar el mismo tipo el mismo día. `pickDailyAwards()`
+ *    hace esa selección sobre partidas ya filtradas como clasificatorias. Ganarlo
+ *    deja al ganador como portador **sin desventaja activa** (`heldSince = null`):
+ *    mientras no lo lance, sus partidas puntúan con normalidad.
+ * 2. El portador puede **lanzarlo a otro jugador** con `/lanzar-objeto` o desde el
+ *    panel. Cada objeto se juega una sola vez: o viaja al objetivo o se pierde, pero no
+ *    hay segunda tirada. Si **no se devuelve**, el objetivo pasa a ser el portador con
+ *    la desventaja activa desde el instante del lanzamiento (`heldSince = now`); el
+ *    lanzador anterior solo conserva su ventana si ya tenía una desventaja activa, y
+ *    entonces se marca hasta el lanzamiento.
  * 3. Si el lanzamiento **se devuelve** (con la probabilidad de
  *    `returnProbability()`), la desventaja se queda en el lanzador y el objeto **se
  *    pierde**: no vuelve a su mano y no se puede volver a lanzar nunca (`objectLost()`).
- *    La desventaja sigue pendiente y se cumple como cualquier otra. Si no se devuelve,
- *    el portador pasa a ser el objetivo, con `heldSince` en el instante del lanzamiento
- *    y `exitedAt` cerrado para el portador anterior.
- * 4. Mientras un objeto está pendiente, **las victorias del portador no suman los
- *    puntos de victoria** ni el bono de eventos (`isMatchBlocked()`), aunque la
- *    partida **sí cuenta** para el resto de objetivos, `wins`, `matches`, `streak`
- *    y los desempates. La desventaja se da por **cumplida** con la primera
- *    **victoria** posterior que la respete —lo decide el worker con los hechos del
- *    summary, `object-penalties.ts`— o a mano el admin como respaldo: esa partida
- *    vuelve a cobrar y `exitedAt` se cierra en su `startedAt`, así que la siguiente
- *    también.
- * 5. Si el jugador estaba **en partida** cuando el objeto le llegó, no le afecta
+ *    Si el lanzador no tenía una desventaja activa (`heldSince = null`), la desventaja
+ *    empieza en el instante de la devolución (`heldSince = now`); si ya tenía una
+ *    (reasignación), conserva su `heldSince`. La desventaja sigue pendiente y se cumple
+ *    como cualquier otra.
+ * 4. Mientras un jugador tiene una **desventaja activa** (`heldSince != null` y
+ *    `exitedAt = null`), **las victorias no suman los puntos de victoria** ni el bono de
+ *    eventos (`isMatchBlocked()`), aunque la partida **sí cuenta** para el resto de
+ *    objetivos, `wins`, `matches`, `streak` y los desempates. Un objeto ganado sin
+ *    lanzar (`heldSince = null`) no bloquea nada. La desventaja se da por **cumplida**
+ *    con la primera **victoria** posterior que la respete —lo decide el worker con los
+ *    hechos del summary, `object-penalties.ts`— o a mano el admin como respaldo: esa
+ *    partida vuelve a cobrar y `exitedAt` se cierra en su `startedAt`, así que la
+ *    siguiente también.
+ * 5. Si el jugador estaba **en partida** cuando la desventaja le llegó, no le afecta
  *    hasta la siguiente: la comparación es `startedAt > heldSince`, estricta.
  *
  * ## Lo que este módulo no decide
@@ -52,13 +61,20 @@ import { ObjectKind } from "@/generated/prisma/enums";
  * lado sin tener que acertar el literal exacto; cuando se confirme, se aprieta el
  * mapeo y se ajustan sus tests.
  *
- * ## La rendición no da objeto
+ * ## La rendición no da objeto (salvo la excepción manual)
  *
- * Una `"Surrender"` **no otorga ningún objeto**: solo lo dan los tres motivos del
- * catálogo. La regla que repartía reliquia o monumento por retirada temprana se
- * retiró porque el resumen de AoE4World no trae el estado de la victoria sagrada ni
- * el de la maravilla, así que no se puede saber cuánto faltaba para completarlas. Si
- * algún día hay una forma calculable, se recuperará aquí.
+ * Una `"Surrender"` **no otorga ningún objeto de forma automática**: solo lo dan los
+ * tres motivos del catálogo. La regla que repartía reliquia o monumento por retirada
+ * temprana se retiró porque el resumen de AoE4World no trae el estado de la victoria
+ * sagrada ni el de la maravilla, así que no se puede saber cuánto faltaba para
+ * completarlas.
+ *
+ * La **excepción revisada a mano** vive en `grantObjectAwardManually()`
+ * (`object-awards.ts`), no aquí: solo para **Reliquia pagana** y **Monumento**,
+ * cuando el rival se rinde con 5 minutos o menos para la victoria por maravilla o 3
+ * minutos o menos para la victoria sagrada. Un admin revisa el VOD y entrega el
+ * objeto a mano; `isSurrenderWinReason()` reconoce el motivo para listar las
+ * partidas candidatas.
  */
 
 /** Una desventaja del catálogo: el id que se guarda y su texto. */
@@ -86,6 +102,20 @@ export const OBJECT_KINDS = [
   ObjectKind.MONEDA,
   ObjectKind.MONUMENTO,
 ] as const;
+
+/**
+ * Los únicos objetos que admiten el **alta manual por rendición**: la Moneda no se
+ * ve afectada por la excepción y solo la entrega el worker.
+ */
+export const MANUAL_GRANT_KINDS = [ObjectKind.RELIQUIA, ObjectKind.MONUMENTO] as const;
+
+/** Tipo de objeto que acepta `grantObjectAwardManually()`. */
+export type ManualGrantKind = (typeof MANUAL_GRANT_KINDS)[number];
+
+/** ¿El tipo de objeto admite el alta manual por rendición? */
+export function isManualGrantKind(kind: ObjectKind): kind is ManualGrantKind {
+  return kind === ObjectKind.RELIQUIA || kind === ObjectKind.MONUMENTO;
+}
 
 /**
  * El catálogo del POC.
@@ -167,9 +197,9 @@ export function objectPenaltyText(kind: ObjectKind, penaltyId: string): string |
  *
  * La edición se considera empezada en `window.from` del ruleset, que es el mismo
  * instante desde el que puntúan las partidas (`editionStarted()` en
- * `ranked-match.ts`). Encenderlo con partidas ya jugadas dejaría a los portadores con
- * una desventaja que nadie pactó al empezar, y el worker la aplicaría sobre partidas
- * de la edición en curso.
+ * `ranked-match.ts`). Encenderlo con partidas ya jugadas dejaría objetos repartidos por
+ * partidas que nadie pactó al empezar, y un lanzamiento podría aplicar la desventaja
+ * sobre partidas de la edición en curso.
  */
 export type ObjectsModeChange = {
   /** Estado guardado antes de este guardado. */
@@ -195,9 +225,10 @@ export function objectsModeActivationBlocked(change: ObjectsModeChange): boolean
 /**
  * La **medianoche UTC** del día de `at`: el día con el que se agrupa un objeto.
  *
- * Se normaliza aquí y no al leer porque es la clave de `@@unique([kind, day])`: dos
- * instantes del mismo día UTC tienen que dar exactamente la misma fecha, o dos
- * partidas del mismo día podrían crear dos objetos del mismo tipo.
+ * Se normaliza aquí y no al leer porque es parte de la clave de
+ * `@@unique([kind, day, winnerId])`: dos instantes del mismo día UTC tienen que dar
+ * exactamente la misma fecha, o dos partidas del mismo día de la misma persona
+ * podrían crear dos objetos del mismo tipo.
  */
 export function objectDay(at: Date): Date {
   return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
@@ -229,10 +260,12 @@ const WIN_REASON_TOKENS: readonly (readonly [ObjectKind, readonly string[]])[] =
  * tolerante que exigir la cadena exacta y no puede confundir dos motivos entre sí
  * porque los tokens de los tres objetos no se solapan.
  *
- * Una **rendición** (`"Surrender"`) **no da objeto**: la regla de la retirada
- * temprana se retiró porque el resumen no permite saber cuánto faltaba para la
- * victoria sagrada o la maravilla. `null` significa "no hay resumen, no traía motivo
- * o el motivo no reparte objeto", no "sin motivo".
+ * Una **rendición** (`"Surrender"`) **no da objeto automáticamente**: la regla de la
+ * retirada temprana se retiró porque el resumen no permite saber cuánto faltaba
+ * para la victoria sagrada o la maravilla. La excepción manual de Reliquia y
+ * Monumento vive en `grantObjectAwardManually()` y no pasa por aquí. `null`
+ * significa "no hay resumen, no traía motivo o el motivo no reparte objeto", no "sin
+ * motivo".
  */
 export function objectKindForWinReason(
   winReason: string | null,
@@ -265,6 +298,29 @@ function normalizeWinReason(winReason: string): string {
     .replace(/[\u0300-\u036f]/g, "")
     .trim()
     .toLowerCase();
+}
+
+/** Los tokens de la **rendición** del rival, para la excepción manual. */
+const SURRENDER_WIN_REASON_TOKENS: readonly string[] = ["surrender", "rendicion"];
+
+/**
+ * ¿El motivo de la victoria es una **rendición** del rival?
+ *
+ * Mismo criterio tolerante que `objectKindForWinReason()`: tokens en minúsculas y
+ * sin acentos. Reconoce `"Surrender"`, `"rendición"` y `"rendicion"`. `null` es
+ * `false`: sin motivo no se puede afirmar que fuera rendición.
+ *
+ * No reparte objeto por sí sola: la usa el alta manual excepcional de Reliquia y
+ * Monumento para aceptar y listar las partidas candidatas.
+ */
+export function isSurrenderWinReason(winReason: string | null): boolean {
+  if (winReason === null) {
+    return false;
+  }
+
+  const normalized = normalizeWinReason(winReason);
+
+  return SURRENDER_WIN_REASON_TOKENS.some((token) => normalized.includes(token));
 }
 
 /**
@@ -303,7 +359,7 @@ export type AwardMatch = {
   gameId: string;
   /** `Player.id` del vencedor. */
   playerId: string;
-  /** Inicio de la partida: ordena las candidatas y sella `heldSince`. */
+  /** Inicio de la partida: ordena las candidatas y fija el día UTC del premio. */
   startedAt: Date;
   /** Motivo de la victoria tal cual lo publica AoE4World. */
   winReason: string | null;
@@ -325,36 +381,31 @@ export type DailyAward = {
   winnerId: string;
   /** `Match.id` de la partida que lo otorga. */
   winnerMatchId: string;
-  /**
-   * Cuándo le llega el objeto al portador: el `startedAt` de la partida que lo
-   * otorga. Se sella con el inicio y no con el fin a propósito: esa misma partida
-   * no queda excluida (la comparación de `isMatchBlocked()` es estricta), y la
-   * siguiente sí. Usar la medianoche de `day` excluiría la partida que lo gana si
-   * empezó después de las 00:00 UTC.
-   */
-  heldSince: Date;
 };
 
 /** Opciones de `pickDailyAwards()`. */
 export type PickDailyAwardsOptions = {
   /**
-   * Pares (tipo, día) que **ya existen** en la base: no se vuelven a proponer. Es
-   * el complemento de `@@unique([kind, day])`: la función es la mitad pura de un
-   * alta que no debe reescribir el histórico.
+   * Triples (tipo, día UTC, jugador) que **ya existen** en la base: no se vuelven a
+   * proponer. Es el complemento de `@@unique([kind, day, winnerId])`: la función es
+   * la mitad pura de un alta que no debe reescribir el histórico. El `day` se
+   * normaliza a medianoche UTC antes de comparar.
    */
-  taken?: Iterable<{ kind: ObjectKind; day: Date }>;
+  taken?: Iterable<{ kind: ObjectKind; day: Date; winnerId: string }>;
 };
 
 /**
- * Los objetos que toca otorgar, uno por (tipo, día UTC).
+ * Los objetos que toca otorgar, uno por (tipo, día UTC, jugador).
  *
- * De todas las victorias de un tipo en un día gana la **más temprana** por
- * `startedAt`; si dos empiezan al mismo instante, la de `gameId` menor en orden
- * lexicográfico (comparación de código, no `localeCompare`, para que no dependa del
- * entorno). Las partidas cuyo motivo no mapea no generan nada.
+ * De todas las victorias de un jugador de un tipo en un día gana la **más
+ * temprana** por `startedAt`; si dos empiezan al mismo instante, la de `gameId`
+ * menor en orden lexicográfico (comparación de código, no `localeCompare`, para
+ * que no dependa del entorno). Dos jugadores distintos pueden ganar el mismo tipo
+ * el mismo día, cada uno con su primera victoria. Las partidas cuyo motivo no mapea
+ * no generan nada.
  *
- * La salida va ordenada por día y, dentro del día, por el orden del catálogo, para
- * que el resultado no dependa del orden en que llegaron las partidas.
+ * La salida va ordenada de forma determinista: por día, después por el orden del
+ * catálogo de tipos y, si coincide, por `winnerId` y `gameId`.
  */
 export function pickDailyAwards(
   matches: readonly AwardMatch[],
@@ -363,7 +414,7 @@ export function pickDailyAwards(
   const taken = new Set<string>();
 
   for (const existing of options.taken ?? []) {
-    taken.add(awardKey(existing.kind, objectDay(existing.day)));
+    taken.add(awardKey(existing.kind, objectDay(existing.day), existing.winnerId));
   }
 
   const byKey = new Map<string, { kind: ObjectKind; day: Date; match: AwardMatch }>();
@@ -376,7 +427,7 @@ export function pickDailyAwards(
     }
 
     const day = objectDay(match.startedAt);
-    const key = awardKey(kind, day);
+    const key = awardKey(kind, day, match.playerId);
 
     if (taken.has(key)) {
       continue;
@@ -393,14 +444,15 @@ export function pickDailyAwards(
     .sort(
       (a, b) =>
         a.day.getTime() - b.day.getTime() ||
-        OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind),
+        OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind) ||
+        compareStrings(a.match.playerId, b.match.playerId) ||
+        compareStrings(a.match.gameId, b.match.gameId),
     )
     .map(({ kind, day, match }) => ({
       kind,
       day,
       winnerId: match.playerId,
       winnerMatchId: match.id,
-      heldSince: match.startedAt,
     }));
 }
 
@@ -411,9 +463,14 @@ function earlierThan(candidate: AwardMatch, current: AwardMatch): boolean {
   return difference === 0 ? candidate.gameId < current.gameId : difference < 0;
 }
 
-/** Clave de (tipo, día) para el mapa y para el conjunto de ya otorgados. */
-function awardKey(kind: ObjectKind, day: Date): string {
-  return `${kind}:${day.toISOString()}`;
+/** Comparación de código, para que el orden no dependa del entorno. */
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Clave de (tipo, día, jugador) para el mapa y para el conjunto de ya otorgados. */
+function awardKey(kind: ObjectKind, day: Date, winnerId: string): string {
+  return `${kind}:${day.toISOString()}:${winnerId}`;
 }
 
 /** Datos de un lanzamiento que hacen falta para la probabilidad de devolución. */
@@ -502,15 +559,70 @@ export function pickPenalty(kind: ObjectKind, draw: () => number): ObjectPenalty
 }
 
 /**
+ * El **origen** de un objeto en manos de su portador actual, para distinguir si lo
+ * tiene por haberlo ganado o porque se lo han enviado.
+ *
+ * Un objeto devuelto al ganador sigue siendo `won`: el objeto volvió a quien lo ganó.
+ */
+export type ObjectOrigin = "won" | "received";
+
+/** Origen derivado de la fila: `won` si el portador es el ganador, `received` si es otro. */
+export function objectOrigin(winnerId: string, holderId: string | null): ObjectOrigin {
+  return holderId !== null && holderId !== winnerId ? "received" : "won";
+}
+
+/**
+ * El texto explicativo de un badge de objeto activo, para `title` y `sr-only`.
+ *
+ * Es puro y no consulta el catálogo: el nombre del objeto y el texto ya resuelto de
+ * la desventaja entran por parámetro. Si falta la desventaja o está vacía, se dice
+ * que no está disponible en lugar de dejar el texto cojo o inventarse una regla.
+ *
+ * `count` es cuántos lanzables del mismo tipo y la misma desventaja agrupa la
+ * interfaz (por defecto 1). Con más de uno, el texto de `throwable` pasa a plural;
+ * la desventaja que se describe es la de ese grupo. Para `disadvantage` no aplica:
+ * cada desventaja activa se describe por separado.
+ */
+export function objectBadgeDescription(input: {
+  name: string;
+  role: "throwable" | "disadvantage";
+  origin: ObjectOrigin;
+  penaltyText: string | null;
+  count?: number;
+}): string {
+  const penalty =
+    input.penaltyText?.trim() || "Desventaja no disponible en el catálogo actual.";
+
+  if (input.role === "throwable") {
+    const count = input.count ?? 1;
+
+    if (count > 1) {
+      return `${input.name}: tienes ${count} objetos de este tipo pendientes de lanzar. Al participante que se los lances deberá cumplir la desventaja indicada: ${penalty}`;
+    }
+
+    return `${input.name}: tienes 1 objeto de este tipo pendiente de lanzar. Al participante que se lo lances deberá cumplir la desventaja indicada: ${penalty}`;
+  }
+
+  if (input.origin === "won") {
+    return `${input.name}: Desventaja recibida al lanzar el objeto a un participante y rebotar. Se debe cumplir: ${penalty}`;
+  }
+
+  return `${input.name}: desventaja recibida de un lanzamiento. Se debe cumplir: ${penalty}`;
+}
+
+/**
  * La parte de `ObjectAward` que decide si una partida queda excluida.
  *
  * Es un tipo de **dominio** y no el de Prisma para poder probar la regla sin base
  * de datos: cualquier fila con estos dos campos vale.
  */
 export type ObjectWindow = {
-  /** Cuándo le llegó el objeto al portador; `null` = todavía no tiene portador. */
+  /**
+   * Cuándo empezó la **desventaja activa**; `null` = no hay desventaja activa (el
+   * ganador lo tiene sin lanzar o el premio no tiene portador).
+   */
   heldSince: Date | null;
-  /** Cuándo dejó de estar pendiente; `null` = sigue pendiente. */
+  /** Cuándo dejó de estar abierta; `null` = sigue abierta. */
   exitedAt: Date | null;
 };
 
@@ -522,8 +634,9 @@ export type ObjectWindow = {
  *
  * | Partida | Regla |
  * |---|---|
- * | `startedAt <= heldSince` | **No** queda marcada: el jugador ya estaba jugando (o la partida es la que le dio el objeto) |
- * | `startedAt > heldSince` y `exitedAt = null` | Marcada: el objeto sigue pendiente |
+ * | `heldSince = null` | **No** queda marcada: el objeto está ganado sin lanzar (o no tiene portador) y no hay desventaja activa |
+ * | `startedAt <= heldSince` | **No** queda marcada: el jugador ya estaba jugando cuando la desventaja le llegó |
+ * | `startedAt > heldSince` y `exitedAt = null` | Marcada: la desventaja sigue activa |
  * | `startedAt > heldSince` y `startedAt < exitedAt` | Marcada: cayó dentro de la ventana |
  * | `startedAt >= exitedAt` | **No** queda marcada: la ventana ya se cerró (la partida que cumple la desventaja cobra) |
  *
@@ -571,11 +684,11 @@ export type ObjectThrowOutcome = {
 /**
  * Si el objeto se ha **perdido** en alguno de sus lanzamientos.
  *
- * Un lanzamiento devuelto aplica la desventaja al propio lanzador, así que el objeto
- * no puede quedarse en su mano: se volvería a aplicar más adelante y se duplicaría la
- * desventaja. Por eso la devolución lo consume para siempre, no solo hasta el día
- * siguiente: mientras siga pendiente no se puede relanzar, y cuando la desventaja se
- * dé por cumplida el premio se cierra como cualquier otro.
+ * Un lanzamiento devuelto aplica la desventaja al propio lanzador (si no la tenía
+ * activa, empieza en la devolución), así que el objeto no puede quedarse en su mano: se
+ * volvería a lanzar y se duplicaría la desventaja. Por eso la devolución lo consume para
+ * siempre, no solo hasta el día siguiente: mientras la desventaja siga activa no se
+ * puede relanzar, y cuando se dé por cumplida el premio se cierra como cualquier otro.
  *
  * Se deriva de `ObjectThrow.returned` porque la tabla es append-only: el estado no se
  * guarda en ninguna columna, se lee de sus lanzamientos.
@@ -609,33 +722,48 @@ export function sameTargetBlocked(
 }
 
 /**
- * Un objeto aplicado a alguien: el que tiene en su poder o el que le llegó ese día.
+ * Un objeto en poder de alguien o que le llegó ese día.
  *
  * No es el `ObjectAward` ni el `ObjectThrow`, sino lo que la regla de "un objeto de
- * cada tipo" necesita: el tipo, a quién afecta, cuándo y si sigue activo.
+ * cada tipo" necesita: el tipo, a quién afecta, cuándo y si es una desventaja activa
+ * o un lanzamiento aceptado.
  */
 export type KindApplication = {
   kind: ObjectKind;
-  /** A quién se le aplicó: el portador del premio o el destino de un lanzamiento. */
+  /** A quién pertenece: el portador del premio o el destino de un lanzamiento. */
   holderId: string;
-  /** Cuándo se le aplicó: el `heldSince` del premio o el `at` del lanzamiento. */
+  /**
+   * Cuándo le llegó: el `heldSince` del premio con desventaja activa, su `day` como
+   * respaldo, o el `at` del lanzamiento aceptado.
+   */
   at: Date;
-  /** `true` si sigue pendiente en ese portador; `false` si fue un lanzamiento aceptado. */
+  /**
+   * `true` si es un premio abierto en ese portador; `false` si fue un lanzamiento
+   * aceptado.
+   */
   pending: boolean;
+  /**
+   * Solo cuenta en los premios abiertos: `true` si tienen desventaja activa
+   * (`heldSince` informado). Un objeto ganado sin lanzar tiene `false` y no bloquea
+   * que su portador reciba una desventaja del mismo tipo.
+   */
+  disadvantageActive: boolean;
 };
 
 /**
- * La regla de **un objeto de cada tipo aplicado a la vez y por día UTC** (issue 225).
+ * La regla de **una desventaja activa del mismo tipo y un objeto recibido del mismo
+ * tipo como mucho una vez por día UTC** (issue 225).
  *
- * Hay un premio por tipo y día, pero un premio de un día anterior sigue pendiente y
- * se puede lanzar al día siguiente: sin esta regla el mismo jugador podría acabar con
- * dos objetos del mismo tipo encima. Se bloquea en los dos sentidos que tiene la
- * frase: mientras uno siga **pendiente** en ese jugador, y si ya **le llegó hoy** uno
- * del mismo tipo, aunque ya lo haya cumplido.
+ * Un participante puede tener a la vez un objeto ganado sin lanzar de un tipo y
+ * recibir la desventaja de otro objeto del mismo tipo: el objeto que guarda para
+ * lanzar ya no bloquea. Solo bloquea que el objetivo tenga ya una **desventaja
+ * activa** de ese tipo (un premio abierto con `heldSince` informado, aunque sea de
+ * otro día) o que hoy (día UTC) ya le haya llegado uno del mismo tipo mediante un
+ * lanzamiento aceptado, aunque ya lo haya cumplido.
  *
- * Cuenta tanto el premio que tiene en su poder (`pending`) como el lanzamiento
- * aceptado, y **no** cuenta los devueltos: un lanzamiento devuelto nunca llegó al
- * objetivo.
+ * Cuenta el premio abierto con desventaja activa (`pending` y `disadvantageActive`) y
+ * el lanzamiento aceptado (`pending` a `false`); **no** cuentan los objetos ganados sin
+ * lanzar ni los lanzamientos devueltos, porque nunca llegaron al objetivo.
  */
 export function sameKindBlocked(
   applications: readonly KindApplication[],
@@ -649,6 +777,81 @@ export function sameKindBlocked(
     (item) =>
       item.kind === kind &&
       item.holderId === toId &&
-      (item.pending || objectDay(item.at).getTime() === targetDay),
+      (item.pending
+        ? item.disadvantageActive
+        : objectDay(item.at).getTime() === targetDay),
   );
+}
+
+/**
+ * El motivo por el que un lanzamiento está bloqueado para un receptor.
+ *
+ * - `same-object-today`: ya recibió **este mismo** objeto hoy (regla Y).
+ * - `same-kind-active`: ya tiene una **desventaja activa** de este tipo, aunque sea de
+ *   otro día. Un objeto ganado sin lanzar del mismo tipo no bloquea.
+ * - `same-kind-received-today`: ya recibió un objeto de este tipo hoy mediante un
+ *   lanzamiento aceptado, aunque ya lo haya cumplido.
+ */
+export type ObjectThrowBlockReason =
+  | "same-object-today"
+  | "same-kind-active"
+  | "same-kind-received-today";
+
+/** Diagnóstico de un bloqueo: motivo estable y texto en español listo para enseñar. */
+export type ObjectThrowBlock = {
+  reason: ObjectThrowBlockReason;
+  text: string;
+};
+
+export type DiagnoseThrowBlockInput = {
+  kind: ObjectKind;
+  throws: readonly ObjectThrowRecord[];
+  applications: readonly KindApplication[];
+  toId: string;
+  day: Date;
+  /** Nombre del receptor para el mensaje; si falta se usa «ese jugador». */
+  targetName?: string | null;
+};
+
+/**
+ * Diagnostica por qué no se puede lanzar un objeto a un receptor, o `null` si se
+ * puede. Es la misma comprobación que aplican `throwObject()`, el autocompletado y la
+ * validación previa del comando, pero con el motivo concreto para explicarlo.
+ */
+export function diagnoseThrowBlock(
+  input: DiagnoseThrowBlockInput,
+): ObjectThrowBlock | null {
+  const target = input.targetName?.trim() || "ese jugador";
+  const name = OBJECT_CATALOG[input.kind].name;
+
+  if (sameTargetBlocked(input.throws, input.toId, input.day)) {
+    return {
+      reason: "same-object-today",
+      text: `No puedes lanzarle «${name}» a ${target}: ya le lanzaste este mismo objeto hoy.`,
+    };
+  }
+
+  if (!sameKindBlocked(input.applications, input.kind, input.toId, input.day)) {
+    return null;
+  }
+
+  const hasActive = input.applications.some(
+    (item) =>
+      item.kind === input.kind &&
+      item.holderId === input.toId &&
+      item.pending &&
+      item.disadvantageActive,
+  );
+
+  if (hasActive) {
+    return {
+      reason: "same-kind-active",
+      text: `No puedes lanzarle «${name}» a ${target}: ya tiene una desventaja activa de ese tipo.`,
+    };
+  }
+
+  return {
+    reason: "same-kind-received-today",
+    text: `No puedes lanzarle «${name}» a ${target}: ya recibió un objeto de ese tipo hoy.`,
+  };
 }

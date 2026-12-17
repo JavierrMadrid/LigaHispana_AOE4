@@ -23,6 +23,7 @@ import { objectiveTitle, objectiveTitleParts } from "@/lib/objective-format";
 import { ChannelLinks } from "@/components/channel-links";
 import { divisionColor } from "@/components/division-icon";
 import { EmptyState } from "@/components/empty-state";
+import { EventBonusAwards } from "@/components/event-bonus-awards";
 import { LeagueIcon, rankLevelToLeague } from "@/components/league-icon";
 import { LiveDot } from "@/components/live-dot";
 import { Modal } from "@/components/modal";
@@ -1310,11 +1311,11 @@ function CompactPointsBreakdown({ row }: { row: StandingRow }) {
  * La aclaración de cada cifra va en su `title`, el apoyo discreto que ya usa la
  * tabla para lo que no cabe en la celda.
  *
- * El resumen de objetivos se abre desde aquí, que es lo que era informativo: si
- * el jugador tiene objetivos el bloque entero es un botón con
+ * El desglose se abre desde aquí, que es lo que era informativo: si el jugador
+ * tiene objetivos o bono de eventos el bloque entero es un botón con
  * `aria-expanded`/`aria-controls` —la afordancia es el chevron, y el color del
- * total al pasar el ratón—, y si no tiene ninguno se queda como estaba, sin un
- * control que no haría nada.
+ * total al pasar el ratón—, y si no tiene ninguno de los dos se queda como
+ * estaba, sin un control que no haría nada.
  *
  * ## La misma pieza en dos sitios, con la misma geometría en los dos
  *
@@ -1329,10 +1330,10 @@ function CompactPointsBreakdown({ row }: { row: StandingRow }) {
  * ## Por qué el chevron de la celda va colgado del número
  *
  * Centrar el grupo "cifra + chevron" dejaría la cifra media marca a la
- * izquierda del centro, y las filas sin objetivos —que no tienen chevron— la
+ * izquierda del centro, y las filas sin desglose —que no tienen chevron— la
  * dejarían centrada. Colgándolo con posición absoluta del número, el chevron no
  * ocupa hueco: la cifra queda exactamente en el mismo sitio con y sin
- * objetivos, y el mando se lee igual. En la tarjeta no se cuelga porque el
+ * desglose, y el mando se lee igual. En la tarjeta no se cuelga porque el
  * bloque está alineado a la derecha y el chevron se saldría del borde, que
  * además recorta: ahí va en línea y alinea el borde derecho del rótulo.
  */
@@ -1356,7 +1357,8 @@ function PointsDisclosure({
   /** Clases de posición del host, como el nivel de apilado sobre la bandera. */
   className?: string;
 }) {
-  const hasObjectives = row.objectives.length > 0;
+  const hasBreakdown =
+    row.objectives.length > 0 || row.eventBonus.awards.length > 0;
   const layout =
     align === "center"
       ? "w-full items-center"
@@ -1375,7 +1377,7 @@ function PointsDisclosure({
         <span className="font-semibold tabular-nums text-foreground transition-colors group-hover/points:text-accent">
           {row.points}
         </span>
-        {hasObjectives
+        {hasBreakdown
           ? align === "center"
             ? // Colgado del número: así el chevron no cuenta como ancho y la
               // cifra no se mueve respecto a las filas que no lo tienen.
@@ -1389,7 +1391,7 @@ function PointsDisclosure({
     </>
   );
 
-  if (!hasObjectives) {
+  if (!hasBreakdown) {
     return <div className={`flex flex-col gap-0.5 ${layout} ${className}`}>{content}</div>;
   }
 
@@ -1399,7 +1401,7 @@ function PointsDisclosure({
       aria-expanded={expanded}
       aria-controls={panelId}
       onClick={() => onToggle(row.profileId)}
-      title={expanded ? "Ocultar el resumen de objetivos" : "Ver el resumen de objetivos"}
+      title={expanded ? "Ocultar el desglose de puntos" : "Ver el desglose de puntos"}
       className={`group/points flex flex-col gap-0.5 rounded-md ${layout} ${className}`}
     >
       {content}
@@ -1407,7 +1409,7 @@ function PointsDisclosure({
           así que la acción se nombra aquí: el nombre accesible del botón es el
           total con su desglose más esto. */}
       <span className="sr-only">
-        {expanded ? "Ocultar" : "Ver"} los objetivos de {row.name}
+        {expanded ? "Ocultar" : "Ver"} el desglose de puntos de {row.name}
       </span>
     </button>
   );
@@ -1559,6 +1561,9 @@ function Chevron({ expanded, className = "" }: { expanded: boolean; className?: 
  * en `StandingsTable`, que pinta las filas dos veces (tabla y tarjetas) y monta
  * una sola instancia de cada una.
  *
+ * El bono de eventos no es un objetivo y no abre ventana: va bajo los grupos,
+ * separado por un filete y con fichas estáticas en el tinte de acento.
+ *
  * ## El enlace en su propia columna
  *
  * A la derecha del bloque de familias vive el enlace a la ficha del jugador, que
@@ -1582,42 +1587,59 @@ function ObjectivesDetail({
 }) {
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:gap-4">
-      <div className="flex min-w-0 flex-1 flex-wrap gap-x-6 gap-y-3">
-        {groupObjectives(row.objectives).map(([group, groupItems]) => (
-          <div key={group} className="flex flex-col gap-1.5">
-            <p className="text-xs font-medium text-muted">{GROUP_LABELS[group]}</p>
-            <ul className="flex flex-wrap gap-1.5">
-              {groupItems.map((objective) => {
-                const { repetitions, label } = objectiveTitleParts(objective);
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        {row.objectives.length > 0 ? (
+          <div className="flex flex-wrap gap-x-6 gap-y-3">
+            {groupObjectives(row.objectives).map(([group, groupItems]) => (
+              <div key={group} className="flex flex-col gap-1.5">
+                <p className="text-xs font-medium text-muted">{GROUP_LABELS[group]}</p>
+                <ul className="flex flex-wrap gap-1.5">
+                  {groupItems.map((objective) => {
+                    const { repetitions, label } = objectiveTitleParts(objective);
 
-                return (
-                  <li key={objective.id} className="inline-flex">
-                    <button
-                      type="button"
-                      title={objective.description}
-                      aria-label={`Ver la clasificación de ${objectiveTitle(objective)}`}
-                      aria-haspopup="dialog"
-                      aria-busy={loadingObjectiveId === objective.id || undefined}
-                      onClick={() => onOpenObjective(objective)}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-raised px-2.5 py-1 text-xs transition-colors hover:border-line-strong"
-                    >
-                      <ObjectiveIcon option={objective} className="size-4 shrink-0" />
-                      <span className="tabular-nums text-foreground">
-                        {repetitions === null ? null : (
-                          <span className="text-muted">{`${repetitions} `}</span>
-                        )}
-                        {label}
-                      </span>
-                      <span className="font-semibold tabular-nums text-accent">
-                        +{objective.points}
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                    return (
+                      <li key={objective.id} className="inline-flex">
+                        <button
+                          type="button"
+                          title={objective.description}
+                          aria-label={`Ver la clasificación de ${objectiveTitle(objective)}`}
+                          aria-haspopup="dialog"
+                          aria-busy={loadingObjectiveId === objective.id || undefined}
+                          onClick={() => onOpenObjective(objective)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-raised px-2.5 py-1 text-xs transition-colors hover:border-line-strong"
+                        >
+                          <ObjectiveIcon option={objective} className="size-4 shrink-0" />
+                          <span className="tabular-nums text-foreground">
+                            {repetitions === null ? null : (
+                              <span className="text-muted">{`${repetitions} `}</span>
+                            )}
+                            {label}
+                          </span>
+                          <span className="font-semibold tabular-nums text-accent">
+                            +{objective.points}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
           </div>
-        ))}
+        ) : null}
+        {row.eventBonus.awards.length > 0 ? (
+          <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+            <div className="flex flex-wrap items-baseline gap-x-1.5">
+              <p className="text-xs font-medium text-muted">Bono de eventos</p>
+              {row.eventBonus.awards.length > 1 ? (
+                <span className="text-xs tabular-nums text-muted">
+                  · +{row.eventBonus.total} en total
+                </span>
+              ) : null}
+            </div>
+            <EventBonusAwards awards={row.eventBonus.awards} />
+          </div>
+        ) : null}
       </div>
       <div className="flex justify-end sm:items-center sm:border-l sm:border-line sm:pl-4 sm:self-stretch">
         <ObjectivesLink profileId={row.profileId} name={row.name} label="Ver avance" />

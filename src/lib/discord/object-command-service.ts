@@ -16,6 +16,8 @@ import {
   draftConfirmationText,
   draftFailureText,
   draftResultText,
+  missingObjectText,
+  missingTargetText,
   noLosableAwardsText,
   notApprovedText,
   parseObjectDraftCustomId,
@@ -38,7 +40,9 @@ import {
   listObjectThrowTargetsForAdmin,
   readObjectThrowBlockers,
   throwObject,
+  type ObjectThrowBlockers,
 } from "@/lib/object-awards";
+import { diagnoseThrowBlock } from "@/lib/objects";
 import { invalidatePublicCache } from "@/lib/public";
 import { recomputeScores } from "@/lib/scoring";
 
@@ -226,6 +230,7 @@ type LosableAward = {
   awardId: string;
   kind: ObjectKind;
   penaltyId: string;
+  day: Date;
 };
 
 /**
@@ -243,21 +248,27 @@ async function readLosableAwards(holderId: string): Promise<LosableAward[]> {
       id: true,
       kind: true,
       penaltyId: true,
+      day: true,
       throws: { where: { returned: true }, select: { id: true }, take: 1 },
     },
   });
 
   return rows
     .filter((row) => row.throws.length === 0)
-    .map((row) => ({ awardId: row.id, kind: row.kind, penaltyId: row.penaltyId }));
+    .map((row) => ({
+      awardId: row.id,
+      kind: row.kind,
+      penaltyId: row.penaltyId,
+      day: row.day,
+    }));
 }
 
 /**
  * Las opciones del autocompletado de una de las dos opciones del comando.
  *
  * **Nunca lanza**: un fallo se queda en el log y devuelve la lista vacía, que es lo
- * que Discord necesita para no romper el desplegable. El filtro por texto y el tope
- * de 25 los aplica `object-command.ts`.
+ * que Discord necesita para no romper el desplegable. El filtro por texto y el tope de
+ * 25 opciones los aplica `object-command.ts`.
  */
 export async function handleObjectAutocomplete(input: {
   userId: string | null;
@@ -290,10 +301,10 @@ export async function handleObjectAutocomplete(input: {
  * Las opciones de `objetivo`.
  *
  * Los bloqueos se calculan con el premio que ya está elegido en la opción `objeto`
- * (`readObjectThrowBlockers()`), que es lo que hace que el desplegable no ofrezca a
- * quien la confirmación iba a rechazar. Si el objeto todavía no viaja en la petición
- * —o no es del portador— se lista sin bloqueos: la confirmación los vuelve a
- * comprobar de todas formas.
+ * (`readObjectThrowBlockers()`), y `targetChoices()` anota a los bloqueados con el
+ * motivo para que el desplegable explique por qué no pueden recibirlo. Si el objeto
+ * todavía no viaja en la petición —o no es del portador— se lista sin bloqueos: la
+ * confirmación los vuelve a comprobar de todas formas.
  */
 async function readTargetChoices(
   player: CommandPlayer,
@@ -364,8 +375,12 @@ export async function handleObjectCommand(input: {
   const awardId = input.options[OBJECT_OPTION] ?? "";
   const toId = input.options[TARGET_OPTION] ?? "";
 
-  if (awardId === "" || toId === "") {
-    return { text: awardUnavailableText() };
+  if (awardId === "") {
+    return { text: missingObjectText() };
+  }
+
+  if (toId === "") {
+    return { text: missingTargetText() };
   }
 
   let player: CommandPlayer | null;
@@ -452,6 +467,33 @@ export async function handleObjectCommand(input: {
   }
 
   const now = new Date();
+
+  // Los bloqueos del receptor se comprueban antes de crear el borrador: si no puede
+  // recibir el objeto, el usuario se entera en el acto con el motivo exacto en vez
+  // de tener que pulsar confirmar para chocar con el error de `throwObject()`.
+  let blockers: ObjectThrowBlockers;
+
+  try {
+    blockers = await readObjectThrowBlockers(db, { id: award.id, kind: award.kind }, now);
+  } catch (error) {
+    logDatabaseFailure("discord-objects/comando-bloqueos", error);
+
+    return { text: "No se ha podido comprobar el lanzamiento. Inténtalo de nuevo en unos minutos." };
+  }
+
+  const block = diagnoseThrowBlock({
+    kind: award.kind,
+    throws: blockers.throws,
+    applications: blockers.applications,
+    toId: target.id,
+    day: now,
+    targetName: target.name,
+  });
+
+  if (block !== null) {
+    return { text: block.text };
+  }
+
   const token = crypto.randomUUID();
 
   try {

@@ -18,14 +18,15 @@ import type { ScoringRuleset } from "@/lib/scoring";
  *   poseedor, el que va primero en su métrica. Es el modelo de siempre.
  * - **Logro** (`kind: "achievement"`): lo cobra **todo el que cumple la
  *   condición**. Puede ser binario (se cumple o no), con tope (p. ej. `imparable`,
- *   con puntos por día hasta 14), **por unidad** (`maestro-<civ>`: 1 punto por
- *   victoria con tope 5) o **sin tope** (`victorias`, que paga los puntos
- *   por victoria de la regla activa por cada victoria). No tiene poseedor único.
+ *   con puntos por día hasta la duración del torneo), **por unidad** (`maestro-<civ>`:
+ *   1 punto por victoria con tope 5) o **sin tope** (`victorias`, que paga los
+ *   puntos por victoria de la regla activa por cada victoria). No tiene poseedor único.
  *
  * Ojo con la suma nominal: **no todos los `points` del catálogo son un premio
  * fijo**. `victorias` reparte por unidad y sin tope, así que su `points` (2) es
  * documental y queda fuera de la cifra que resume `/puntuacion` (ver
- * `hasFixedPrize`).
+ * `hasFixedPrize`). El tope de `imparable` tampoco es fijo: sale de los días de
+ * `ruleset.window` (ver `imparableDays`).
  *
  * Este módulo no decide nada por su cuenta: recibe las partidas clasificatorias
  * ya cargadas, el ruleset activo y el pool de mapas, y devuelve qué objetivos
@@ -69,8 +70,11 @@ export type ObjectiveDefinition = {
   /**
    * Puntos por defecto; el ruleset activo puede sobrescribirlos por id.
    *
-   * La excepción es `victorias`: no tiene premio propio, paga `ruleset.pointsPerWin`
-   * por victoria (ver su definición en el catálogo).
+   * Hay dos excepciones que no se resuelven con el override guardado:
+   * `victorias` paga `ruleset.pointsPerWin` por victoria y `imparable` paga un
+   * punto por día con el tope de días de `ruleset.window`. En `imparable` este
+   * campo es solo el respaldo de las 14 jornadas para ventanas abiertas o
+   * ilegibles; el valor efectivo sale de `effectiveObjectivePoints()`.
    *
    * En un objetivo con `pointsPerUnit` este campo es el **premio máximo** (lo que se
    * cobra al llegar a `target`), no lo que paga cada unidad.
@@ -96,7 +100,8 @@ export type ObjectiveDefinition = {
   /**
    * Umbral del logro, para la barra de avance de la interfaz; `null` en las
    * competiciones y en `por-tierra-y-agua`, cuyo umbral es el tamaño del pool
-   * activo y por tanto solo se conoce en tiempo de cálculo.
+   * activo y por tanto solo se conoce en tiempo de cálculo. En `imparable` es el
+   * respaldo de 14 días: el umbral efectivo son los días de `ruleset.window`.
    */
   target: number | null;
 };
@@ -183,14 +188,18 @@ export type ObjectiveOption = {
   group: ObjectiveGroup;
   kind: ObjectiveKind;
   label: string;
-  /** La regla en una frase, tal cual está en el catálogo (`ObjectiveDefinition`). */
+  /**
+   * La regla en una frase, tal cual está en el catálogo (`ObjectiveDefinition`); en
+   * `imparable` lleva el tope efectivo de días de la ventana.
+   */
   description: string;
   metric: ObjectiveMetric;
   /**
    * Puntos que otorga poseerlo, ya con los overrides del ruleset aplicado.
    *
    * En `victorias` es el precio **por victoria** (`ruleset.pointsPerWin`), porque el
-   * objetivo se repite: los puntos de un beneficiario son `points × count`.
+   * objetivo se repite: los puntos de un beneficiario son `points × count`. En
+   * `imparable` es el tope efectivo: los días de `ruleset.window`.
    *
    * En los objetivos con `pointsPerUnit` es el **premio máximo**, el mismo que publica
    * la tarjeta; lo cobrado va en `beneficiaries` (ver `ObjectiveDefinition.points`).
@@ -281,9 +290,18 @@ export type ObjectiveView = {
  * objetivos con subobjetivos (120 objetivos, familia `maestro`) y la del campo
  * `pointsPerUnit`, que un snapshot v4 no lleva. La v6 es la del catálogo de 122
  * objetivos con las familias de hazañas (`avance-relampago` y `tira-y-afloja`), que
- * un snapshot v5 no lleva.
+ * un snapshot v5 no lleva. La v7 no cambia la forma, pero invalida los snapshots
+ * anteriores porque `imbatible` y `ansioso` pasan a publicar la racha actual como
+ * progreso mientras no están conseguidos; un snapshot v6 guardaba la racha más larga
+ * y mostraría el valor viejo hasta el siguiente recálculo. La v8 tampoco cambia
+ * la forma, pero invalida los snapshots anteriores porque cambia la cadena de
+ * desempate de los objetivos: la antigüedad pasa por delante de las victorias
+ * totales y un snapshot v7 conservaba el ranking con el orden viejo. La v9 tampoco
+ * cambia la forma, pero invalida los snapshots anteriores porque el tope de
+ * `imparable` pasa a depender de la ventana del torneo: un snapshot v8 conservaba
+ * sus puntos y su descripción con el tope fijo de 14.
  */
-export const OBJECTIVES_SNAPSHOT_VERSION = 6;
+export const OBJECTIVES_SNAPSHOT_VERSION = 9;
 
 /**
  * La vista de objetivos tal y como se guarda: `ObjectiveView` más la marca de forma
@@ -461,7 +479,7 @@ export const FAST_IMPERIAL_ID = "avance-relampago-imperial";
 export const DEFENDER_ID = "defensor-del-pueblo";
 
 /**
- * Frase de desempate de las **competiciones**: es el desempate 3 de
+ * Frase de desempate de las **competiciones**: es el desempate 2 de
  * `docs/OBJETIVOS.md` dicho en una línea para la tarjeta.
  *
  * Se escribe aquí y no en cada descripción porque es la misma regla para todas
@@ -480,7 +498,13 @@ const WINS_PER_CIV = 3;
 const MATCHES_PER_CIV = 3;
 const MATCHES_PER_MAP = 3;
 const IMBATIBLE_STREAK = 5;
-const IMPARABLE_DAYS = 14;
+/**
+ * Respaldo del tope de `imparable` para una ventana abierta (`to: null`) o
+ * ilegible: no es el valor de una edición, sino el que evita quedarse sin tope
+ * cuando no se puede medir la duración del torneo. El tope efectivo es
+ * `imparableDays(ruleset.window)`.
+ */
+export const IMPARABLE_FALLBACK_DAYS = 14;
 /** Duración de una partida corta (`agresor`) y larga (`estratega`), en segundos. */
 const SHORT_MATCH_SECONDS = 600;
 const LONG_MATCH_SECONDS = 1200;
@@ -550,11 +574,13 @@ export const OBJECTIVE_DEFINITIONS: readonly ObjectiveDefinition[] = [
     group: "actividad",
     kind: "achievement",
     label: "Imparable",
-    description: `Juega al menos una partida clasificatoria cada día natural: 1 punto por día, hasta ${IMPARABLE_DAYS}.`,
+    description:
+      "Juega al menos una partida clasificatoria cada día natural: 1 punto por día, hasta la duración del torneo.",
     metric: "dias",
-    points: IMPARABLE_DAYS,
+    // Respaldo; el valor efectivo sale de `effectiveObjectivePoints()` y de la ventana.
+    points: IMPARABLE_FALLBACK_DAYS,
     parent: null,
-    target: IMPARABLE_DAYS,
+    target: IMPARABLE_FALLBACK_DAYS,
   },
   /**
    * El objetivo de ganar partidas.
@@ -845,8 +871,9 @@ export const OBJECTIVE_IDS: readonly string[] = OBJECTIVE_DEFINITIONS.map(
  *
  * Solo `victorias` no lo es: paga `ruleset.pointsPerWin` por cada victoria y no
  * tiene tope, así que sumar su `points` del catálogo diría que el torneo reparte una
- * cifra que no reparte. Los demás logros sí tienen un tope (`imparable`, 14 días;
- * `por-tierra-y-agua`, uno por mapa) y las competiciones, un único premio.
+ * cifra que no reparte. Los demás logros sí tienen un tope (`imparable`, un punto
+ * por día hasta la duración de la ventana; `por-tierra-y-agua`, uno por mapa) y las
+ * competiciones, un único premio.
  *
  * `por-tierra-y-agua` se reconoce por su id y no por `target` porque su tope es el
  * tamaño del pool activo y solo se conoce al calcular. En una `ObjectiveOption` ya
@@ -864,6 +891,75 @@ export function hasFixedPrize(definition: ObjectiveDefinition): boolean {
 export const OBJECTIVE_POINTS: Record<string, number> = Object.fromEntries(
   OBJECTIVE_DEFINITIONS.map((definition) => [definition.id, definition.points]),
 );
+
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Duración en días naturales de la ventana del torneo, que es el tope de
+ * `imparable`: un punto por cada día natural jugado, con el torneo como máximo.
+ *
+ * Redondea al entero más cercano porque una ventana puede empezar y acabar a
+ * cualquier hora y lo que cuenta es el número de días de torneo; nunca baja de 1.
+ * Una ventana abierta (`to: null`), con fechas ilegibles o con `to <= from` cae
+ * al respaldo de `IMPARABLE_FALLBACK_DAYS`, que evita un tope imposible de calcular.
+ */
+export function imparableDays(window: { from: string; to: string | null }): number {
+  if (window.to === null) {
+    return IMPARABLE_FALLBACK_DAYS;
+  }
+
+  const from = Date.parse(window.from);
+  const to = Date.parse(window.to);
+
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) {
+    return IMPARABLE_FALLBACK_DAYS;
+  }
+
+  return Math.max(1, Math.round((to - from) / MS_PER_DAY));
+}
+
+/**
+ * Puntos efectivos de un objetivo con las reglas activas.
+ *
+ * Es la fuente única que usan el motor, el panel y los lectores públicos. Dos
+ * objetivos ignoran su override guardado en `ruleset.objectives`:
+ * - `victorias` paga `ruleset.pointsPerWin` por victoria;
+ * - `imparable` paga un punto por día con el tope de días de `ruleset.window`.
+ *
+ * El resto usa el override del ruleset si existe y, si no, el valor del catálogo.
+ */
+export function effectiveObjectivePoints(
+  definition: ObjectiveDefinition,
+  ruleset: ScoringRuleset,
+): number {
+  if (definition.id === VICTORIAS_ID) {
+    return ruleset.pointsPerWin;
+  }
+
+  if (definition.id === IMPARABLE_ID) {
+    return imparableDays(ruleset.window);
+  }
+
+  return ruleset.objectives[definition.id] ?? definition.points;
+}
+
+/**
+ * Descripción efectiva de un objetivo con las reglas activas.
+ *
+ * Solo `imparable` depende de la ventana: su tope de días se escribe en la frase
+ * para no anunciar un número fijo que no sea el del torneo. El resto devuelve la
+ * descripción del catálogo tal cual.
+ */
+export function objectiveDescription(
+  definition: ObjectiveDefinition,
+  ruleset: ScoringRuleset,
+): string {
+  if (definition.id === IMPARABLE_ID) {
+    return `Juega al menos una partida clasificatoria cada día natural: 1 punto por día, hasta ${imparableDays(ruleset.window)}.`;
+  }
+
+  return definition.description;
+}
 
 /**
  * Las definiciones del catálogo indexadas por id.
@@ -944,8 +1040,8 @@ export type ObjectiveAward = {
    *
    * `earned` da los ids en orden; aquí está lo que hay que pintar de cada uno. Se
    * guarda en el desglose de `PlayerScore` para que la clasificación publicada no
-   * tenga que reconstruir lo que cobró `imparable` (1 por día, con tope) a partir
-   * del precio del catálogo, que es solo el tope.
+   * tenga que reconstruir lo que cobró `imparable` (1 por día, con el tope de la
+   * ventana) a partir del precio del catálogo, que es solo el respaldo.
    */
   awards: Record<string, ObjectiveAwardEntry>;
 };
@@ -1102,7 +1198,7 @@ export type PlayerMeta = {
 type CivRecord = {
   matches: number;
   wins: number;
-  /** Última victoria con esta civ, para el desempate 3. */
+  /** Última victoria con esta civ, para el desempate 2. */
   lastWinAt: number;
 };
 
@@ -1138,7 +1234,8 @@ export type PlayerAggregate = {
   /**
    * Racha **actual** del torneo, firmada (positiva = victorias seguidas,
    * negativa = derrotas), o `null` sin ninguna clasificatoria. Es distinta de
-   * `streak` (la más larga del torneo): ver `currentTournamentStreak`.
+   * `streak` (la más larga del torneo): ver `currentTournamentStreak`. La columna
+   * "Racha" de la clasificación y el avance de `imbatible` salen de aquí.
    */
   currentStreak: number | null;
   /** Victorias cortas (`< 10 min`) y largas (`> 20 min`). */
@@ -1146,12 +1243,18 @@ export type PlayerAggregate = {
   longWins: number;
   /**
    * Racha **más larga** de partidas clasificatorias seguidas con `APM_THRESHOLD`
-   * o más, y cuándo terminó esa racha (para el desempate 3). Una partida sin
+   * o más, y cuándo terminó esa racha (para el desempate 2). Una partida sin
    * summary **rompe** la racha: no se sabe si cumplía el umbral, así que no puede
-   * contarse como parte de ella.
+   * contarse como parte de ella. Es lo que decide si `ansioso` está conseguido.
    */
   apmStreak: number;
   apmStreakEndsAt: number;
+  /**
+   * Racha **actual** de partidas seguidas con `APM_THRESHOLD` o más al final del
+   * recorrido cronológico: 0 si la última partida bajó del umbral o no tenía
+   * summary. Es el avance de `ansioso` mientras no está conseguido.
+   */
+  currentApmStreak: number;
   /**
    * Las cuatro hazañas del summary: partidas clasificatorias en las que se llegó a
    * cada edad por debajo del umbral y partidas largas con pocas pérdidas de
@@ -1242,6 +1345,7 @@ export function emptyObjectiveAggregate(meta: PlayerMeta): PlayerAggregate {
     longWins: 0,
     apmStreak: 0,
     apmStreakEndsAt: 0,
+    currentApmStreak: 0,
     fastFeudal: 0,
     fastCastle: 0,
     fastImperial: 0,
@@ -1260,8 +1364,9 @@ export function emptyObjectiveAggregate(meta: PlayerMeta): PlayerAggregate {
  * Positiva = victorias seguidas, negativa = derrotas seguidas, `null` sin
  * ninguna partida. Mira solo el tramo que **termina en la última partida**, así
  * que es distinta de `PlayerAggregate.streak`, que es la racha de victorias
- * **más larga** del torneo (`bienhadado`/`imbatible`). Es la que publica la
- * columna "Racha" de la clasificación.
+ * **más larga** del torneo (decisiva en `bienhadado` y para conservar el premio
+ * de `imbatible`). Es la que publica la columna "Racha" de la clasificación y el
+ * avance actual de `imbatible`.
  *
  * Es pura y se prueba aparte (`tests/unit/lib/objectives.test.ts`); la usa
  * `loadObjectivePlayers` sobre las filas ya ordenadas.
@@ -1285,11 +1390,14 @@ export function currentTournamentStreak(rows: readonly { result: string }[]): nu
 }
 
 /**
- * Racha **más larga** de partidas seguidas con `APM_THRESHOLD` o más, y cuándo
- * terminó, a partir de las partidas ya ordenadas cronológicamente.
+ * Racha **más larga** y racha **actual** de partidas seguidas con `APM_THRESHOLD`
+ * o más, y cuándo terminó la más larga, a partir de las partidas ya ordenadas
+ * cronológicamente.
  *
  * Una partida **sin summary** (`apm === null`) corta la racha: no se sabe si
  * cumplía el umbral, así que darla por buena o por mala sería inventarse el dato.
+ * `current` es la racha del tramo que termina en la última partida: 0 si la última
+ * partida rompió la racha (APM bajo o sin summary).
  *
  * Es pura y se prueba aparte, igual que `currentTournamentStreak`, y la aplica
  * `loadObjectivePlayers` sobre las filas ya ordenadas: la racha es lo único que
@@ -1297,7 +1405,7 @@ export function currentTournamentStreak(rows: readonly { result: string }[]): nu
  */
 export function apmRunStreak(
   rows: readonly { apm: number | null; finishedAtMs: number }[],
-): { streak: number; endsAt: number } {
+): { streak: number; endsAt: number; current: number } {
   let run = 0;
   let best = 0;
   let endsAt = 0;
@@ -1315,7 +1423,7 @@ export function apmRunStreak(
     }
   }
 
-  return { streak: best, endsAt };
+  return { streak: best, endsAt, current: run };
 }
 
 /** Las hazañas del summary que cumple una partida, una a una. */
@@ -1581,6 +1689,7 @@ function aggregateObjectivePlayers(
     const apm = apmRunStreak(ordered);
     aggregate.apmStreak = apm.streak;
     aggregate.apmStreakEndsAt = apm.endsAt;
+    aggregate.currentApmStreak = apm.current;
 
     players.push(aggregate);
   }
@@ -1630,7 +1739,7 @@ type ObjectiveCandidate = {
   matches: number;
   /** Cumple la condición: posee la competición o completa el logro. */
   eligible: boolean;
-  /** Cuándo se alcanzó `value`, para el desempate 3. */
+  /** Cuándo se alcanzó `value`, para el desempate 2. */
   achievedAt: number;
   detail: ObjectiveDetail | null;
   /** Avance por mapa, solo en `por-tierra-y-agua` (ver `ObjectiveContender.mapGaps`). */
@@ -1651,7 +1760,7 @@ function candidate(
 }
 
 /**
- * Cadena de desempate: métrica, victorias, antigüedad y `profileId`.
+ * Cadena de desempate: métrica, antigüedad, victorias totales y `profileId`.
  *
  * Todas las métricas del catálogo son cantidades enteras, así que la comparación
  * es una resta; el desempate termina en `profileId`, que es único.
@@ -1661,12 +1770,12 @@ function compareCandidates(a: ObjectiveCandidate, b: ObjectiveCandidate): number
     return b.value - a.value;
   }
 
-  if (a.player.wins !== b.player.wins) {
-    return b.player.wins - a.player.wins;
-  }
-
   if (a.achievedAt !== b.achievedAt) {
     return a.achievedAt - b.achievedAt;
+  }
+
+  if (a.player.wins !== b.player.wins) {
+    return b.player.wins - a.player.wins;
   }
 
   return a.player.profileId - b.player.profileId;
@@ -1836,36 +1945,56 @@ function candidatesFor(
   }
 
   if (definition.id === "imbatible") {
-    return players
-      .filter((player) => player.streak >= 1)
-      .map((player) =>
+    // El premio se decide por la racha más larga (una vez conseguido no se pierde),
+    // pero mientras no está conseguido el valor/ranking es la racha actual: al
+    // perder, vuelve a 0. Conseguido, el valor queda en el umbral para que la
+    // tarjeta siga mostrando "Conseguido" y el avance completo.
+    return players.flatMap((player) => {
+      const achieved = player.streak >= IMBATIBLE_STREAK;
+      const currentWins =
+        player.currentStreak !== null && player.currentStreak > 0
+          ? player.currentStreak
+          : 0;
+
+      if (player.streak < 1 && currentWins < 1) {
+        return [];
+      }
+
+      return [
         candidate(
           player,
           "racha",
-          player.streak,
+          achieved ? IMBATIBLE_STREAK : currentWins,
           player.matches,
-          player.streak >= IMBATIBLE_STREAK,
-          player.streakEndsAt,
+          achieved,
+          achieved ? player.streakEndsAt : player.lastWinAt,
         ),
-      );
+      ];
+    });
   }
 
   if (definition.id === ANSIOSO_ID) {
-    // Como `imbatible`, pero con la racha de APM y sin mirar el resultado: el valor
-    // que se pinta es la racha más larga de partidas con el ritmo por encima del
-    // umbral, y quien llega a `ANSIOSO_STREAK` la cobra.
-    return players
-      .filter((player) => player.apmStreak >= 1)
-      .map((player) =>
+    // Igual que `imbatible` con la racha de APM y sin mirar el resultado: la racha
+    // más larga decide si se cobra (y no se pierde), y la racha actual es el valor
+    // mientras no está conseguido. Una partida con APM bajo o sin summary la pone a 0.
+    return players.flatMap((player) => {
+      if (player.apmStreak < 1 && player.currentApmStreak < 1) {
+        return [];
+      }
+
+      const achieved = player.apmStreak >= ANSIOSO_STREAK;
+
+      return [
         candidate(
           player,
           "racha",
-          player.apmStreak,
+          achieved ? ANSIOSO_STREAK : player.currentApmStreak,
           player.matches,
-          player.apmStreak >= ANSIOSO_STREAK,
-          player.apmStreakEndsAt,
+          achieved,
+          achieved ? player.apmStreakEndsAt : player.lastMatchAt,
         ),
-      );
+      ];
+    });
   }
 
   if (
@@ -1894,7 +2023,7 @@ function candidatesFor(
           value,
           player.matches,
           value >= HAZANA_MATCHES,
-          // El umbral es una sola partida, así que el desempate 3 no llega a
+          // El umbral es una sola partida, así que el desempate 2 no llega a
           // aplicarse: cualquier fecha sirve y se usa la de la última partida.
           player.lastMatchAt,
         ),
@@ -2163,6 +2292,7 @@ function candidatesFor(
 function targetFor(
   definition: ObjectiveDefinition,
   mapPool: readonly string[],
+  ruleset: ScoringRuleset,
 ): ObjectiveTarget | null {
   if (definition.kind === "competition") {
     return null;
@@ -2177,7 +2307,12 @@ function targetFor(
 
   return {
     unit: definition.metric,
-    value: definition.id === POR_TIERRA_ID ? mapPool.length : (definition.target ?? 0),
+    value:
+      definition.id === POR_TIERRA_ID
+        ? mapPool.length
+        : definition.id === IMPARABLE_ID
+          ? imparableDays(ruleset.window)
+          : (definition.target ?? 0),
   };
 }
 
@@ -2186,8 +2321,8 @@ function targetFor(
  *
  * Los cuatro repartos en un solo sitio: un objetivo con `pointsPerUnit` paga por
  * unidad con tope en su `target`; `victorias` paga `ruleset.pointsPerWin` por victoria
- * sin tope; `imparable` paga 1 por día con el tope que marque el ruleset; y el resto
- * cobra el premio de la tarjeta una sola vez.
+ * sin tope; `imparable` paga 1 por día con el tope efectivo de la ventana; y el
+ * resto cobra el premio de la tarjeta una sola vez.
  *
  * Se usa en los dos sitios que publican el mismo dato —el desglose del jugador
  * (`addAward`) y la lista de `beneficiaries` de la opción— para que no puedan decir
@@ -2257,13 +2392,11 @@ export function computeObjectives(
     }
 
     const sorted = candidatesFor(definition, players, mapPool).sort(compareCandidates);
-    // `victorias` no tiene precio propio: cada victoria vale lo que diga
-    // `ruleset.pointsPerWin`, y un `objectives["victorias"]` guardado se ignora para
-    // que no haya dos verdades sobre lo que vale una victoria.
-    const points =
-      definition.id === VICTORIAS_ID
-        ? ruleset.pointsPerWin
-        : (ruleset.objectives[definition.id] ?? definition.points);
+    // Los puntos efectivos resuelven las dos excepciones (`victorias` y
+    // `imparable`), para que un override guardado de esos ids no abra una segunda
+    // verdad sobre lo que se cobra.
+    const points = effectiveObjectivePoints(definition, ruleset);
+    const description = objectiveDescription(definition, ruleset);
 
     if (definition.kind === "competition") {
       const holder = sorted[0];
@@ -2280,7 +2413,7 @@ export function computeObjectives(
         group: definition.group,
         kind: definition.kind,
         label: definition.label,
-        description: definition.description,
+        description,
         metric: definition.metric,
         points,
         parent: definition.parent,
@@ -2317,7 +2450,7 @@ export function computeObjectives(
       group: definition.group,
       kind: definition.kind,
       label: definition.label,
-      description: definition.description,
+      description,
       metric: definition.metric,
       points,
       parent: definition.parent,
@@ -2334,7 +2467,7 @@ export function computeObjectives(
       ...(definition.pointsPerUnit === undefined
         ? {}
         : { pointsPerUnit: definition.pointsPerUnit }),
-      target: targetFor(definition, mapPool),
+      target: targetFor(definition, mapPool, ruleset),
     });
   }
 

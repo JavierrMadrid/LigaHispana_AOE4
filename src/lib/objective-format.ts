@@ -145,7 +145,8 @@ export function prizeUnitLabel(metric: ObjectiveMetric): string {
  * enteros en todo el catálogo, así que no hay decimales que redondear.
  *
  * El avance de un logro se **satura en el umbral**: un `imparable` que acumule
- * más días de los que pide el objetivo se lee `14/14`, no `20/14`. Superar el
+ * más días de los que pide el torneo se lee `7/7` (con una ventana de 7 días), no
+ * `20/7`. Superar el
  * umbral no añade nada al objetivo (el motor ya lo da por cobrado, con el tope
  * de puntos aplicado), así que pintar el exceso solo confunde sobre cuánto
  * falta. El valor real del ranking no se toca: la saturación es de formato.
@@ -183,7 +184,7 @@ export function contenderValue(option: ObjectiveOption, contender: ObjectiveCont
  * se lee **sobre el total de contendientes** del objetivo —los que están en su
  * ranking, que es justo lo que lista la cara de la clasificación—: "3 de 12 lo han
  * completado". No vale con cobrar algo: `imparable` paga desde el primer día, y decir
- * "9 de 9 lo han completado" con tres días de catorce sería mentira. En una
+ * "9 de 9 lo han completado" con tres días de siete sería mentira. En una
  * **competición** solo hay un poseedor, así que un recuento no aplica y se dice si
  * está marcado o no. Y en un logro **sin tope** no hay completadores que contar (todos
  * los que suman lo están cobrando, y nunca llega al umbral), así que se dice la regla:
@@ -394,7 +395,7 @@ export function objectiveTitle(objective: { label: string; count: number }): str
  *
  * Con el líder, el primero de la lista llega al final y las demás barras se comparan
  * unas con otras de un vistazo. Con el umbral, la barra es el avance del `X/X` que la
- * fila enseña: 3 de 14 pide 21 %, no la barra llena. Una referencia sin valor (`0` o
+ * fila enseña: 3 de 7 pide 43 %, no la barra llena. Una referencia sin valor (`0` o
  * menos) no da escala —todo devuelve `0` y la fila se queda sin barra— y el resultado
  * se satura en `1` por si un valor llega desordenado.
  */
@@ -411,7 +412,7 @@ export function contenderShare(value: number, reference: number): number {
  *
  * - **Logro con umbral** (`imparable`, `polifacetico`, los binarios): contra el
  *   **umbral** (`value / target`), para que la barra corresponda con el avance que la
- *   fila escribe: 3 de 14 días va por una quinta parte, y solo llega al final quien
+ *   fila escribe: 3 de 7 días va por menos de la mitad, y solo llega al final quien
  *   completa.
  * - **Competición y logro sin tope** (`victorias`): no hay umbral contra el que medir
  *   —lo que da la posición es la cifra a secas—, así que se compara con el **líder de
@@ -504,7 +505,7 @@ export function objectiveCloseness(progress: ObjectiveClosenessInput): number {
  * distancia es un empate. Un `null` (sin puesto o ya primero) no se pinta.
  *
  * **Nunca devuelve un 0**: con empate a métrica la resta bruta es 0 —el desempate
- * (victorias totales, antigüedad) es lo que te deja segundo—, pero un 0 no dice
+ * (antigüedad, victorias totales) es lo que te deja segundo—, pero un 0 no dice
  * nada de lo que hace falta, así que la cifra que se pinta es la que haría falta
  * para **adelantar** al primero: una unidad. `tied` marca ese caso para que el
  * texto diga el empate en vez de «te separan».

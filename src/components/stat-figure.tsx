@@ -10,7 +10,7 @@
  *
  * El marcado va en el orden que pide una lista de descripción (`dt` y después
  * `dd`) y la cifra sube con `flex-col-reverse`: el vuelco es visual, no del
- * documento, así que un lector de pantalla lee "Puntos de objetivos: 42" en vez
+ * documento, así que un lector de pantalla lee "Puntos totales: 42" en vez
  * de una cifra suelta antes de saber de qué es.
  */
 export function StatFigure({

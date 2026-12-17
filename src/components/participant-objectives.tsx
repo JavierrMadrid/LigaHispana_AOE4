@@ -7,6 +7,7 @@ import type {
   ParticipantObjectives,
 } from "@/lib/public";
 import { BorderGlow } from "@/components/border-glow";
+import { EventBonusAwards } from "@/components/event-bonus-awards";
 import { MapGaps, MapPool } from "@/components/objective-card";
 import { ObjectiveFeatureFrame } from "@/components/objective-feature-summary";
 import { FamilyCivDetail } from "@/components/objective-family-detail";
@@ -104,7 +105,7 @@ export function ParticipantObjectivesView({
   data: ParticipantObjectives;
   groupLabels: Record<ObjectiveGroup, string>;
 }) {
-  const { player, options, mapPool } = data;
+  const { player, options, mapPool, eventBonus } = data;
   const [active, setActive] = useState<ParticipantObjective | null>(null);
 
   // Las secciones y los carruseles se reparten los objetivos: los hijos de una
@@ -183,6 +184,30 @@ export function ParticipantObjectivesView({
           <BestBetNote bestBet={bestBet} bestGap={bestGap} />
         </p>
       </div>
+
+      {/*
+        El bono de eventos se lee antes del índice de objetivos: no es un objetivo
+        ni abre diálogo, y va en banda cerrada por filetes para no parecer una
+        tarjeta más del catálogo. Si no hay bono no se pinta nada.
+      */}
+      {eventBonus.awards.length > 0 ? (
+        <section
+          aria-labelledby="bono-eventos-titulo"
+          className="flex flex-col gap-2 border-y border-line py-3.5"
+        >
+          <div className="participant-section-title">
+            <h2 id="bono-eventos-titulo">Bono de eventos</h2>
+            <p className="participant-section-total">
+              +{eventBonus.total} puntos extra
+            </p>
+          </div>
+          <p className="participant-section-note">
+            Puntos extra por las victorias dentro de cada evento puntual. No son
+            objetivos: se suman aparte a los puntos de la ficha.
+          </p>
+          <EventBonusAwards awards={eventBonus.awards} />
+        </section>
+      ) : null}
 
       <SectionIndexBar sections={SECTIONS} ariaLabel={SECTION_INDEX_LABEL} />
 

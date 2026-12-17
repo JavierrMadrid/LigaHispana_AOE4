@@ -26,7 +26,7 @@ describe("newObjectAwardAnnouncementText", () => {
         penaltyId: "sin-recoger-reliquias",
       }),
     ).toBe(
-      "Objeto nuevo: «Reliquia pagana» para BeastWizard, por victoria sagrada o religiosa. Desventaja: No se pueden recoger reliquias.",
+      "Objeto nuevo: «Reliquia pagana» para BeastWizard, por victoria sagrada o religiosa. Desventaja: No se pueden recoger reliquias. Puede lanzarlo con `/lanzar-objeto`; la desventaja la cumple quien lo recibe.",
     );
   });
 
@@ -38,7 +38,7 @@ describe("newObjectAwardAnnouncementText", () => {
         penaltyId: "sin-2tc",
       }),
     ).toBe(
-      "Objeto nuevo: «Moneda del Rey falsificada» para un participante, por conquista o eliminación. Desventaja: No se puede hacer 2TC.",
+      "Objeto nuevo: «Moneda del Rey falsificada» para un participante, por conquista o eliminación. Desventaja: No se puede hacer 2TC. Puede lanzarlo con `/lanzar-objeto`; la desventaja la cumple quien lo recibe.",
     );
   });
 
@@ -65,7 +65,7 @@ describe("objectThrowAnnouncementText", () => {
         penaltyId: "sin-recoger-reliquias",
       }),
     ).toBe(
-      "Objeto lanzado: «Reliquia pagana» de BeastWizard a Rival, con un 12 % de probabilidad de devolución. Se ha devuelto: la desventaja se queda con BeastWizard y el objeto se pierde. Desventaja: No se pueden recoger reliquias.",
+      "Objeto lanzado: «Reliquia pagana» de BeastWizard a Rival, con un 12 % de probabilidad de devolución. Se ha devuelto: BeastWizard tiene que cumplir la desventaja y el objeto se pierde. Desventaja: No se pueden recoger reliquias.",
     );
   });
 
@@ -80,7 +80,7 @@ describe("objectThrowAnnouncementText", () => {
         penaltyId: "sin-fuertes",
       }),
     ).toBe(
-      "Objeto lanzado: «Monumento» de BeastWizard a Rival, con un 1 % de probabilidad de devolución. No se ha devuelto: el objeto pasa a manos de Rival. Desventaja: No se pueden construir fuertes.",
+      "Objeto lanzado: «Monumento» de BeastWizard a Rival, con un 1 % de probabilidad de devolución. No se ha devuelto: Rival tiene que cumplir la desventaja. Desventaja: No se pueden construir fuertes.",
     );
   });
 

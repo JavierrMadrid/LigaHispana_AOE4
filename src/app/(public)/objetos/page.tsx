@@ -100,13 +100,17 @@ export default async function ObjectsPage({
             <dl>
               <div>
                 <dt>Premio</dt>
-                <dd>El objeto se gana con la victoria del día.</dd>
+                <dd>
+                  El objeto se gana con la victoria del día y se guarda para lanzarlo;
+                  ganarlo no aplica la desventaja.
+                </dd>
               </div>
               <div>
                 <dt>Lanzamiento</dt>
                 <dd>
                   Su portador lo lanza desde Discord con un comando. El lanzamiento es
-                  definitivo: quien lo recibe carga con la desventaja.
+                  definitivo: quien lo recibe es quien cumple la desventaja; si se
+                  devuelve, la cumple el lanzador.
                 </dd>
               </div>
               <div>
@@ -120,9 +124,9 @@ export default async function ObjectsPage({
                 <dt>Cumplimiento</dt>
                 <dd>
                   Se comprueba con el resumen de la partida y solo la cumple una
-                  victoria. Mientras tanto, sus partidas siguen contando para los
-                  objetivos, pero no pagan los puntos de victoria ni el bono de
-                  eventos.
+                  victoria. Mientras la desventaja está activa, las partidas del
+                  portador siguen contando para los objetivos, pero no pagan los
+                  puntos de victoria ni el bono de eventos.
                 </dd>
               </div>
             </dl>

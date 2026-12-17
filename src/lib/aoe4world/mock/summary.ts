@@ -165,7 +165,7 @@ export function mockGameSummaryPayload(profileId: number, gameId: string): unkno
   );
 
   // Militar: una de cada tres partidas con la puntuación **plana** (empieza en 13
-  // por el explorador y no hace ningún máximo nuevo); el resto, subiendo.
+  // por el explorador y no sube en ningún muestreo); el resto, subiendo.
   const militarPlano = pick(seed, "militar", 3) === 0;
   const military = timestamps.map((_, index) => (militarPlano ? 13 : 13 + index * 2));
 

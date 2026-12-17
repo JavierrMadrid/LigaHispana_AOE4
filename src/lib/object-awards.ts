@@ -1,33 +1,38 @@
 import "server-only";
 
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
-import type {
+import {
   ObjectKind,
-  ObjectNoticeKind,
-  ObjectNoticeStatus,
+  type ObjectNoticeKind,
+  type ObjectNoticeStatus,
 } from "@/generated/prisma/enums";
 import type { LadderCutoffsTable } from "@/lib/alerts/division-cutoffs";
 import { readDivisionCutoffs } from "@/lib/alerts/settings";
 import { db } from "@/lib/db";
+import { uniqueViolationOn } from "@/lib/db-errors";
 import { readEditionConfig, type EditionConfigClient } from "@/lib/edition";
-import { aoe4WorldProfileUrl } from "@/lib/format";
+import { aoe4WorldGameUrl, aoe4WorldProfileUrl } from "@/lib/format";
 import {
+  diagnoseThrowBlock,
+  isManualGrantKind,
+  isSurrenderWinReason,
+  MANUAL_GRANT_KINDS,
   OBJECT_CATALOG,
   objectDay,
   objectLost,
+  objectOrigin,
   objectPenaltyText,
   pickDailyAwards,
   pickPenalty,
-  sameKindBlocked,
-  sameTargetBlocked,
   throwReturnProbability,
   type AwardMatch,
   type KindApplication,
+  type ManualGrantKind,
   type ObjectThrowRecord,
 } from "@/lib/objects";
 import { penaltyVerdict, scanPenaltyMatches } from "@/lib/object-penalties";
 import { readObjectFacts } from "@/lib/aoe4world/summary-objects";
-import { rankedMatchSql } from "@/lib/ranked-match";
+import { countsAsRanked, rankedMatchSql } from "@/lib/ranked-match";
 import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
 
 /**
@@ -36,33 +41,44 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * `docs/OBJETOS.md`; este módulo es el que las conecta con la base y con el
  * worker.
  *
+ * ## Ganar no activa la desventaja
+ *
+ * Un premio nace con `holderId = winnerId` y `heldSince = null`: el ganador lo tiene en
+ * su poder para lanzarlo y sus partidas puntúan con normalidad. La **desventaja activa**
+ * (`heldSince != null`, `exitedAt = null`) aparece cuando se lanza el objeto al objetivo
+ * (o cuando una devolución se queda en un lanzador que no la tenía activa). Solo esa
+ * ventana bloquea partidas, se puede cumplir y se evalúa en el cumplimiento automático.
+ *
  * ## Una sola ventana por objeto
  *
- * `ObjectAward.heldSince` / `exitedAt` describen **la ventana actual**, no un
- * histórico: al cambiar de manos, la ventana se cierra en el instante del
- * lanzamiento y se vuelve a abrir con el portador nuevo. No hay tabla de tramos, así
- * que la fila no puede guardar el cierre de la anterior: su rastro queda en las
- * partidas que ya se marcaron y en el `ObjectThrow`; `exitedAt` vuelve a `null` para
- * que la ventana nueva esté viva.
+ * `ObjectAward.heldSince` / `exitedAt` describen **la ventana activa actual**, no un
+ * histórico. Al lanzar sin devolución, si el portador anterior tenía desventaja activa
+ * se marcan sus partidas hasta el lanzamiento y la fila se reabre con el objetivo en
+ * `now`; si era el ganador sin lanzar, no se marca ninguna partida suya. No hay tabla
+ * de tramos, así que la fila no puede guardar el cierre de la anterior: su rastro queda
+ * en las partidas que ya se marcaron y en el `ObjectThrow`; `exitedAt` vuelve a `null`
+ * para que la ventana nueva esté viva.
  *
  * La consecuencia es la limitación conocida del POC: una partida que llega a la
  * base **después** de que la ventana se haya cerrado ya no se excluye, porque
- * `applyObjectBlocks()` solo recorre las ventanas abiertas.
+ * `applyObjectBlocks()` solo recorre las ventanas activas.
  *
  * ## Qué escribe cada operación
  *
  * | Operación | Qué hace |
  * |---|---|
  * | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`: la puerta de todo lo demás |
- * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo y día UTC) con el portador y la desventaja sorteados |
- * | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen dentro de la ventana abierta |
- * | `autoFulfillObjectAwards()` | Cierra solo, con los hechos del summary, el premio pendiente cuya primera partida posterior cumple la desventaja |
- * | `disableObjectsMode()` | Cierra los premios pendientes y desbloquea todas las partidas marcadas: el efecto de apagar el modo |
- * | `throwObject()` | Anota el lanzamiento y, si no se devuelve, mueve la ventana al objetivo |
- * | `fulfillObject()` | Da la desventaja por cumplida sobre una partida y desbloquea esa y las posteriores |
+ * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo, día UTC y jugador) con el portador y la desventaja sorteados, sin desventaja activa |
+ * | `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de Reliquia o Monumento sobre una partida ganada por `Surrender`, sin desventaja activa |
+ * | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen dentro de una desventaja activa |
+ * | `autoFulfillObjectAwards()` | Cierra solo, con los hechos del summary, el premio con desventaja activa cuya primera partida posterior cumple la desventaja |
+ * | `disableObjectsMode()` | Cierra los premios abiertos y desbloquea todas las partidas marcadas: el efecto de apagar el modo |
+ * | `throwObject()` | Anota el lanzamiento; si no se devuelve, mueve la ventana al objetivo, y si se devuelve, activa la desventaja del lanzador si aún no la tenía |
+ * | `fulfillObject()` | Da la desventaja activa por cumplida sobre una partida y desbloquea esa y las posteriores |
  * | `listObjectAwardsForAdmin()` | Devuelve los premios recientes con todo lo que la UI necesita para pintarlos |
  * | `listAwardMatchesForAdmin()` | Las partidas del portador que pueden cumplir la desventaja |
  * | `listObjectThrowTargetsForAdmin()` | Los aprobados a los que se puede lanzar, con su puesto |
+ * | `listManualGrantCandidatesForAdmin()` | Las partidas ganadas por rendición que admiten alta manual, con la disponibilidad de cada tipo ese día para su jugador |
  *
  * ## El modo es configurable, y la puerta está aquí
  *
@@ -139,8 +155,8 @@ export type SyncDailyObjectAwardsOptions = ObjectAwardsOptions & {
   ruleset?: ScoringRuleset;
   /**
    * Reloj de la pasada. Solo descarta partidas con `startedAt` en el futuro (un
-   * desajuste de reloj o una fila de prueba): el día y `heldSince` salen siempre
-   * del `startedAt` de la partida, no de este instante.
+   * desajuste de reloj o una fila de prueba): el día sale siempre del `startedAt` de
+   * la partida, no de este instante; el premio nace sin desventaja activa.
    */
   now?: Date;
   /** Tirada en `[0, 1)` para `pickPenalty()`. Por defecto, `Math.random`. */
@@ -193,19 +209,22 @@ function awardCandidatesQuery(
 }
 
 /**
- * Crea los premios de objeto que faltan: uno por tipo y día UTC.
+ * Crea los premios de objeto que faltan: uno por tipo, día UTC y jugador.
  *
  * Las partidas candidatas salen de una sola consulta filtrada por la regla única
- * de clasificatorias, y la selección de la primera del día la hace
- * `pickDailyAwards()`. Los pares `(kind, day)` que ya existen se excluyen antes de
- * proponerlos, y además la inserción usa `skipDuplicates` sobre
- * `@@unique([kind, day])`: si dos pasadas coinciden, la segunda no crea nada y el
- * resultado sigue siendo correcto.
+ * de clasificatorias de la edición, y la selección de la primera victoria del día
+ * **de cada jugador** la hace `pickDailyAwards()`. Los triples
+ * `(kind, day, winnerId)` que ya existen se excluyen antes de proponerlos, y además
+ * la inserción usa `skipDuplicates` sobre `@@unique([kind, day, winnerId])`: si dos
+ * pasadas coinciden, la segunda no crea nada y el resultado sigue siendo correcto.
+ * Por la misma razón la pasada es **retroactiva**: recorre toda la ventana de la
+ * edición y crea los premios que falten de partidas ya jugadas sin tocar los que ya
+ * existen.
  *
- * El premio se crea en cuanto el worker ve la primera victoria del día con el
- * motivo correspondiente. Si una partida **anterior** de ese día llega después, no
- * reescribe el premio: el índice único lo impide y el POC asume que la primera que
- * se ve es la primera que cuenta.
+ * El premio se crea en cuanto el worker ve la primera victoria del día de ese
+ * jugador con el motivo correspondiente. Si una partida **anterior** de ese jugador
+ * y ese día llega después, no reescribe el premio: el índice único lo impide y el
+ * POC asume que la primera que se ve es la primera que cuenta.
  *
  * Devuelve solo las filas creadas en esta pasada. Un fallo de lectura o de
  * escritura se propaga: el worker lo recoge y sigue con la pasada.
@@ -231,7 +250,9 @@ export async function syncDailyObjectAwards(
 
   const cutoffs = await readDivisionCutoffs(client);
   const rows = await client.$queryRaw<AwardCandidateRow[]>(awardCandidatesQuery(ruleset, cutoffs));
-  const taken = await client.objectAward.findMany({ select: { kind: true, day: true } });
+  const taken = await client.objectAward.findMany({
+    select: { kind: true, day: true, winnerId: true },
+  });
 
   const candidates: AwardMatch[] = rows
     .filter((row) => row.startedAtMs <= now.getTime())
@@ -258,7 +279,8 @@ export async function syncDailyObjectAwards(
       winnerId: award.winnerId,
       winnerMatchId: award.winnerMatchId,
       holderId: award.winnerId,
-      heldSince: award.heldSince,
+      // Ganar no aplica la desventaja: queda en su mano para lanzarlo.
+      heldSince: null,
     })),
     skipDuplicates: true,
   });
@@ -266,7 +288,350 @@ export async function syncDailyObjectAwards(
   return { created: awards.length, awards };
 }
 
-/** Una ventana abierta, ya sin los campos nulos que no pueden serlo. */
+export type GrantObjectAwardManuallyInput = {
+  /** Solo `RELIQUIA` o `MONUMENTO`: `MONEDA` no admite alta manual. */
+  kind: ObjectKind;
+  /** `Match.id` de la victoria ganada por rendición. */
+  matchId: string;
+};
+
+export type GrantObjectAwardManuallyOptions = {
+  client?: ObjectAwardsClient;
+  /** Tirada en `[0, 1)` para `pickPenalty()`. Por defecto, `Math.random`. */
+  random?: () => number;
+  /** Reloj que descarta partidas todavía no empezadas. Por defecto, ahora. */
+  now?: Date;
+};
+
+/**
+ * Alta manual excepcional de un objeto por **rendición del rival**.
+ *
+ * Es la única vía por la que una `"Surrender"` da objeto, y solo para `RELIQUIA` y
+ * `MONUMENTO`: el admin revisa el VOD y decide si el rival se rindió a 3 minutos o
+ * menos de la victoria sagrada o a 5 minutos o menos de la maravilla. El tiempo no
+ * se valida aquí porque el resumen de AoE4World no trae ese estado; lo que sí se
+ * valida es que la partida exista, sea de un aprobado, sea una victoria por rendición
+ * y sea clasificatoria de la edición actual (con `countsAsRanked()` y el ruleset
+ * vigente).
+ *
+ * Deriva todo de la partida: `day` es la medianoche UTC de `startedAt` y el ganador
+ * es el jugador de la fila. El premio nace como cualquier otro, con `holderId =
+ * winnerId` y `heldSince = null`: ganar no aplica la desventaja, que empieza cuando el
+ * ganador lanza el objeto o cuando se le devuelve. Respeta la unicidad
+ * `(kind, day, winnerId)` con una lectura previa y con el `P2002` de la carrera:
+ * otro jugador sí puede recibir ese mismo tipo ese día UTC.
+ */
+export async function grantObjectAwardManually(
+  input: GrantObjectAwardManuallyInput,
+  options: GrantObjectAwardManuallyOptions = {},
+): Promise<Prisma.ObjectAwardModel> {
+  const client = options.client ?? db;
+  const random = options.random ?? Math.random;
+  const now = options.now ?? new Date();
+  const { kind, matchId } = input;
+
+  if (!(await isObjectsModeEnabled(client))) {
+    throw new Error("El modo de objetos está desactivado en esta edición.");
+  }
+
+  if (!isManualGrantKind(kind)) {
+    throw new Error(
+      kind === ObjectKind.MONEDA
+        ? "La Moneda del Rey falsificada no se puede otorgar a mano: la excepción por rendición solo existe para la Reliquia pagana y el Monumento."
+        : "Solo se pueden otorgar a mano la Reliquia pagana y el Monumento.",
+    );
+  }
+
+  const match = await client.match.findUnique({
+    where: { id: matchId },
+    select: {
+      id: true,
+      playerId: true,
+      result: true,
+      winReason: true,
+      startedAt: true,
+      finishedAt: true,
+      mode: true,
+      revertedAt: true,
+      excludedByAwardId: true,
+      streamExcludedAt: true,
+      rawJson: true,
+      player: {
+        select: { status: true, profileId: true, registeredAt: true },
+      },
+    },
+  });
+
+  if (match === null) {
+    throw new Error("La partida no existe.");
+  }
+
+  if (match.player.status !== "APPROVED") {
+    throw new Error("El jugador de la partida no está aprobado.");
+  }
+
+  if (match.result !== "WIN") {
+    throw new Error("La partida no es una victoria del jugador.");
+  }
+
+  if (!isSurrenderWinReason(match.winReason)) {
+    throw new Error(
+      "La partida no se ganó por rendición: la excepción manual solo se aplica a victorias por rendición del rival.",
+    );
+  }
+
+  if (match.startedAt.getTime() > now.getTime()) {
+    throw new Error("La partida todavía no ha empezado: no se puede otorgar el objeto.");
+  }
+
+  const [ruleset, cutoffs] = await Promise.all([
+    readRuleset(client),
+    readDivisionCutoffs(client),
+  ]);
+
+  const countsAsCurrentEdition =
+    ruleset.modes.length > 0 &&
+    match.mode !== null &&
+    ruleset.modes.includes(match.mode) &&
+    countsAsRanked(
+      {
+        mode: match.mode,
+        result: match.result,
+        startedAt: match.startedAt,
+        finishedAt: match.finishedAt,
+        revertedAt: match.revertedAt,
+        excludedByAwardId: match.excludedByAwardId,
+        streamExcludedAt: match.streamExcludedAt,
+        rawJson: match.rawJson,
+      },
+      ruleset.window,
+      match.player.registeredAt,
+      { profileId: match.player.profileId, cutoffs },
+    );
+
+  if (!countsAsCurrentEdition) {
+    throw new Error("La partida no es clasificatoria de la edición actual.");
+  }
+
+  const day = objectDay(match.startedAt);
+  const winnerId = match.playerId;
+  const duplicateMessage = `Ese jugador ya tiene «${OBJECT_CATALOG[kind].name}» ese día UTC: solo puede tener un objeto de cada tipo por día.`;
+
+  const existing = await client.objectAward.findUnique({
+    where: { kind_day_winnerId: { kind, day, winnerId } },
+    select: { id: true },
+  });
+
+  if (existing !== null) {
+    throw new Error(duplicateMessage);
+  }
+
+  try {
+    return await client.objectAward.create({
+      data: {
+        kind,
+        day,
+        penaltyId: pickPenalty(kind, random).id,
+        winnerId,
+        winnerMatchId: match.id,
+        holderId: match.playerId,
+        heldSince: null,
+      },
+    });
+  } catch (error) {
+    // Carrera entre dos altas del mismo (tipo, día, jugador): el índice único decide
+    // y se responde con el mismo mensaje que la lectura previa.
+    if (
+      uniqueViolationOn(error, "kind") ||
+      uniqueViolationOn(error, "day") ||
+      uniqueViolationOn(error, "winnerId")
+    ) {
+      throw new Error(duplicateMessage);
+    }
+
+    throw error;
+  }
+}
+
+/** Disponibilidad de un tipo de objeto para el día UTC y el jugador de una partida candidata. */
+export type ManualGrantAvailability = {
+  /** `true` si ese jugador todavía no tiene premio de ese tipo ese día UTC. */
+  available: boolean;
+  /** `ObjectAward.id` del premio que ya tiene ese jugador ese tipo y día, o `null`. */
+  existingAwardId: string | null;
+};
+
+/** Disponibilidad de los dos tipos que admiten alta manual, indexada por `kind`. */
+export type ManualGrantCandidateAvailability = {
+  [kind in ManualGrantKind]: ManualGrantAvailability;
+};
+
+/**
+ * Una partida ganada por rendición que el panel ofrece para el alta manual.
+ *
+ * El formulario manda `matchId` y `kind`. `availability` dice, para cada tipo que
+ * admite la excepción, si ese jugador tiene libre su día UTC o ya tiene un premio de
+ * ese tipo ese día: el panel debe ofrecer solo los tipos disponibles y puede
+ * deshabilitar los ocupados. Otro jugador sí puede recibir ese mismo tipo ese día.
+ */
+export type ManualGrantCandidateView = {
+  /** `Match.id`: es lo que viaja a `grantObjectAwardManually()`. */
+  matchId: string;
+  gameId: string;
+  playerId: string;
+  playerName: string;
+  profileId: number;
+  /** Enlace al perfil en AoE4World, ya montado. */
+  profileUrl: string;
+  /** Enlace a la partida en AoE4World, ya montado. */
+  matchUrl: string;
+  startedAt: Date;
+  /** Medianoche UTC del día de la partida: parte de la clave de unicidad del premio. */
+  day: Date;
+  availability: ManualGrantCandidateAvailability;
+};
+
+/** Una fila cruda de la consulta de candidatas al alta manual. */
+type ManualGrantCandidateRow = {
+  id: string;
+  gameId: string;
+  playerId: string;
+  profileId: number;
+  playerName: string;
+  startedAtMs: number;
+  winReason: string | null;
+};
+
+/**
+ * Las victorias por rendición que pueden recibir un alta manual, en una consulta.
+ *
+ * Reutiliza `rankedMatchSql()` —la misma regla que puntúa y que usa
+ * `awardCandidatesQuery()`— con la fila de `Player` delante, y añade solo lo propio
+ * de la excepción: jugador aprobado, victoria y `winReason` informado. El motivo de
+ * rendición se filtra en memoria con `isSurrenderWinReason()` para compartir el
+ * mismo criterio tolerante del servicio.
+ */
+function manualGrantCandidatesQuery(
+  ruleset: ScoringRuleset,
+  cutoffs: LadderCutoffsTable | null,
+): Prisma.Sql {
+  return Prisma.sql`
+    select m."id" as "id",
+           m."gameId" as "gameId",
+           p."id" as "playerId",
+           p."profileId" as "profileId",
+           p."name" as "playerName",
+           (extract(epoch from m."startedAt" at time zone 'UTC') * 1000)::double precision as "startedAtMs",
+           m."winReason" as "winReason"
+    from "Match" m
+    join "Player" p on p."id" = m."playerId"
+    where p."status" = 'APPROVED'
+      and m."result" = 'WIN'
+      and m."winReason" is not null
+      and ${rankedMatchSql(Prisma.sql`m`, Prisma.sql`p`, ruleset.modes, ruleset.window, cutoffs)}
+    order by m."startedAt" desc, m."gameId" desc, p."id" desc
+  `;
+}
+
+export type ListManualGrantCandidatesOptions = ObjectAwardsOptions & {
+  /** Reloj que descarta partidas todavía no empezadas. Por defecto, ahora. */
+  now?: Date;
+};
+
+/**
+ * Las partidas que el panel ofrece para el **alta manual por rendición**.
+ *
+ * Son las victorias de jugadores aprobados con motivo de rendición
+ * (`isSurrenderWinReason()`) que son clasificatorias de la edición actual según
+ * `rankedMatchSql()`: misma ventana, modos, corte de inscripción y equipos
+ * equilibrados. Van ordenadas de más reciente a más antigua. Para cada una se adjunta
+ * la disponibilidad de `RELIQUIA` y `MONUMENTO` ese día UTC para su jugador;
+ * `MONEDA` no se lista porque no admite la excepción.
+ *
+ * Si el ruleset no tiene modos, devuelve vacío sin lanzar. Un fallo de la base se
+ * propaga.
+ */
+export async function listManualGrantCandidatesForAdmin(
+  options: ListManualGrantCandidatesOptions = {},
+): Promise<ManualGrantCandidateView[]> {
+  const client = options.client ?? db;
+  const now = options.now ?? new Date();
+  const ruleset = await readRuleset(client);
+
+  if (ruleset.modes.length === 0) {
+    return [];
+  }
+
+  const cutoffs = await readDivisionCutoffs(client);
+  const rows = await client.$queryRaw<ManualGrantCandidateRow[]>(
+    manualGrantCandidatesQuery(ruleset, cutoffs),
+  );
+
+  const candidates = rows
+    .filter((row) => row.startedAtMs <= now.getTime() && isSurrenderWinReason(row.winReason))
+    .map((row) => {
+      const startedAt = new Date(row.startedAtMs);
+      const day = objectDay(startedAt);
+
+      return { row, startedAt, day };
+    });
+
+  if (candidates.length === 0) {
+    return [];
+  }
+
+  const daysByKey = new Map<number, Date>();
+
+  for (const candidate of candidates) {
+    daysByKey.set(candidate.day.getTime(), candidate.day);
+  }
+
+  const existing = await client.objectAward.findMany({
+    where: {
+      kind: { in: [...MANUAL_GRANT_KINDS] },
+      day: { in: [...daysByKey.values()] },
+    },
+    select: { id: true, kind: true, day: true, winnerId: true },
+  });
+
+  const takenByKey = new Map<string, string>();
+
+  for (const award of existing) {
+    takenByKey.set(
+      `${award.kind}:${award.day.getTime()}:${award.winnerId}`,
+      award.id,
+    );
+  }
+
+  const availabilityFor = (
+    kind: ManualGrantKind,
+    day: Date,
+    winnerId: string,
+  ): ManualGrantAvailability => {
+    const existingAwardId =
+      takenByKey.get(`${kind}:${day.getTime()}:${winnerId}`) ?? null;
+
+    return { available: existingAwardId === null, existingAwardId };
+  };
+
+  return candidates.map(({ row, startedAt, day }) => ({
+    matchId: row.id,
+    gameId: row.gameId,
+    playerId: row.playerId,
+    playerName: row.playerName,
+    profileId: row.profileId,
+    profileUrl: aoe4WorldProfileUrl(row.profileId),
+    matchUrl: aoe4WorldGameUrl(row.profileId, row.gameId),
+    startedAt,
+    day,
+    availability: {
+      [ObjectKind.RELIQUIA]: availabilityFor(ObjectKind.RELIQUIA, day, row.playerId),
+      [ObjectKind.MONUMENTO]: availabilityFor(ObjectKind.MONUMENTO, day, row.playerId),
+    },
+  }));
+}
+
+/** Una ventana con desventaja activa, ya sin los campos nulos que no pueden serlo. */
 type OpenWindow = {
   id: string;
   holderId: string;
@@ -297,20 +662,21 @@ function blockWindowUpdate(
 }
 
 /**
- * Marca las partidas que caen dentro de cada ventana **abierta**.
+ * Marca las partidas que caen dentro de cada **desventaja activa**.
  *
  * Es la materialización de `isMatchBlocked()` sobre la base: las partidas del
  * portador con `startedAt > heldSince` quedan con `excludedByAwardId` y el motor
  * las lee con `paysVictoryPoints()`: siguen contando para los objetivos,
  * `wins`, `matches`, `streak` y los desempates, pero no cobran los puntos de
  * victoria ni el bono de evento. El borde de `heldSince` es estricto —la partida
- * que dio el objeto cuenta—, y por eso el filtro empieza en `gt`; el borde de
- * `exitedAt` lo resuelve `fulfillObject()`, que cierra la ventana y desbloquea a
- * partir de la partida que cumple.
+ * que estaba en juego cuando llegó la desventaja cuenta—, y por eso el filtro empieza
+ * en `gt`; el borde de `exitedAt` lo resuelve `fulfillObject()`, que cierra la ventana
+ * y desbloquea a partir de la partida que cumple.
  *
- * Solo recorre premios con `exitedAt` a `null`; una ventana cerrada ya no bloquea
- * nada. De ahí la limitación conocida y documentada: una partida que llega a la
- * base después de cerrar la ventana no se quema.
+ * Solo recorre premios con **desventaja activa** (`heldSince` no nulo y `exitedAt` a
+ * `null`): un objeto ganado sin lanzar no marca ninguna partida. Una ventana cerrada ya
+ * no bloquea nada. De ahí la limitación conocida y documentada: una partida que llega
+ * a la base después de cerrar la ventana no se quema.
  *
  * Es idempotente: solo marca las que tienen `excludedByAwardId` a `null`, así que
  * dos pasadas seguidas no cambian nada y la segunda devuelve 0. Devuelve cuántas
@@ -354,14 +720,14 @@ export type DisableObjectsModeOptions = ObjectAwardsOptions & {
 
 /** Lo que ha cambiado el apagado del modo. */
 export type DisableObjectsModeResult = {
-  /** Premios pendientes que se han cerrado. */
+  /** Premios abiertos que se han cerrado (incluidos los ganados sin lanzar). */
   closed: number;
   /** Partidas que se han desbloqueado. */
   unblocked: number;
 };
 
 /**
- * Apaga el modo de objetos **de verdad**: cierra los premios pendientes y desbloquea
+ * Apaga el modo de objetos **de verdad**: cierra los premios abiertos y desbloquea
  * todas las partidas marcadas.
  *
  * Lo llama `saveEditionConfig` cuando el interruptor queda apagado, **fuera** de la
@@ -372,7 +738,8 @@ export type DisableObjectsModeResult = {
  *
  * Es idempotente: con los premios ya cerrados y las partidas ya desbloqueadas, las dos
  * escrituras no cambian ninguna fila y devuelve ceros. **No borra el histórico**: los
- * premios y sus lanzamientos siguen ahí y el panel los sigue enseñando.
+ * premios y sus lanzamientos siguen ahí y el panel los sigue enseñando. Un premio
+ * ganado sin lanzar también se cierra: al reencender el modo se empieza limpio.
  */
 export async function disableObjectsMode(
   options: DisableObjectsModeOptions = {},
@@ -403,7 +770,11 @@ export type ObjectThrowRow = ObjectThrowRecord & { returned: boolean };
 export type ObjectThrowBlockers = {
   /** Todos los lanzamientos del objeto, para `objectLost()` y la regla Y. */
   throws: ObjectThrowRow[];
-  /** Desventajas del mismo tipo que ya están aplicadas: pendientes o recibidas hoy. */
+  /**
+   * Desventajas activas del mismo tipo que ya tiene abiertas o lanzamientos aceptados
+   * hoy. Un objeto ganado sin lanzar no entra: no bloquea recibir una desventaja del
+   * mismo tipo.
+   */
   applications: KindApplication[];
 };
 
@@ -413,21 +784,22 @@ export type ObjectThrowBlockers = {
  * Es la lectura que comparten `throwObject()` y el autocompletado del comando: la
  * definición de "quién puede recibirlo" tiene que ser una sola, o el desplegable
  * ofrecería nombres que el lanzamiento rechaza. No decide nada: devuelve los datos y
- * las reglas puras (`sameTargetBlocked()` y `sameKindBlocked()`) son las que filtran.
+ * las reglas puras (`diagnoseThrowBlock()`, que apoya en `sameTargetBlocked()` y
+ * `sameKindBlocked()`) son las que filtran y explican el motivo.
  */
 export async function readObjectThrowBlockers(
   client: ObjectAwardsClient,
   award: { id: string; kind: ObjectKind },
   now: Date,
 ): Promise<ObjectThrowBlockers> {
-  const [throws, pendingSameKind, receivedToday] = await Promise.all([
+  const [throws, openSameKind, receivedToday] = await Promise.all([
     client.objectThrow.findMany({
       where: { awardId: award.id },
       select: { fromId: true, toId: true, at: true, returned: true },
     }),
     client.objectAward.findMany({
       where: { kind: award.kind, exitedAt: null, holderId: { not: null } },
-      select: { kind: true, holderId: true, heldSince: true },
+      select: { kind: true, holderId: true, heldSince: true, day: true },
     }),
     client.objectThrow.findMany({
       where: { returned: false, at: { gte: objectDay(now) }, award: { kind: award.kind } },
@@ -442,19 +814,56 @@ export async function readObjectThrowBlockers(
       returned: item.returned,
     })),
     applications: [
-      ...pendingSameKind.flatMap((item) =>
-        item.holderId === null || item.heldSince === null
+      ...openSameKind.flatMap((item) =>
+        item.holderId === null
           ? []
-          : [{ kind: item.kind, holderId: item.holderId, at: item.heldSince, pending: true }],
+          : [
+              {
+                kind: item.kind,
+                holderId: item.holderId,
+                // Un premio ganado sin lanzar no tiene heldSince y no bloquea; su day
+                // queda solo como respaldo de fecha.
+                at: item.heldSince ?? item.day,
+                pending: true,
+                disadvantageActive: item.heldSince !== null,
+              },
+            ],
       ),
       ...receivedToday.map((item) => ({
         kind: item.award.kind,
         holderId: item.toId,
         at: item.at,
         pending: false,
+        disadvantageActive: false,
       })),
     ],
   };
+}
+
+/**
+ * Los bloqueos de lanzamiento de varios premios abiertos para el panel, leídos con
+ * la misma `readObjectThrowBlockers()` que el backend y el bot.
+ *
+ * No se puede reutilizar la lista de `listObjectAwardsForAdmin()`: solo trae los
+ * últimos 14 días y una desventaja activa o un lanzamiento aceptado hoy sobre un
+ * premio anterior sigue bloqueando el destino.
+ */
+export async function readObjectThrowBlockersForAdmin(
+  options: ObjectAwardsOptions & {
+    awards: ReadonlyArray<{ id: string; kind: ObjectKind }>;
+    now?: Date;
+  },
+): Promise<Map<string, ObjectThrowBlockers>> {
+  const client = options.client ?? db;
+  const now = options.now ?? new Date();
+  const entries = await Promise.all(
+    options.awards.map(async (award) => {
+      const blockers = await readObjectThrowBlockers(client, award, now);
+      return [award.id, blockers] as const;
+    }),
+  );
+
+  return new Map(entries);
 }
 
 export type ThrowObjectOptions = ObjectAwardsOptions & {  awardId: string;
@@ -479,24 +888,28 @@ export type ThrowObjectResult = {
 /**
  * Lanza un objeto a otro jugador.
  *
- * Valida, en este orden: que el premio exista, que tenga portador y siga pendiente,
- * que el objetivo no sea el portador, que el objeto no se haya **perdido** en un
- * lanzamiento anterior (se devolvió), que ese objetivo no haya recibido ya el objeto
- * hoy (regla Y) y que el objetivo no tenga ya un objeto de ese tipo (issue 225: ni
- * pendiente ni recibido hoy). Los errores son `Error` con el texto en español que el
- * panel enseñará tal cual.
+ * Valida, en este orden: que el premio exista, que tenga portador y siga abierto, que el
+ * objetivo no sea el portador, que el objeto no se haya **perdido** en un lanzamiento
+ * anterior (se devolvió), que ese objetivo no haya recibido ya el objeto hoy (regla Y) y
+ * que el objetivo no tenga ya una desventaja activa de ese tipo (issue 225: un objeto
+ * ganado sin lanzar del mismo tipo no bloquea; sí una desventaja activa o un objeto
+ * del mismo tipo recibido hoy). Se puede lanzar tanto un objeto ganado sin lanzar (`heldSince = null`) como uno
+ * con desventaja activa. Los errores son `Error` con el texto en español que el panel
+ * enseñará tal cual.
  *
  * La probabilidad sale del puesto de los dos en `PlayerScore` del ruleset vigente.
  * Si falta la fila de alguno (un alta recién aprobada, un recálculo a medias) se
  * degrada a 0,01 con `throwReturnProbability()`: el lanzamiento no se bloquea por
  * un dato administrativo y el objeto viaja al objetivo salvo una tirada mínima.
  *
- * Si **no** se devuelve, consolida la ventana actual (marca sus partidas) y mueve el
- * portador dejando la ventana nueva abierta en el instante del lanzamiento, todo en
- * la misma transacción que el `ObjectThrow`. Si **se devuelve**, la ventana no se toca
- * —la desventaja se le queda al portador y sigue pendiente— y solo se anota el
- * lanzamiento con `returned = true`; el objeto **se pierde**: no vuelve a su mano y no
- * se puede relanzar nunca (issue 224).
+ * Si **no** se devuelve, marca las partidas de la ventana anterior **solo si el
+ * lanzador tenía desventaja activa** (`heldSince != null`) y mueve el portador dejando
+ * la ventana nueva abierta en el instante del lanzamiento, todo en la misma transacción
+ * que el `ObjectThrow`. Si era el ganador sin lanzar, sus partidas no se marcan. Si
+ * **se devuelve**, el objeto **se pierde**: el portador sigue siendo el lanzador, se
+ * anota el lanzamiento con `returned = true` y, si el lanzador no tenía desventaja
+ * activa (`heldSince = null`), se sella `heldSince = now` para que empiece a contar en
+ * ese instante; si ya tenía una, se conserva. No se puede relanzar nunca (issue 224).
  */
 export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObjectResult> {
   const client = options.client ?? db;
@@ -514,7 +927,7 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
     throw new Error("El objeto no existe.");
   }
 
-  if (award.holderId === null || award.heldSince === null) {
+  if (award.holderId === null) {
     throw new Error("El objeto no tiene portador.");
   }
 
@@ -526,7 +939,10 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
     throw new Error("El objeto no se puede lanzar a quien ya lo tiene.");
   }
 
-  const target = await client.player.findUnique({ where: { id: toId }, select: { id: true } });
+  const target = await client.player.findUnique({
+    where: { id: toId },
+    select: { id: true, name: true },
+  });
 
   if (target === null) {
     throw new Error("El jugador de destino no existe.");
@@ -540,14 +956,21 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
     );
   }
 
-  if (sameTargetBlocked(throws, toId, now)) {
-    throw new Error("Ese jugador ya ha recibido este objeto hoy.");
-  }
+  // Regla Y y regla del mismo tipo (issue 225): ni dos desventajas activas del
+  // mismo tipo sobre el mismo jugador, ni dos objetos del mismo tipo que le hayan
+  // llegado el mismo día UTC. Un objeto ganado sin lanzar no bloquea. El diagnóstico
+  // distingue el motivo para que el bot lo explique.
+  const block = diagnoseThrowBlock({
+    kind: award.kind,
+    throws,
+    applications,
+    toId,
+    day: now,
+    targetName: target.name,
+  });
 
-  // Regla de un objeto de cada tipo aplicado (issue 225): ni dos pendientes del mismo
-  // tipo sobre el mismo jugador, ni dos que le hayan llegado el mismo día UTC.
-  if (sameKindBlocked(applications, award.kind, toId, now)) {
-    throw new Error("Ese jugador ya tiene un objeto de ese tipo hoy.");
+  if (block !== null) {
+    throw new Error(block.text);
   }
 
   const ruleset = await readRuleset(client);
@@ -570,31 +993,57 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
   });
   const roll = random();
   const returned = roll < probability;
+  const holderId = award.holderId;
 
   if (returned) {
-    await client.objectThrow.create({
-      data: { awardId, fromId: award.holderId, toId, at: now, roll, returned: true },
-    });
-  } else {
-    await client.$transaction([
-      blockWindowUpdate(client, {
-        id: award.id,
-        holderId: award.holderId,
-        heldSince: award.heldSince,
-      }),
+    const throwCreate = () =>
       client.objectThrow.create({
-        data: { awardId, fromId: award.holderId, toId, at: now, roll, returned: false },
-      }),
+        data: { awardId, fromId: holderId, toId, at: now, roll, returned: true },
+      });
+
+    if (award.heldSince === null) {
+      // Ganado sin lanzar: la devolución le impone la desventaja desde ahora.
+      await client.$transaction([
+        throwCreate(),
+        client.objectAward.update({
+          where: { id: awardId },
+          data: { heldSince: now },
+        }),
+      ]);
+    } else {
+      // Ya tenía desventaja activa: conserva su heldSince y la ventana no se toca.
+      await throwCreate();
+    }
+  } else {
+    const createThrow = () =>
+      client.objectThrow.create({
+        data: { awardId, fromId: holderId, toId, at: now, roll, returned: false },
+      });
+    const moveWindow = () =>
       client.objectAward.update({
         where: { id: awardId },
         // La fila guarda **una** ventana, así que la anterior no se puede cerrar
         // aquí sin cerrar también la nueva: su rastro queda en las partidas ya
         // marcadas y en el `ObjectThrow` que acaba de crearse, y `exitedAt` vuelve
-        // a `null` para que el objetivo quede pendiente. Con `exitedAt = now` la
-        // ventana nueva nacería vacía y el portador no tendría desventaja.
+        // a `null` para que el objetivo quede con la desventaja activa. Con
+        // `exitedAt = now` la ventana nueva nacería vacía.
         data: { exitedAt: null, holderId: toId, heldSince: now },
-      }),
-    ]);
+      });
+
+    if (award.heldSince === null) {
+      // El lanzador era el ganador sin lanzar: no tenía ventana que marcar.
+      await client.$transaction([createThrow(), moveWindow()]);
+    } else {
+      await client.$transaction([
+        blockWindowUpdate(client, {
+          id: award.id,
+          holderId,
+          heldSince: award.heldSince,
+        }),
+        createThrow(),
+        moveWindow(),
+      ]);
+    }
   }
 
   return {
@@ -612,11 +1061,12 @@ export type FulfillObjectOptions = ObjectAwardsOptions & {
 };
 
 /**
- * Da la desventaja por **cumplida** sobre una partida concreta.
+ * Da la desventaja **activa** por **cumplida** sobre una partida concreta.
  *
- * Valida que el premio siga pendiente, que la partida sea del portador y que haya
- * empezado **después** de `heldSince` (una partida que ya estaba en marcha cuando
- * llegó el objeto no puede cumplirlo). Cierra la ventana en el `startedAt` de esa
+ * Valida que el premio siga abierto y tenga desventaja activa (`heldSince != null`: un
+ * objeto ganado sin lanzar no se puede cumplir), que la partida sea del portador y que
+ * haya empezado **después** de `heldSince` (una partida que ya estaba en marcha cuando
+ * llegó la desventaja no puede cumplirla). Cierra la ventana en el `startedAt` de esa
  * partida y desbloquea las que tuvieran **ese** `excludedByAwardId` y empezaran en
  * o después de ese instante: la partida que cumple la desventaja vuelve a cobrar
  * los puntos de victoria, y las anteriores siguen sin cobrarlos (aunque ya contaban
@@ -640,12 +1090,18 @@ export async function fulfillObject(
     throw new Error("El objeto no existe.");
   }
 
-  if (award.holderId === null || award.heldSince === null) {
+  if (award.holderId === null) {
     throw new Error("El objeto no tiene portador.");
   }
 
   if (award.exitedAt !== null) {
     throw new Error("El objeto ya no está pendiente.");
+  }
+
+  if (award.heldSince === null) {
+    throw new Error(
+      "El objeto no tiene una desventaja pendiente: lo tiene en su poder el ganador sin lanzar y sus partidas puntúan con normalidad.",
+    );
   }
 
   const match = await client.match.findUnique({ where: { id: matchId } });
@@ -690,7 +1146,7 @@ function toErrorMessage(error: unknown): string {
 
 /** Lo que ha dejado una pasada de cumplimiento automático. */
 export type AutoFulfillObjectAwardsResult = {
-  /** Premios pendientes con portador revisados en esta pasada. */
+  /** Premios con desventaja activa revisados en esta pasada. */
   checked: number;
   /** Premios cerrados automáticamente. */
   fulfilled: number;
@@ -712,9 +1168,11 @@ export type AutoFulfillObjectAwardsResult = {
  *
  * ## La regla
  *
- * Por cada premio pendiente se leen las partidas del portador que el propio premio
- * tiene excluidas (`excludedByAwardId = award.id`, `startedAt > heldSince`, de la más
- * antigua a la más nueva) y la decisión la toma `scanPenaltyMatches()`
+ * Solo se consideran premios con **desventaja activa** (`heldSince != null`, `exitedAt =
+ * null`): un premio ganado sin lanzar no tiene partidas marcadas ni nada que cumplir.
+ * Por cada uno se leen las partidas del portador que el propio premio tiene excluidas
+ * (`excludedByAwardId = award.id`, `startedAt > heldSince`, de la más antigua a la más
+ * nueva) y la decisión la toma `scanPenaltyMatches()`
  * (`object-penalties.ts`), que es pura y se prueba sin base. La **primera que cumple**
  * la desventaja cierra el objeto con `fulfillObject()`: esa partida y las siguientes
  * vuelven a cobrar los puntos de victoria. **Solo las victorias cumplen**: una derrota
@@ -875,8 +1333,23 @@ export type ObjectAwardAdminView = {
   holder: ObjectAwardPlayerView | null;
   heldSince: Date | null;
   exitedAt: Date | null;
-  /** `true` si el objeto sigue pendiente (`exitedAt` a `null`). */
+  /**
+   * Origen para el portador actual: `won` si lo tiene quien lo ganó (sin lanzar o
+   * devuelto) y `received` si es otra persona a la que se lo lanzaron.
+   */
+  origin: "won" | "received";
+  /** `true` si el premio sigue abierto (`exitedAt` a `null`), tenga o no desventaja activa. */
   pending: boolean;
+  /**
+   * `true` si tiene la **desventaja activa** (`heldSince` informado y `exitedAt` a
+   * `null`): es lo único que bloquea partidas y se puede cumplir. Un premio ganado sin
+   * lanzar tiene `heldSince = null` y `disadvantageActive = false`.
+   */
+  disadvantageActive: boolean;
+  /** `true` si se puede lanzar: premio abierto, con portador y sin devolución previa. */
+  canThrow: boolean;
+  /** `true` si se puede dar por cumplida: desventaja activa. */
+  canFulfill: boolean;
   /**
    * `true` si el objeto **se perdió** al devolverse un lanzamiento: la desventaja
    * sigue pendiente, pero el objeto ya no está en ninguna mano y no se puede volver a
@@ -1010,6 +1483,8 @@ export async function listObjectAwardsForAdmin(
       award.satisfiedByMatchId === null
         ? null
         : (matchesById.get(award.satisfiedByMatchId) ?? null);
+    const lost = objectLost(award.throws);
+    const disadvantageActive = award.heldSince !== null && award.exitedAt === null;
 
     return {
       id: award.id,
@@ -1020,10 +1495,14 @@ export async function listObjectAwardsForAdmin(
       penalty: { id: award.penaltyId, text: objectPenaltyText(award.kind, award.penaltyId) },
       winner: view(award.winnerId),
       holder: award.holderId === null ? null : view(award.holderId),
+      origin: objectOrigin(award.winnerId, award.holderId),
       heldSince: award.heldSince,
       exitedAt: award.exitedAt,
       pending: award.exitedAt === null,
-      lost: objectLost(award.throws),
+      disadvantageActive,
+      canThrow: award.exitedAt === null && award.holderId !== null && !lost,
+      canFulfill: disadvantageActive,
+      lost,
       satisfiedBy:
         satisfiedBy === null
           ? null
@@ -1098,9 +1577,10 @@ export type ObjectAwardMatchView = {
  * cierre manual acepta cualquier partida posterior a `heldSince`, la cumpla o no, que
  * es el respaldo.
  *
- * Si el premio no existe, no tiene portador o no tiene `heldSince`, devuelve una lista
- * vacía **sin lanzar**: no es un fallo, es un objeto que todavía no se puede cumplir.
- * Un fallo de la base sí se propaga.
+ * Si el premio no existe, no tiene portador o no tiene `heldSince` (un objeto ganado
+ * sin lanzar todavía no tiene desventaja activa), devuelve una lista vacía **sin
+ * lanzar**: no es un fallo, es un objeto que todavía no se puede cumplir. Un fallo de
+ * la base sí se propaga.
  */
 export async function listAwardMatchesForAdmin(
   options: ObjectAwardsOptions & { awardId: string },

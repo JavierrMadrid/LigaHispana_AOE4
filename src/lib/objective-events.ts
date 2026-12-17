@@ -3,7 +3,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import {
   OBJECTIVE_DEFINITIONS,
-  VICTORIAS_ID,
+  effectiveObjectivePoints,
   objectiveKind,
   type ObjectiveAwardEntry,
   type ObjectiveAwarded,
@@ -110,11 +110,11 @@ const DEFINITIONS: ReadonlyMap<string, ObjectiveDefinition> = new Map(
  * Etiqueta, grupo y puntos de un objetivo, resueltos **al leer**.
  *
  * Es el mismo criterio que `objectiveLookup()` en `src/lib/public.ts`:
- * `ruleset.objectives[id] ?? definition.points` —con `victorias` pagando
- * `pointsPerWin`, que es lo que hace el motor—. La tabla `ObjectiveEvent` no guarda
- * ni la etiqueta ni los puntos a propósito, y esto es el sitio único donde se
- * resuelven, para que el historial y la clasificación no puedan dar dos cifras
- * distintas del mismo objetivo.
+ * `effectiveObjectivePoints()` —override del ruleset, con `victorias` pagando
+ * `pointsPerWin` e `imparable` tomando los días de la ventana—, que es lo que hace
+ * el motor. La tabla `ObjectiveEvent` no guarda ni la etiqueta ni los puntos a
+ * propósito, y esto es el sitio único donde se resuelven, para que el historial y
+ * la clasificación no puedan dar dos cifras distintas del mismo objetivo.
  *
  * `awards` es el desglose del jugador (`PlayerScore.breakdown.objectives.awards`,
  * leído con `readObjectiveAwards`), opcional: con él, `points` y `count` son **lo que
@@ -138,12 +138,9 @@ export function resolveObjective(
   }
 
   const award = awards?.[id];
-  // `victorias` no tiene precio propio: vale lo que diga `pointsPerWin`, igual que
-  // en el motor.
-  const catalogPoints =
-    definition.id === VICTORIAS_ID
-      ? ruleset.pointsPerWin
-      : (ruleset.objectives[definition.id] ?? definition.points);
+  // Sin desglose, el precio efectivo del catálogo: `victorias` vale `pointsPerWin`
+  // e `imparable` los días de la ventana, igual que en el motor.
+  const catalogPoints = effectiveObjectivePoints(definition, ruleset);
 
   return {
     id: definition.id,

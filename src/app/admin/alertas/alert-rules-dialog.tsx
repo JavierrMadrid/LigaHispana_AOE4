@@ -109,19 +109,19 @@ export function AlertRulesDialog({ thresholds, fallback }: AlertRulesDialogProps
               </Rule>
 
               <Rule index={5} title="Sin crecimiento militar">
-                La puntuación militar arranca en un valor bajo por el explorador inicial,
-                y no hacer un máximo nuevo al principio es normal: los primeros{" "}
-                {minutos(thresholds.noMilitaryGraceSeconds)} no se miran. Después, si pasa{" "}
-                {minutos(thresholds.noMilitaryGapSeconds)} seguidos sin que haga un máximo
-                nuevo, se avisa. Se mide la puntuación militar, no un número de unidades.
-                Cada partida que lo cumpla tiene su propia alerta.
+                La puntuación militar arranca en un valor bajo por el explorador inicial:
+                los primeros {minutos(thresholds.noMilitaryGraceSeconds)} no se miran.
+                Después, si pasa {minutos(thresholds.noMilitaryGapSeconds)} seguidos sin
+                que la puntuación militar suba respecto al muestreo anterior, se avisa. Se
+                mide la puntuación militar, no un número de unidades. Cada partida que lo
+                cumpla tiene su propia alerta.
               </Rule>
 
               <Rule index={6} title="Sin obtener recursos">
                 Se mira la suma de recursos recolectados, no las existencias que quedan
-                en el banco. Si esa suma no sube durante{" "}
-                {minutos(thresholds.noResourcesGapSeconds)} seguidos, se avisa. Una
-                alerta por partida.
+                en el banco. Si esa suma no sube respecto al muestreo anterior durante{" "}
+                {minutos(thresholds.noResourcesGapSeconds)} seguidos (no solo que no
+                supere un máximo), se avisa. Una alerta por partida.
               </Rule>
             </ol>
 

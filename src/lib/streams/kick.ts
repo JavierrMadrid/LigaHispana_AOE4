@@ -62,8 +62,8 @@ function text(value: unknown): string | null {
  * La categoría del `livestream`.
  *
  * Kick la publica como `categories: [{ name }]`, pero ha movido el campo entre
- * versiones; se acepta también `category.name`. Si no hay ninguna, `null`: la
- * muestra se clasificará como `live_other` y no como un fallo.
+ * versiones; se acepta también `category.name`. Si no hay ninguna, `null`: es
+ * contexto de la muestra y no un fallo; la evidencia solo exige estar en directo.
  */
 function readCategory(livestream: Record<string, unknown>): string | null {
   const categories = livestream.categories;

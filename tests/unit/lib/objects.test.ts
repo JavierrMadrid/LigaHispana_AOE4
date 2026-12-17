@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 
 import { ObjectKind } from "@/generated/prisma/enums";
 import {
+  diagnoseThrowBlock,
+  MANUAL_GRANT_KINDS,
   OBJECT_CATALOG,
   OBJECT_KINDS,
+  isManualGrantKind,
   isMatchBlocked,
   isSacredWinReason,
+  isSurrenderWinReason,
+  objectBadgeDescription,
   objectDay,
   objectKindForWinReason,
   objectLost,
+  objectOrigin,
   objectPenaltyText,
   objectsModeActivationBlocked,
   pickDailyAwards,
@@ -65,14 +71,31 @@ describe("sameKindBlocked", () => {
     holderId: string,
     iso: string,
     pending: boolean,
-  ) => ({ kind, holderId, at: at(iso), pending });
+    disadvantageActive = pending,
+  ) => ({ kind, holderId, at: at(iso), pending, disadvantageActive });
 
-  it("bloquea si el objetivo ya tiene uno pendiente del mismo tipo, aunque sea de otro día", () => {
+  it("bloquea si el objetivo ya tiene una desventaja activa del mismo tipo, aunque sea de otro día", () => {
     const aplicados = [aplicado(ObjectKind.RELIQUIA, "ana", "2026-11-03T22:00:00.000Z", true)];
 
     expect(
       sameKindBlocked(aplicados, ObjectKind.RELIQUIA, "ana", at("2026-11-04T10:00:00.000Z")),
     ).toBe(true);
+  });
+
+  it("no bloquea si el objetivo solo tiene un objeto del mismo tipo ganado sin lanzar, aunque sea del mismo día", () => {
+    const aplicados = [
+      aplicado(
+        ObjectKind.RELIQUIA,
+        "ana",
+        "2026-11-04T09:00:00.000Z",
+        true,
+        false,
+      ),
+    ];
+
+    expect(
+      sameKindBlocked(aplicados, ObjectKind.RELIQUIA, "ana", at("2026-11-04T10:00:00.000Z")),
+    ).toBe(false);
   });
 
   it("bloquea si ya le llegó hoy uno del mismo tipo, aunque ya lo haya cumplido", () => {
@@ -100,6 +123,143 @@ describe("sameKindBlocked", () => {
     expect(
       sameKindBlocked(aplicados, ObjectKind.RELIQUIA, "ana", at("2026-11-04T18:00:00.000Z")),
     ).toBe(false);
+  });
+});
+
+describe("diagnoseThrowBlock", () => {
+  const day = at("2026-11-04T12:00:00.000Z");
+  const aplicado = (
+    kind: ObjectKind,
+    holderId: string,
+    iso: string,
+    pending: boolean,
+    disadvantageActive = pending,
+  ) => ({ kind, holderId, at: at(iso), pending, disadvantageActive });
+
+  it("sin bloqueos devuelve null", () => {
+    expect(
+      diagnoseThrowBlock({
+        kind: ObjectKind.MONEDA,
+        throws: [],
+        applications: [],
+        toId: "ana",
+        day,
+        targetName: "Ana",
+      }),
+    ).toBeNull();
+  });
+
+  it("explica que ya le lanzaste este mismo objeto hoy", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONEDA,
+      throws: [{ toId: "ana", at: at("2026-11-04T09:00:00.000Z") }],
+      applications: [],
+      toId: "ana",
+      day,
+      targetName: "Ana",
+    });
+
+    expect(block?.reason).toBe("same-object-today");
+    expect(block?.text).toBe(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya le lanzaste este mismo objeto hoy.",
+    );
+  });
+
+  it("explica que ya tiene una desventaja activa de este tipo, aunque sea de otro día", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONEDA,
+      throws: [],
+      applications: [
+        aplicado(ObjectKind.MONEDA, "ana", "2026-10-30T09:00:00.000Z", true),
+      ],
+      toId: "ana",
+      day,
+      targetName: "Ana",
+    });
+
+    expect(block?.reason).toBe("same-kind-active");
+    expect(block?.text).toBe(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya tiene una desventaja activa de ese tipo.",
+    );
+  });
+
+  it("no bloquea si solo tiene un objeto de este tipo ganado sin lanzar", () => {
+    expect(
+      diagnoseThrowBlock({
+        kind: ObjectKind.MONEDA,
+        throws: [],
+        applications: [
+          aplicado(
+            ObjectKind.MONEDA,
+            "ana",
+            "2026-11-04T09:00:00.000Z",
+            true,
+            false,
+          ),
+        ],
+        toId: "ana",
+        day,
+        targetName: "Ana",
+      }),
+    ).toBeNull();
+  });
+
+  it("explica que ya recibió hoy un objeto de este tipo aunque ya lo haya cumplido", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONEDA,
+      throws: [],
+      applications: [aplicado(ObjectKind.MONEDA, "ana", "2026-11-04T08:00:00.000Z", false)],
+      toId: "ana",
+      day,
+      targetName: "Ana",
+    });
+
+    expect(block?.reason).toBe("same-kind-received-today");
+    expect(block?.text).toBe(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Ana: ya recibió un objeto de ese tipo hoy.",
+    );
+  });
+
+  it("prioriza el mismo objeto cuando coincide con una desventaja activa del mismo tipo", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONEDA,
+      throws: [{ toId: "ana", at: at("2026-11-04T09:00:00.000Z") }],
+      applications: [aplicado(ObjectKind.MONEDA, "ana", "2026-11-03T09:00:00.000Z", true)],
+      toId: "ana",
+      day,
+      targetName: "Ana",
+    });
+
+    expect(block?.reason).toBe("same-object-today");
+  });
+
+  it("no bloquea por otro jugador, otro tipo o un objeto recibido otro día", () => {
+    expect(
+      diagnoseThrowBlock({
+        kind: ObjectKind.MONEDA,
+        throws: [{ toId: "bea", at: at("2026-11-04T09:00:00.000Z") }],
+        applications: [
+          aplicado(ObjectKind.MONEDA, "bea", "2026-11-04T09:00:00.000Z", true),
+          aplicado(ObjectKind.RELIQUIA, "ana", "2026-11-04T09:00:00.000Z", true),
+          aplicado(ObjectKind.MONEDA, "ana", "2026-11-03T09:00:00.000Z", false),
+        ],
+        toId: "ana",
+        day,
+        targetName: "Ana",
+      }),
+    ).toBeNull();
+  });
+
+  it("sin nombre del receptor usa una referencia genérica", () => {
+    const block = diagnoseThrowBlock({
+      kind: ObjectKind.MONUMENTO,
+      throws: [{ toId: "ana", at: at("2026-11-04T09:00:00.000Z") }],
+      applications: [],
+      toId: "ana",
+      day,
+    });
+
+    expect(block?.text).toContain("a ese jugador:");
   });
 });
 
@@ -194,6 +354,38 @@ describe("objectKindForWinReason", () => {
   });
 });
 
+describe("isSurrenderWinReason", () => {
+  it("reconoce la rendición en inglés y en español sin distinguir mayúsculas ni acentos", () => {
+    for (const reason of [
+      "Surrender",
+      "surrender",
+      "  SURRENDER  ",
+      "Rendición",
+      "rendicion",
+      "RENDICIÓN",
+    ]) {
+      expect(isSurrenderWinReason(reason)).toBe(true);
+    }
+  });
+
+  it("no la confunde con otros motivos, y null no es rendición", () => {
+    for (const reason of ["Conquest", "Wonder", "Sacred Victory", "Military Victory", "", "   "]) {
+      expect(isSurrenderWinReason(reason)).toBe(false);
+    }
+
+    expect(isSurrenderWinReason(null)).toBe(false);
+  });
+});
+
+describe("isManualGrantKind", () => {
+  it("solo admite Reliquia y Monumento; la Moneda no se ve afectada", () => {
+    expect([...MANUAL_GRANT_KINDS]).toEqual([ObjectKind.RELIQUIA, ObjectKind.MONUMENTO]);
+    expect(isManualGrantKind(ObjectKind.RELIQUIA)).toBe(true);
+    expect(isManualGrantKind(ObjectKind.MONUMENTO)).toBe(true);
+    expect(isManualGrantKind(ObjectKind.MONEDA)).toBe(false);
+  });
+});
+
 describe("isSacredWinReason", () => {
   it("reconoce la victoria sagrada en sus variantes", () => {
     for (const reason of ["Sacred Victory", "Religious Victory", "VICTORIA SAGRADA", " sagrada "]) {
@@ -209,40 +401,147 @@ describe("isSacredWinReason", () => {
   });
 });
 
-describe("pickDailyAwards", () => {  it("de cada tipo y día gana la partida más temprana", () => {
+describe("pickDailyAwards", () => {
+  it("de cada tipo, día y jugador gana la partida más temprana", () => {
     const awards = pickDailyAwards([
-      match({ id: "m-tarde", playerId: "tarde", startedAt: at("2026-11-04T18:00:00.000Z") }),
-      match({ id: "m-primera", playerId: "primera", startedAt: at("2026-11-04T09:00:00.000Z") }),
-      match({ id: "m-media", playerId: "media", startedAt: at("2026-11-04T12:00:00.000Z") }),
+      match({
+        id: "m-tarde",
+        playerId: "ana",
+        startedAt: at("2026-11-04T18:00:00.000Z"),
+      }),
+      match({
+        id: "m-primera",
+        playerId: "ana",
+        startedAt: at("2026-11-04T09:00:00.000Z"),
+      }),
+      match({
+        id: "m-media",
+        playerId: "ana",
+        startedAt: at("2026-11-04T12:00:00.000Z"),
+      }),
     ]);
 
     expect(awards).toEqual([
       {
         kind: ObjectKind.MONEDA,
         day: at("2026-11-04T00:00:00.000Z"),
-        winnerId: "primera",
+        winnerId: "ana",
         winnerMatchId: "m-primera",
-        // `heldSince` es el inicio de la partida, no la medianoche del día.
-        heldSince: at("2026-11-04T09:00:00.000Z"),
       },
+    ]);
+  });
+
+  it("dos jugadores distintos del mismo día y tipo ganan dos premios, cada uno con su primera victoria", () => {
+    const awards = pickDailyAwards([
+      match({
+        id: "ana-tarde",
+        playerId: "ana",
+        startedAt: at("2026-11-04T18:00:00.000Z"),
+      }),
+      match({
+        id: "bea-unica",
+        playerId: "bea",
+        startedAt: at("2026-11-04T12:00:00.000Z"),
+      }),
+      match({
+        id: "ana-primera",
+        playerId: "ana",
+        startedAt: at("2026-11-04T09:00:00.000Z"),
+      }),
+    ]);
+
+    expect(awards).toEqual([
+      {
+        kind: ObjectKind.MONEDA,
+        day: at("2026-11-04T00:00:00.000Z"),
+        winnerId: "ana",
+        winnerMatchId: "ana-primera",
+      },
+      {
+        kind: ObjectKind.MONEDA,
+        day: at("2026-11-04T00:00:00.000Z"),
+        winnerId: "bea",
+        winnerMatchId: "bea-unica",
+      },
+    ]);
+  });
+
+  it("un jugador con dos victorias del mismo tipo el mismo día solo cobra la primera", () => {
+    const awards = pickDailyAwards([
+      match({
+        id: "m-1",
+        playerId: "ana",
+        startedAt: at("2026-11-04T08:00:00.000Z"),
+      }),
+      match({
+        id: "m-2",
+        playerId: "ana",
+        startedAt: at("2026-11-04T20:00:00.000Z"),
+        gameId: "otro",
+      }),
+    ]);
+
+    expect(awards).toHaveLength(1);
+    expect(awards[0]?.winnerMatchId).toBe("m-1");
+  });
+
+  it("el mismo jugador con tipos distintos el mismo día cobra un premio por tipo", () => {
+    const awards = pickDailyAwards([
+      match({
+        id: "maravilla",
+        playerId: "ana",
+        winReason: "Wonder",
+        startedAt: at("2026-11-04T12:00:00.000Z"),
+      }),
+      match({
+        id: "conquista",
+        playerId: "ana",
+        winReason: "Conquest",
+        startedAt: at("2026-11-04T10:00:00.000Z"),
+      }),
+      match({
+        id: "sagrada",
+        playerId: "ana",
+        winReason: "Sacred Victory",
+        startedAt: at("2026-11-04T08:00:00.000Z"),
+      }),
+    ]);
+
+    expect(awards.map((award) => award.kind)).toEqual([
+      ObjectKind.RELIQUIA,
+      ObjectKind.MONEDA,
+      ObjectKind.MONUMENTO,
+    ]);
+    expect(awards.map((award) => award.winnerMatchId)).toEqual([
+      "sagrada",
+      "conquista",
+      "maravilla",
     ]);
   });
 
   it("con el mismo instante desempata por gameId, y no por el orden de entrada", () => {
     const mismaHora = at("2026-11-04T09:00:00.000Z");
     const partidas = [
-      match({ id: "m-b", gameId: "9002", playerId: "b", startedAt: mismaHora }),
-      match({ id: "m-a", gameId: "9001", playerId: "a", startedAt: mismaHora }),
+      match({ id: "m-b", gameId: "9002", playerId: "ana", startedAt: mismaHora }),
+      match({ id: "m-a", gameId: "9001", playerId: "ana", startedAt: mismaHora }),
     ];
 
-    expect(pickDailyAwards(partidas)[0]?.winnerId).toBe("a");
-    expect(pickDailyAwards([...partidas].reverse())[0]?.winnerId).toBe("a");
+    expect(pickDailyAwards(partidas)[0]?.winnerMatchId).toBe("m-a");
+    expect(pickDailyAwards([...partidas].reverse())[0]?.winnerMatchId).toBe("m-a");
   });
 
-  it("días distintos generan un objeto por día", () => {
+  it("días distintos generan un objeto por día para el mismo jugador", () => {
     const awards = pickDailyAwards([
-      match({ id: "dia-4", startedAt: at("2026-11-04T10:00:00.000Z") }),
-      match({ id: "dia-5", startedAt: at("2026-11-05T00:00:00.000Z") }),
+      match({
+        id: "dia-4",
+        playerId: "ana",
+        startedAt: at("2026-11-04T10:00:00.000Z"),
+      }),
+      match({
+        id: "dia-5",
+        playerId: "ana",
+        startedAt: at("2026-11-05T00:00:00.000Z"),
+      }),
     ]);
 
     expect(awards.map((award) => award.day.toISOString())).toEqual([
@@ -251,18 +550,63 @@ describe("pickDailyAwards", () => {  it("de cada tipo y día gana la partida má
     ]);
   });
 
-  it("tipos distintos del mismo día conviven, ordenados por el catálogo", () => {
-    const awards = pickDailyAwards([
-      match({ id: "maravilla", winReason: "Wonder" }),
-      match({ id: "conquista", winReason: "Conquest" }),
-      match({ id: "sagrada", winReason: "Sacred Victory" }),
-    ]);
+  it("ordena la salida de forma determinista por día, catálogo, jugador y partida", () => {
+    const partidas = [
+      match({
+        id: "5",
+        gameId: "g5",
+        playerId: "bea",
+        winReason: "Wonder",
+        startedAt: at("2026-11-05T10:00:00.000Z"),
+      }),
+      match({
+        id: "4",
+        gameId: "g4",
+        playerId: "ana",
+        winReason: "Wonder",
+        startedAt: at("2026-11-05T09:00:00.000Z"),
+      }),
+      match({
+        id: "3",
+        gameId: "g3",
+        playerId: "ana",
+        winReason: "Sacred Victory",
+        startedAt: at("2026-11-04T12:00:00.000Z"),
+      }),
+      match({
+        id: "2",
+        gameId: "g2",
+        playerId: "bea",
+        winReason: "Conquest",
+        startedAt: at("2026-11-04T11:00:00.000Z"),
+      }),
+      match({
+        id: "1",
+        gameId: "g1",
+        playerId: "ana",
+        winReason: "Conquest",
+        startedAt: at("2026-11-04T10:00:00.000Z"),
+      }),
+    ];
 
-    expect(awards.map((award) => award.kind)).toEqual([
-      ObjectKind.RELIQUIA,
-      ObjectKind.MONEDA,
-      ObjectKind.MONUMENTO,
-    ]);
+    const expected = [
+      ["2026-11-04T00:00:00.000Z", ObjectKind.RELIQUIA, "ana", "3"],
+      ["2026-11-04T00:00:00.000Z", ObjectKind.MONEDA, "ana", "1"],
+      ["2026-11-04T00:00:00.000Z", ObjectKind.MONEDA, "bea", "2"],
+      ["2026-11-05T00:00:00.000Z", ObjectKind.MONUMENTO, "ana", "4"],
+      ["2026-11-05T00:00:00.000Z", ObjectKind.MONUMENTO, "bea", "5"],
+    ];
+
+    for (const input of [partidas, [...partidas].reverse()]) {
+      expect(
+        pickDailyAwards(input).map((award) => [
+          award.day.toISOString(),
+          award.kind,
+          award.winnerId,
+          award.winnerMatchId,
+        ]),
+      ).toEqual(expected);
+    }
   });
 
   it("no genera nada si el motivo no mapea", () => {
@@ -275,18 +619,51 @@ describe("pickDailyAwards", () => {  it("de cada tipo y día gana la partida má
     expect(awards).toEqual([]);
   });
 
-  it("no propone un (tipo, día) que ya existe", () => {
+  it("el premio diario no fija heldSince: ganar no activa la desventaja", () => {
+    const [award] = pickDailyAwards([
+      match({ id: "m", playerId: "ana", startedAt: at("2026-11-04T09:00:00.000Z") }),
+    ]);
+
+    expect(award).toBeDefined();
+    expect(award).not.toHaveProperty("heldSince");
+  });
+
+  it("no propone un (tipo, día, jugador) que ya existe, pero sí el de otro jugador del mismo tipo y día", () => {
     const awards = pickDailyAwards(
-      [match({ id: "m1", startedAt: at("2026-11-04T10:00:00.000Z") })],
+      [
+        match({
+          id: "ana",
+          playerId: "ana",
+          startedAt: at("2026-11-04T10:00:00.000Z"),
+        }),
+        match({
+          id: "bea",
+          playerId: "bea",
+          startedAt: at("2026-11-04T11:00:00.000Z"),
+        }),
+      ],
       {
         taken: [
           // Una hora cualquiera del mismo día: se normaliza a medianoche antes de comparar.
-          { kind: ObjectKind.MONEDA, day: at("2026-11-04T17:45:00.000Z") },
+          { kind: ObjectKind.MONEDA, day: at("2026-11-04T17:45:00.000Z"), winnerId: "ana" },
         ],
       },
     );
 
-    expect(awards).toEqual([]);
+    expect(awards.map((award) => award.winnerId)).toEqual(["bea"]);
+  });
+
+  it("un premio existente de otro día no bloquea el mismo (tipo, jugador)", () => {
+    const awards = pickDailyAwards(
+      [match({ id: "ana", playerId: "ana", startedAt: at("2026-11-04T10:00:00.000Z") })],
+      {
+        taken: [
+          { kind: ObjectKind.MONEDA, day: at("2026-11-03T00:00:00.000Z"), winnerId: "ana" },
+        ],
+      },
+    );
+
+    expect(awards.map((award) => award.winnerId)).toEqual(["ana"]);
   });
 });
 
@@ -479,7 +856,7 @@ describe("isMatchBlocked", () => {
     expect(isMatchBlocked(at("2026-11-05T10:00:00.000Z"), { heldSince, exitedAt })).toBe(false);
   });
 
-  it("sin portador no bloquea nada", () => {
+  it("un objeto ganado sin lanzar (sin desventaja activa) no bloquea sus partidas", () => {
     expect(
       isMatchBlocked(at("2026-11-06T10:00:00.000Z"), { heldSince: null, exitedAt: null }),
     ).toBe(false);
@@ -520,6 +897,111 @@ describe("sameTargetBlocked", () => {
 
     expect(sameTargetBlocked(ultimoSegundo, "p-2", at("2026-11-04T00:00:00.000Z"))).toBe(true);
     expect(sameTargetBlocked(ultimoSegundo, "p-2", at("2026-11-05T00:00:00.000Z"))).toBe(false);
+  });
+});
+
+describe("objectOrigin", () => {
+  it("distingue el objeto ganado del recibido y trata al devuelto como ganado", () => {
+    expect(objectOrigin("ana", "ana")).toBe("won");
+    expect(objectOrigin("ana", "bea")).toBe("received");
+    expect(objectOrigin("ana", null)).toBe("won");
+  });
+});
+
+describe("objectBadgeDescription", () => {
+  const penalty = "No se puede hacer 2TC.";
+
+  it("describe un objeto lanzable pendiente de lanzar", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Moneda del Rey falsificada",
+        role: "throwable",
+        origin: "won",
+        penaltyText: penalty,
+      }),
+    ).toBe(
+      "Moneda del Rey falsificada: tienes 1 objeto de este tipo pendiente de lanzar. Al participante que se lo lances deberá cumplir la desventaja indicada: No se puede hacer 2TC.",
+    );
+  });
+
+  it("describe un lanzable agrupado con contador y la desventaja del grupo", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Moneda del Rey falsificada",
+        role: "throwable",
+        origin: "won",
+        penaltyText: penalty,
+        count: 2,
+      }),
+    ).toBe(
+      "Moneda del Rey falsificada: tienes 2 objetos de este tipo pendientes de lanzar. Al participante que se los lances deberá cumplir la desventaja indicada: No se puede hacer 2TC.",
+    );
+  });
+
+  it("describe un lanzable agrupado con count 3", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Reliquia pagana",
+        role: "throwable",
+        origin: "won",
+        penaltyText: "No se pueden recoger reliquias.",
+        count: 3,
+      }),
+    ).toBe(
+      "Reliquia pagana: tienes 3 objetos de este tipo pendientes de lanzar. Al participante que se los lances deberá cumplir la desventaja indicada: No se pueden recoger reliquias.",
+    );
+  });
+
+  it("describe una desventaja por lanzamiento devuelto", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Moneda del Rey falsificada",
+        role: "disadvantage",
+        origin: "won",
+        penaltyText: penalty,
+      }),
+    ).toBe(
+      "Moneda del Rey falsificada: Desventaja recibida al lanzar el objeto a un participante y rebotar. Se debe cumplir: No se puede hacer 2TC.",
+    );
+  });
+
+  it("describe una desventaja por objeto recibido", () => {
+    expect(
+      objectBadgeDescription({
+        name: "Moneda del Rey falsificada",
+        role: "disadvantage",
+        origin: "received",
+        penaltyText: penalty,
+      }),
+    ).toBe(
+      "Moneda del Rey falsificada: desventaja recibida de un lanzamiento. Se debe cumplir: No se puede hacer 2TC.",
+    );
+  });
+
+  it("avisa cuando la desventaja no tiene texto disponible", () => {
+    const expectedText = "Desventaja no disponible en el catálogo actual.";
+
+    expect(
+      objectBadgeDescription({
+        name: "Reliquia pagana",
+        role: "disadvantage",
+        origin: "received",
+        penaltyText: null,
+      }),
+    ).toBe(
+      `Reliquia pagana: desventaja recibida de un lanzamiento. Se debe cumplir: ${expectedText}`,
+    );
+
+    expect(
+      objectBadgeDescription({
+        name: "Reliquia pagana",
+        role: "throwable",
+        origin: "won",
+        penaltyText: "   ",
+      }),
+    ).toBe(
+      `Reliquia pagana: tienes 1 objeto de este tipo pendiente de lanzar. Al participante que se lo lances deberá cumplir la desventaja indicada: ${expectedText}`,
+    );
   });
 });
 

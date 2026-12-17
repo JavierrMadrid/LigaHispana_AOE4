@@ -14,7 +14,6 @@ import {
   overlayEventKey,
   overlayEventView,
   overlayFocusBatch,
-  overlayMergeEvents,
   overlayNewEventViews,
   overlayNewObjetoEventos,
   overlayPollSince,
@@ -47,8 +46,8 @@ import {
  * | `classification` | `OverlayClasificacion[] \| null` | La fila pedida y sus vecinos, tal cual los publica `/clasificacion`. |
  * | `participants` | `ReadonlyMap<string, OverlayParticipante>` | Alias, país y avatar por id. Si `/participantes` falla, mapa vacío. |
  * | `objectives` | `ReadonlyMap<string, OverlayObjetivo>` | Catálogo por id. Si `/objetivos` falla, mapa vacío. |
- * | `events` | `Record<string, OverlayEventoObjetivo>` | Último evento por objetivo, fusionado con cada sondeo. |
- * | `recentEvents` | `OverlayEventView[]` | Hasta 3 hitos positivos, del más reciente al más antiguo; combina el feed inicial con lo nuevo. |
+ * | `events` | `Record<string, OverlayEventoObjetivo>` | Foto actual por objetivo; se sustituye entera con cada sondeo para poder retirar objetivos reseteados. |
+ * | `recentEvents` | `OverlayEventView[]` | Hasta 3 hitos positivos vigentes, del más reciente al más antiguo; combina el feed inicial con el mapa actual. |
  * | `queue` | `OverlayFocus[]` | Animaciones pendientes de las dos fuentes, en orden cronológico. |
  * | `currentFocus` | `OverlayFocus \| null` | `queue[0]`, o `null`. |
  * | `advanceQueue` | `() => void` | Desplaza la cola cuando termina la animación. |
@@ -110,31 +109,6 @@ export type OverlayData = {
   lastUpdatedAt: number | null;
 };
 
-/**
- * Fusiona varios mapas de eventos quedándose con el más reciente por objetivo.
- *
- * No se usa `overlayMergeEvents` porque aquí los dos mapas vienen de fuentes
- * distintas —el feed y la clasificación— y el que se lee después no es
- * necesariamente el más nuevo.
- */
-function newestEvents(
-  ...records: Readonly<Record<string, OverlayEventoObjetivo>>[]
-): Record<string, OverlayEventoObjetivo> {
-  const merged: Record<string, OverlayEventoObjetivo> = {};
-
-  for (const record of records) {
-    for (const [objetivoId, event] of Object.entries(record)) {
-      const previous = merged[objetivoId];
-
-      if (previous === undefined || Date.parse(event.fechahora) >= Date.parse(previous.fechahora)) {
-        merged[objetivoId] = event;
-      }
-    }
-  }
-
-  return merged;
-}
-
 /** Lee una lista JSON de una respuesta, o `[]` si no es una respuesta buena. */
 async function readList<T>(response: Response | null): Promise<T[]> {
   if (response === null || !response.ok) {
@@ -148,23 +122,6 @@ async function readList<T>(response: Response | null): Promise<T[]> {
   } catch {
     return [];
   }
-}
-
-/** El feed en forma de mapa, quedándose con lo más reciente de cada objetivo. */
-function feedRecord(
-  feed: readonly OverlayEventoObjetivoListado[],
-): Record<string, OverlayEventoObjetivo> {
-  const record: Record<string, OverlayEventoObjetivo> = {};
-
-  for (const event of feed) {
-    const previous = record[event.objetivo_id];
-
-    if (previous === undefined || Date.parse(event.fechahora) >= Date.parse(previous.fechahora)) {
-      record[event.objetivo_id] = event;
-    }
-  }
-
-  return record;
 }
 
 export function useOverlayData(profileId: string): OverlayData {
@@ -303,7 +260,7 @@ export function useOverlayData(profileId: string): OverlayData {
         }
 
         const requested = rows.find((row) => row.id === String(profileId));
-        const incoming = requested?.eventos_objetivos ?? {};
+        const incoming = requested?.eventos_objetivos ?? currentEvents;
         const newViews = overlayNewEventViews(seenKeys, incoming, localObjectives, QUEUE_LIMIT);
 
         for (const [objetivoId, event] of Object.entries(incoming)) {
@@ -317,7 +274,9 @@ export function useOverlayData(profileId: string): OverlayData {
         }
 
         lastSeenAt = overlayPollSince(lastSeenAt, incoming, response.headers.get("date"));
-        currentEvents = overlayMergeEvents(currentEvents, incoming);
+        // La clasificación devuelve la foto actual completa: se sustituye el mapa en
+        // vez de fusionar, para que un objetivo reseteado desaparezca de la tarjeta.
+        currentEvents = incoming;
 
         setEvents(currentEvents);
         setClassification(rows);
@@ -429,10 +388,9 @@ export function useOverlayData(profileId: string): OverlayData {
         }
 
         const requested = rows.find((row) => row.id === String(profileId));
-        const seedEvents = newestEvents(
-          feedRecord(feedList),
-          requested?.eventos_objetivos ?? {},
-        );
+        // El mapa actual manda: el feed histórico se conserva para `recentEvents`,
+        // pero no se reinyecta dentro del mapa (reintroduciría objetivos reseteados).
+        const seedEvents = requested?.eventos_objetivos ?? {};
 
         for (const [objetivoId, event] of Object.entries(seedEvents)) {
           seenKeys.add(overlayEventKey(objetivoId, event));

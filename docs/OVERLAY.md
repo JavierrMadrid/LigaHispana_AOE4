@@ -44,8 +44,8 @@ demás se pueden escribir a mano para OBS. Un valor desconocido cae al defecto e
 
 | Vista | Contenido |
 |---|---|
-| Ranking | El puesto, el nombre y los puntos del jugador y de sus vecinos: uno por arriba y otro por abajo; en un extremo, los dos del lado disponible. Junto al alias van los iconos de sus objetos activos, antes de los puntos: en rojo si porta una desventaja y en tono secundario si puede lanzarlo. Sin objetos la fila no cambia y el nombre sigue truncando. La fila propia va con filete y sombreado. |
-| Últimos objetivos | Hasta tres hitos recientes (solo `cumplido` y `progresado`, sin repetir objetivo). Los cumplidos llevan un tick; el progreso numérico (`2/3`, `8/8`) se mantiene en ambos casos. No hay etiquetas de «Cumplido» ni «Progreso». |
+| Ranking | El puesto, el nombre y los puntos del jugador y de sus vecinos: uno por arriba y otro por abajo; en un extremo, los dos del lado disponible. Junto al alias van los iconos de **todos** sus objetos activos, antes de los puntos: en rojo si la desventaja está activa (recibida o devuelta) y en verde si está pendiente de lanzar; el origen (`ganado` o `recibido`, que publica la API) permite distinguir si lo ganó o se lo lanzaron. Los objetos ganados pendientes de lanzar del mismo tipo y la misma desventaja se agrupan en un solo icono con un contador `×2`, `×3`…; los del mismo tipo con desventajas distintas salen en iconos separados. Las desventajas activas salen una a una. Si hay muchos iconos envuelven en varias líneas y la fila crece de alto. El texto accesible del icono describe el papel, el origen, la desventaja concreta y, en un grupo, el contador. Sin objetos la fila no cambia y el nombre sigue truncando. La fila propia va con filete y sombreado. |
+| Últimos objetivos | Hasta tres hitos recientes (solo `cumplido` y `progresado`, sin repetir objetivo) y **vigentes**: reflejan el estado actual del jugador, así que cuando una racha se rompe y su progreso vuelve a cero el hito viejo desaparece hasta que vuelva a avanzar. Los cumplidos llevan un tick; el progreso numérico (`2/3`, `8/8`) se mantiene en ambos casos. No hay etiquetas de «Cumplido» ni «Progreso». |
 | Animación | Cada evento que cobra (o deja de cobrar) tiene dos pasos: la ficha del objetivo y su recompensa. La ficha lleva icono, tick, nombre y descripción; las metas añaden el progreso (`3/3`) y los lideratos, «1º» («2º» si se pierde). La recompensa cambia la ventana a «Recompensa:» con lo que da el evento (+2 por una victoria, el premio de una meta); en un liderato avisa de que son temporales. Un liderato perdido cambia el tick por una X roja y la recompensa por «Pérdida:» con el importe en negativo y en rojo. El avance parcial de una meta no interrumpe. Con las dos secciones el cuerpo reserva 13 rem, así que la ventana no cambia de tamaño entre pasos; con una sola, la tarjeta se ajusta a su contenido y solo crece mientras dura el evento. |
 | Animación de objeto | Recibir, lanzar o que se lo devuelvan también se anima en dos pasos. La ficha lleva el antetítulo del sentido («Has recibido», «Has lanzado», «Se ha devuelto»), el glifo del objeto, su nombre, «Desventaja: …» (se omite si el catálogo ya no la conoce) y la línea del contrario («De Vortix», «Se aplica a Vortix», «Iba para Vortix»; «Premio del día» en un recibido sin contrario). La consecuencia cierra con una frase: las partidas no puntúan hasta cumplirla, ya no lo tiene y vuelven a puntuar, o la desventaja se queda y el objeto se pierde. Comparte la ventana de 13 rem y el mismo comportamiento al crecer con una sola sección. |
 
@@ -96,12 +96,21 @@ esquinas. En OBS se puede mover o recortar como cualquier fuente.
 
 | Aspecto | Comportamiento |
 |---|---|
-| Sondeo | Cada **30 s** contra `/api/v0`. |
+| Sondeo | Cada **30 s** contra `/api/v0`; cada respuesta de `/clasificacion` sustituye el mapa de objetivos por la foto actual completa. |
 | Recálculo del torneo | Al final de cada pasada del sincronizador que trae algo nuevo (una cada **1-3 min**); pedir más a menudo no adelanta el dato. |
 | Pestaña oculta | El sondeo se pausa y se reanuda al volver a la escena. |
 | Primera carga | Se siembra sin animar. |
+| Catálogo y participantes | Se refrescan cada 20 sondeos (≈ 10 min), no en cada uno. |
 | Fallo de red | Reintento con espera creciente (30, 60 y 120 s) conservando los últimos datos. |
 | Feed de objetos | Se pide en cada sondeo, en paralelo con la clasificación. Si falla, no hay eventos de objeto nuevos y el resto de la tarjeta no cambia. |
+
+## Pendiente de revisar
+
+- **Participante aprobado con el overlay ya abierto**: si se aprueba a alguien mientras el overlay
+  está abierto, su fila puede aparecer con el `profileId` en lugar del alias (y sin bandera ni avatar)
+  hasta el siguiente refresco de participantes (hasta ~10 min), porque el ranking cae al id cuando no
+  está en el mapa. Recargar el overlay lo resuelve. Revisar cómo refrescar los participantes al
+  detectar en la clasificación un id que no está en el mapa, para no tener que recargar.
 
 ## Estados y errores
 

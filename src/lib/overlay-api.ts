@@ -5,12 +5,20 @@ import { ObjectKind, ObjectiveProgressKind, PlayerStatus } from "@/generated/pri
 import { CIVILIZATION_DIRECTORY, civilizationFile, objectiveCivilization } from "@/lib/civs";
 import { db } from "@/lib/db";
 import { divisionFromRankLevel, subdivisionNumber } from "@/lib/divisions";
-import { readObjectBadges, type ObjectBadge, type ObjectBadgeRole } from "@/lib/object-badges";
+import {
+  readObjectBadges,
+  type ObjectBadge,
+  type ObjectBadgeOrigin,
+  type ObjectBadgeRole,
+} from "@/lib/object-badges";
 import { objectiveMaxProgress } from "@/lib/objective-progress";
 import {
   IMPARABLE_ID,
   OBJECTIVE_DEFINITIONS,
   VICTORIAS_ID,
+  effectiveObjectivePoints,
+  imparableDays,
+  objectiveDescription,
   objectiveRepeatable,
   type ObjectiveDefinition,
 } from "@/lib/objectives";
@@ -117,7 +125,8 @@ export type OverlayObjetivo = {
    * Puntos que otorga el objetivo con la regla activa.
    *
    * En `victorias` es el precio **por victoria** (`ruleset.pointsPerWin`), no un
-   * premio único: el objetivo se repite con cada victoria.
+   * premio único: el objetivo se repite con cada victoria. En `imparable` es el
+   * tope efectivo: los días de la ventana del torneo.
    */
   puntos: number;
   /**
@@ -125,8 +134,9 @@ export type OverlayObjetivo = {
    * unidad (metas y competiciones).
    *
    * `puntos` no sirve para esto: en `imparable` y los `maestro-<civ>` publica el
-   * tope (14 y 5), no lo que entra cada día o cada victoria. El overlay lo usa
-   * para la tarjeta de recompensa, que enseña lo que acaba de dar el evento.
+   * tope (los días de la ventana y 5), no lo que entra cada día o cada victoria. El
+   * overlay lo usa para la tarjeta de recompensa, que enseña lo que acaba de dar el
+   * evento.
    */
   puntos_por_unidad: number | null;
   /**
@@ -144,7 +154,7 @@ export type OverlayObjetivo = {
    * `subobjetivos`.
    *
    * El overlay la usa para componer las unidades del progreso («6 victorias»,
-   * «6/14 días»). Se publica como cadena y no como enum para que el contrato no
+   * «6/7 días»). Se publica como cadena y no como enum para que el contrato no
    * obligue a desplegar el overlay a la vez que el catálogo.
    */
   metrica: string;
@@ -153,8 +163,9 @@ export type OverlayObjetivo = {
    *
    * `null` en las **competiciones** (no se progresa hacia ellas, se poseen) y en
    * `victorias` (paga por unidad y no se completa nunca). En los logros con tope
-   * es su umbral y en `por-tierra-y-agua`, el tamaño del pool activo, que solo se
-   * conoce al calcular. Un `null` no es un cero: es "no hay tope".
+   * es su umbral —en `imparable`, los días de la ventana— y en `por-tierra-y-agua`,
+   * el tamaño del pool activo, que solo se conoce al calcular. Un `null` no es un
+   * cero: es "no hay tope".
    */
   max_progreso: number | null;
 };
@@ -258,6 +269,11 @@ export type OverlayObjetoActivo = {
   /** `lanzable` si todavía puede tirarlo; `desventaja` si lo porta pendiente. */
   rol: "lanzable" | "desventaja";
   /**
+   * De dónde le viene al portador actual: `ganado` si es el ganador original (lo
+   * tenga sin lanzar o se le haya devuelto) y `recibido` si se lo lanzaron.
+   */
+  origen: OverlayObjetoOrigen;
+  /**
    * Texto de la desventaja del catálogo, como en `/objetos`.
    *
    * `""` si el id guardado ya no está en el catálogo y también si el premio todavía
@@ -267,18 +283,28 @@ export type OverlayObjetoActivo = {
   desventaja: string;
 };
 
+/** El origen del objeto respecto a su portador actual, en los nombres del contrato. */
+export type OverlayObjetoOrigen = "ganado" | "recibido";
+
 /** Los dos papeles, del tipo interno al nombre del contrato. */
 const OVERLAY_OBJETO_ROL: Record<ObjectBadgeRole, OverlayObjetoActivo["rol"]> = {
   throwable: "lanzable",
   disadvantage: "desventaja",
 };
 
+/** Los dos orígenes, del tipo interno al nombre del contrato. */
+const OVERLAY_OBJETO_ORIGEN: Record<ObjectBadgeOrigin, OverlayObjetoOrigen> = {
+  won: "ganado",
+  received: "recibido",
+};
+
 /**
  * Los objetos activos de una fila → la forma pública de `objetos`.
  *
  * Puro y aparte de `overlayStanding` para poder probarlo sin base de datos. El
- * orden lo trae ya el mapeo interno (el del catálogo), así que aquí no se reordena
- * ni se deduplica nada. El texto sale de `objectPenaltyText()`, la misma resolución
+ * orden lo trae ya el mapeo interno (el del catálogo, con la desventaja antes que el
+ * lanzable cuando coinciden en tipo), así que aquí no se reordena ni se deduplica
+ * nada. El texto sale de `objectPenaltyText()`, la misma resolución
  * que usa el feed de eventos: una redacción nueva no reescribe el histórico y un id
  * que el catálogo ya no tiene no se inventa.
  */
@@ -288,6 +314,7 @@ export function overlayObjetosActivos(
   return objects.map((badge) => ({
     objeto: OVERLAY_OBJETO_ID[badge.kind],
     rol: OVERLAY_OBJETO_ROL[badge.role],
+    origen: OVERLAY_OBJETO_ORIGEN[badge.origin],
     desventaja: overlayPenaltyText(badge.kind, badge.penaltyId),
   }));
 }
@@ -343,6 +370,15 @@ export type OverlayProgressEventSource = {
   ownValue: number;
   otherValue: number | null;
   repetition: number | null;
+};
+
+/** Una fila de `ObjectiveProgressState`, sin el jugador ni la edición. */
+export type OverlayObjectiveStateSource = {
+  objectiveId: string;
+  value: number;
+  completed: boolean;
+  repetition: number | null;
+  updatedAt: Date;
 };
 
 /** Una fila de `ObjectAward` en lo que publica el feed de objetos (el premio del día). */
@@ -634,13 +670,17 @@ export function overlayObjectives(
     objetivos.push({
       id: definition.id,
       nombre: definition.label,
-      descripcion: definition.description,
+      descripcion: objectiveDescription(definition, ruleset),
       icono_url: objectiveIconUrl(definition.id, base),
-      puntos: objectivePoints(definition, ruleset),
+      puntos: effectiveObjectivePoints(definition, ruleset),
       puntos_por_unidad: objectivePointsPerUnit(definition, ruleset),
       volatil: definition.kind === "competition",
       repetible: objectiveRepeatable(definition.id),
-      max_progreso: objectiveMaxProgress(definition, mapPoolSize),
+      max_progreso: objectiveMaxProgress(
+        definition,
+        mapPoolSize,
+        imparableDays(ruleset.window),
+      ),
       metrica: definition.metric,
     });
   }
@@ -649,28 +689,12 @@ export function overlayObjectives(
 }
 
 /**
- * Puntos de un objetivo con la regla activa.
- *
- * `victorias` es la excepción y se resuelve **antes** que el override: paga
- * `ruleset.pointsPerWin` por victoria y su `points` del catálogo es documental,
- * así que un `ruleset.objectives["victorias"]` guardado a mano no puede abrir una
- * segunda verdad sobre lo que vale una victoria. El motor hace lo mismo.
- */
-function objectivePoints(definition: ObjectiveDefinition, ruleset: ScoringRuleset): number {
-  if (definition.id === VICTORIAS_ID) {
-    return ruleset.pointsPerWin;
-  }
-
-  return ruleset.objectives[definition.id] ?? definition.points;
-}
-
-/**
  * Lo que paga un objetivo **por unidad**, o `null` si cobra de una vez.
  *
  * Son los dos repartos variables del catálogo: `victorias` paga
  * `ruleset.pointsPerWin` por victoria, e `imparable` paga 1 por día (su `puntos`
- * es el tope, no el precio). Los `maestro-<civ>` traen su `pointsPerUnit` en la
- * definición. El motor cobra con estas mismas reglas.
+ * es el tope de días de la ventana, no el precio). Los `maestro-<civ>` traen su
+ * `pointsPerUnit` en la definición. El motor cobra con estas mismas reglas.
  */
 function objectivePointsPerUnit(
   definition: ObjectiveDefinition,
@@ -783,18 +807,229 @@ export function overlayEventoObjetivoListado(
 export function overlayEventosObjetivos(
   events: readonly OverlayProgressEventSource[],
   activeObjectiveIds: ReadonlySet<string>,
+  states: readonly OverlayObjectiveStateSource[],
 ): Record<string, OverlayEventoObjetivo> {
   const ordenados = events
     .filter((event) => activeObjectiveIds.has(event.objectiveId))
     .sort(compareProgressEvents);
 
-  const eventos: Record<string, OverlayEventoObjetivo> = {};
+  const ultimos: Record<string, OverlayEventoObjetivo> = {};
 
   for (const event of ordenados) {
-    eventos[event.objectiveId] = overlayEventoObjetivo(event);
+    ultimos[event.objectiveId] = overlayEventoObjetivo(event);
   }
 
-  return eventos;
+  return reconciliarEventosConEstado(ultimos, activeObjectiveIds, states);
+}
+
+/**
+ * La foto publicada de un objetivo tiene que ser coherente con el estado actual.
+ *
+ * El feed es append-only y una bajada de progreso no deja evento: si una racha se
+ * rompe, el último evento positivo de `imbatible` sigue diciendo 4 aunque su
+ * estado actual sea 0 y `ObjectiveProgressState` ya no tenga fila. Publicar ese
+ * evento viejo haría que el overlay pintara un progreso que ya no existe.
+ *
+ * Por eso se parte del último evento de cada objetivo y se reconcilia con el
+ * estado de la edición:
+ * - sin estado actual, un positivo histórico se descarta (el objetivo volvió a
+ *   cero o se apagó); un `perdido` de competición se conserva, porque la pérdida
+ *   sigue siendo cierta;
+ * - con estado actual, si el último evento ya coincide en progreso y repetición
+ *   (y su tipo no contradice el cumplimiento), se publica tal cual;
+ * - si no coincide, se publica un evento con los valores actuales, reutilizando
+ *   la `fechahora` del último evento para que su clave no cambie y no dispare una
+ *   animación falsa, o `state.updatedAt` si no había evento previo.
+ *
+ * El resultado se ordena por id para no depender del orden de las filas.
+ */
+function reconciliarEventosConEstado(
+  ultimos: Readonly<Record<string, OverlayEventoObjetivo>>,
+  activeObjectiveIds: ReadonlySet<string>,
+  states: readonly OverlayObjectiveStateSource[],
+): Record<string, OverlayEventoObjetivo> {
+  const estadoPorObjetivo = new Map<string, OverlayObjectiveStateSource>();
+
+  for (const state of states) {
+    if (activeObjectiveIds.has(state.objectiveId)) {
+      estadoPorObjetivo.set(state.objectiveId, state);
+    }
+  }
+
+  const ids = new Set([...Object.keys(ultimos), ...estadoPorObjetivo.keys()]);
+  const reconciliados: Record<string, OverlayEventoObjetivo> = {};
+
+  for (const id of [...ids].sort(compararIds)) {
+    const evento = ultimos[id];
+    const estado = estadoPorObjetivo.get(id);
+
+    if (estado === undefined) {
+      if (evento !== undefined && evento.tipo === "perdido") {
+        reconciliados[id] = evento;
+      }
+
+      continue;
+    }
+
+    if (evento !== undefined && eventoCoincideConEstado(evento, estado)) {
+      reconciliados[id] = evento;
+      continue;
+    }
+
+    const reconciliado = eventoDesdeEstado(estado, evento);
+
+    if (reconciliado !== null) {
+      reconciliados[id] = reconciliado;
+    }
+  }
+
+  return reconciliados;
+}
+
+/** ¿El último evento del feed ya describe el estado actual del objetivo? */
+function eventoCoincideConEstado(
+  evento: OverlayEventoObjetivo,
+  estado: OverlayObjectiveStateSource,
+): boolean {
+  if (evento.progreso.propio !== estado.value) {
+    return false;
+  }
+
+  if ((evento.repeticion ?? null) !== estado.repetition) {
+    return false;
+  }
+
+  if (estado.completed) {
+    return evento.tipo !== "perdido";
+  }
+
+  return evento.tipo !== "cumplido";
+}
+
+/**
+ * Un evento con los valores del estado actual.
+ *
+ * `tipo` es `cumplido` si el estado está completo y `progresado` si solo hay
+ * avance; un `perdido` previo se mantiene si la competición sigue sin poseerse,
+ * conservando el `ajeno` que ya se publicó. `repeticion` solo viaja si el estado
+ * la tiene (y nunca en un `perdido`, como manda el contrato).
+ */
+function eventoDesdeEstado(
+  estado: OverlayObjectiveStateSource,
+  previo: OverlayEventoObjetivo | undefined,
+): OverlayEventoObjetivo | null {
+  const tipo: OverlayEventoObjetivo["tipo"] = estado.completed
+    ? "cumplido"
+    : previo?.tipo === "perdido"
+      ? "perdido"
+      : "progresado";
+  const propio = estado.completed ? Math.max(1, estado.value) : estado.value;
+
+  if (tipo !== "perdido" && propio < 1) {
+    return null;
+  }
+
+  const evento: OverlayEventoObjetivo = {
+    tipo,
+    fechahora: previo?.fechahora ?? estado.updatedAt.toISOString(),
+    progreso: { propio: tipo === "perdido" ? Math.max(0, propio) : propio },
+  };
+
+  if (tipo === "perdido" && previo?.progreso.ajeno !== undefined) {
+    evento.progreso.ajeno = previo.progreso.ajeno;
+  }
+
+  if (tipo !== "perdido" && estado.repetition !== null) {
+    evento.repeticion = estado.repetition;
+  }
+
+  return evento;
+}
+
+/** Comparación de ids con `<`/`>` para no depender del locale. */
+function compararIds(a: string, b: string): number {
+  return a === b ? 0 : a < b ? -1 : 1;
+}
+
+/**
+ * La foto de `eventos_objetivos` de `/clasificacion`.
+ *
+ * `desde` se acepta por compatibilidad con los clientes que lo envían, pero se
+ * ignora: el mapa es siempre la **foto actual completa** del jugador, para que el
+ * overlay pueda retirar un objetivo que ya no tiene estado (una racha rota) en el
+ * siguiente sondeo. Un recorte por fecha dejaría el mapa viejo a medias.
+ */
+export function overlayEventosClasificacion(
+  events: readonly OverlayProgressEventSource[],
+  activeObjectiveIds: ReadonlySet<string>,
+  states: readonly OverlayObjectiveStateSource[],
+  desde: Date | null = null,
+): Record<string, OverlayEventoObjetivo> {
+  void desde;
+
+  return overlayEventosObjetivos(events, activeObjectiveIds, states);
+}
+
+/**
+ * Los ids activos que tienen fila en `ObjectiveProgressState`: los únicos cuyos
+ * eventos históricos positivos siguen siendo vigentes en `/eventos`.
+ */
+export function overlayObjetivosConEstado(
+  activeObjectiveIds: ReadonlySet<string>,
+  states: readonly Pick<OverlayObjectiveStateSource, "objectiveId">[],
+): Set<string> {
+  const vigentes = new Set<string>();
+
+  for (const state of states) {
+    if (activeObjectiveIds.has(state.objectiveId)) {
+      vigentes.add(state.objectiveId);
+    }
+  }
+
+  return vigentes;
+}
+
+/**
+ * Los últimos eventos positivos de un jugador → el feed de `/eventos`.
+ *
+ * Solo publica objetivos con estado actual vigente: si una racha se rompió y su
+ * estado desapareció, sus eventos positivos históricos ya no se celebran en el
+ * feed inicial. Ordena de más reciente a más antiguo (desempate por id ascendente)
+ * y recorta al límite pedido.
+ */
+export function overlayEventosPositivos(
+  events: readonly OverlayProgressEventSource[],
+  allowedObjectiveIds: ReadonlySet<string>,
+  limit: number,
+): OverlayEventoObjetivoListado[] {
+  return [...events]
+    .filter(
+      (event) =>
+        allowedObjectiveIds.has(event.objectiveId) &&
+        (event.kind === ObjectiveProgressKind.CUMPLIDO ||
+          event.kind === ObjectiveProgressKind.PROGRESADO),
+    )
+    .sort(compareProgressEventsDesc)
+    .slice(0, Math.max(0, limit))
+    .map(overlayEventoObjetivoListado);
+}
+
+/** Orden descendente del feed: instante y, a igualdad, id de objetivo ascendente. */
+function compareProgressEventsDesc(
+  a: OverlayProgressEventSource,
+  b: OverlayProgressEventSource,
+): number {
+  const at = b.at.getTime() - a.at.getTime();
+
+  if (at !== 0) {
+    return at;
+  }
+
+  if (a.objectiveId === b.objectiveId) {
+    return 0;
+  }
+
+  return a.objectiveId < b.objectiveId ? -1 : 1;
 }
 
 /** Orden del feed: por instante y, a igualdad, por id de objetivo. */
@@ -1170,15 +1405,19 @@ async function previousRuleSetVersion(): Promise<number | null> {
  * ## Las consultas
  *
  * Primero la fila (no se puede pedir la ventana sin saber su puesto) y después, en
- * paralelo, los dos vecinos y el feed del jugador:
+ * paralelo, los dos vecinos, el feed del jugador y su estado actual de progreso:
  *
  * - los vecinos son `rank` menor y mayor con desempate por `profileId`, que es el
  *   mismo orden de presentación que publica la web; se piden dos de cada lado
  *   porque el borde de la tabla necesita dos;
- * - el feed se filtra por la edición activa (`windowBounds`) y, si llega `desde`,
- *   por instante: el overlay que se reconecta pide solo lo nuevo. Sin `desde` trae
- *   la edición entera y el mapeador se queda con el último evento de cada objetivo,
- *   así que el resultado es el mismo estado con menos historia.
+ * - el feed se filtra por la edición activa (`windowBounds`), sin recortar por
+ *   `desde`: la respuesta es siempre la foto actual completa. El mapeador se queda
+ *   con el último evento de cada objetivo y lo reconcilia con
+ *   `ObjectiveProgressState`, así que un objetivo que volvió a cero (una racha
+ *   rota) desaparece del mapa en vez de publicar su último positivo viejo;
+ * - el estado actual se lee de `ObjectiveProgressState` para el jugador y la
+ *   edición activa: es lo que decide qué objetivos siguen vigentes y qué valores
+ *   actuales publicar.
  *
  * Los eventos se recortan al catálogo activo antes de mapear, y el ruleset se lee
  * una sola vez para todo: el mismo documento da los puntos del reparto, los
@@ -1215,7 +1454,7 @@ export async function loadOverlayClassification(
 
   const editionFrom = windowBounds(ruleset.window).from;
 
-  const [above, below, events] = await Promise.all([
+  const [above, below, events, states] = await Promise.all([
     db.playerScore.findMany({
       where: {
         ruleSetVersion: version.ruleSetVersion,
@@ -1246,7 +1485,6 @@ export async function loadOverlayClassification(
       where: {
         playerId: row.player.id,
         editionFrom,
-        ...(desde === null ? {} : { at: { gte: desde } }),
       },
       select: {
         objectiveId: true,
@@ -1258,6 +1496,19 @@ export async function loadOverlayClassification(
       },
       orderBy: [{ at: "asc" }, { objectiveId: "asc" }],
     }),
+    db.objectiveProgressState.findMany({
+      where: {
+        playerId: row.player.id,
+        editionFrom,
+      },
+      select: {
+        objectiveId: true,
+        value: true,
+        completed: true,
+        repetition: true,
+        updatedAt: true,
+      },
+    }),
   ]);
 
   const lookup = objectiveLookup(ruleset);
@@ -1267,7 +1518,7 @@ export async function loadOverlayClassification(
   // pedida y sus cuatro vecinos. Va después porque necesita sus `Player.id`.
   const objects = await readObjectBadges([row, ...above, ...below].map((fila) => fila.player.id));
 
-  const eventos = overlayEventosObjetivos(events, activeIds);
+  const eventos = overlayEventosClasificacion(events, activeIds, states, desde);
   const requested = overlayStanding(row, lookup, eventos, objects.get(row.player.id));
   const arriba = above.map((fila) => overlayStanding(fila, lookup, {}, objects.get(fila.player.id)));
   const abajo = below.map((fila) => overlayStanding(fila, lookup, {}, objects.get(fila.player.id)));
@@ -1281,9 +1532,12 @@ export async function loadOverlayClassification(
  *
  * Es lo que el overlay usa para "ha cumplido esto" y para las animaciones: solo
  * `CUMPLIDO` y `PROGRESADO`, porque un `PERDIDO` no se celebra. Se filtra por la
- * edición activa (`windowBounds`), por los objetivos que siguen activos y por el
- * jugador, y se ordena y recorta en la **base** con `take`: el overlay pide 3 por
- * defecto y no tiene por qué paginar una historia que no va a pintar entera.
+ * edición activa (`windowBounds`), por los objetivos que siguen activos, por los
+ * que tienen **estado actual vigente** en `ObjectiveProgressState` y por el
+ * jugador. Un objetivo reseteado a cero (una racha rota) no reinyecta sus eventos
+ * positivos viejos en el feed inicial. Se ordena y recorta en la **base** con
+ * `take`: el overlay pide 3 por defecto y no tiene por qué paginar una historia
+ * que no va a pintar entera.
  *
  * El desempate por `objectiveId` ascendente da un orden estable a los eventos del
  * mismo instante (la siembra de un recálculo escribe varios a la vez), el mismo
@@ -1312,12 +1566,22 @@ export async function loadOverlayEvents(
   const editionFrom = windowBounds(ruleset.window).from;
   const activeIds = activeObjectiveIds(ruleset);
 
+  const states = await db.objectiveProgressState.findMany({
+    where: { playerId: player.id, editionFrom },
+    select: { objectiveId: true },
+  });
+  const allowedIds = overlayObjetivosConEstado(activeIds, states);
+
+  if (allowedIds.size === 0) {
+    return [];
+  }
+
   const events = await db.objectiveProgressEvent.findMany({
     where: {
       playerId: player.id,
       editionFrom,
       kind: { in: [ObjectiveProgressKind.CUMPLIDO, ObjectiveProgressKind.PROGRESADO] },
-      objectiveId: { in: [...activeIds] },
+      objectiveId: { in: [...allowedIds] },
     },
     select: {
       objectiveId: true,
@@ -1331,7 +1595,7 @@ export async function loadOverlayEvents(
     take: limite,
   });
 
-  return events.map(overlayEventoObjetivoListado);
+  return overlayEventosPositivos(events, allowedIds, limite);
 }
 
 /**
