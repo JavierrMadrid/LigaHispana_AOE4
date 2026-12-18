@@ -6,6 +6,7 @@ import {
   autoFulfillObjectAwards,
   compareObjectThrowTargets,
   fulfillObject,
+  grantObjectAwardManually,
   readObjectThrowBlockersForAdmin,
   revokeObjectAwardsFromStreamExcluded,
   throwObject,
@@ -986,5 +987,186 @@ describe("revokeObjectAwardsFromStreamExcluded", () => {
     expect(state.awards.find((award) => award.id === "award-inconsistente")).toBeDefined();
     expect(state.awards.find((award) => award.id === "award-cerrado")).toBeDefined();
     expect(state.awards.find((award) => award.id === "award-fuera")).toBeDefined();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Alta manual por rendición: protección por falta de directo (Tarea 3)         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Reloj posterior a la partida de ejemplo: `grantObjectAwardManually()` rechaza
+ * partidas todavía no empezadas, y la ventana del ruleset por defecto (que el
+ * cliente falso deja leer de `Setting`, devolviendo `null` para la clave
+ * `scoring.ruleset`) va del 2026-09-15 al 2026-10-15.
+ */
+const MANUAL_NOW = new Date("2026-10-01T12:00:00.000Z");
+
+/**
+ * Partida ganada por rendición y clasificatoria por lo demás: jugador aprobado,
+ * victoria, motivo de rendición, dentro de la ventana del ruleset por defecto,
+ * sin revertir ni excluir. `streamVerified` es lo que varía por test.
+ */
+type ManualGrantMatch = {
+  id: string;
+  gameId: string;
+  playerId: string;
+  mode: string;
+  result: string;
+  winReason: string;
+  startedAt: Date;
+  finishedAt: Date;
+  revertedAt: Date | null;
+  excludedByAwardId: string | null;
+  streamExcludedAt: Date | null;
+  streamVerified: boolean | null;
+  rawJson: unknown;
+};
+
+function makeManualGrantMatch(overrides: Partial<ManualGrantMatch> = {}): ManualGrantMatch {
+  return {
+    id: "m-rendicion",
+    gameId: "game-rendicion",
+    playerId: "ganador",
+    mode: "rm_solo",
+    result: "WIN",
+    winReason: "Surrender",
+    startedAt: new Date("2026-10-01T10:00:00.000Z"),
+    finishedAt: new Date("2026-10-01T10:45:00.000Z"),
+    revertedAt: null,
+    excludedByAwardId: null,
+    streamExcludedAt: null,
+    streamVerified: true,
+    rawJson: null,
+    ...overrides,
+  };
+}
+
+/**
+ * Cliente falso para el alta manual, siguiendo el patrón de los clientes de
+ * arriba: `setting.findUnique` simula `Setting["edition.config"]` con
+ * `objectsEnabled` y `streamingRequired` (el mismo mecanismo con el que
+ * `readEditionConfig()` lee la configuración); las demás claves de `Setting`
+ * devuelven `null`, así que el ruleset y los cortes salen de sus valores por
+ * defecto. La partida se devuelve con su jugador aprobado anidado, y los
+ * premios creados se registran en `state.createdAwards`.
+ */
+function fakeManualGrantClient(input: {
+  matches?: ManualGrantMatch[];
+  objectsEnabled?: boolean;
+  streamingRequired?: boolean;
+}) {
+  const matches = (input.matches ?? [makeManualGrantMatch()]).map((match) => ({ ...match }));
+  const createdAwards: Array<Record<string, unknown>> = [];
+
+  const client = {
+    setting: {
+      findUnique: async ({ where }: { where: { key: string } }) => {
+        if (where.key === "edition.config") {
+          return {
+            key: where.key,
+            value: {
+              version: 1,
+              objectsEnabled: input.objectsEnabled ?? true,
+              streamingRequired: input.streamingRequired ?? false,
+            },
+          };
+        }
+        return null;
+      },
+    },
+    match: {
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const match = matches.find((item) => item.id === where.id);
+        if (match === undefined) return null;
+        return {
+          ...match,
+          player: {
+            status: "APPROVED",
+            profileId: 1234,
+            registeredAt: new Date("2026-09-01T00:00:00.000Z"),
+          },
+        };
+      },
+    },
+    objectAward: {
+      findUnique: async () => null,
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: `award-creado-${createdAwards.length + 1}`, ...data };
+        createdAwards.push(row);
+        return row;
+      },
+    },
+  };
+
+  return {
+    state: { matches, createdAwards },
+    client: client as unknown as ObjectAwardsClient,
+  };
+}
+
+describe("grantObjectAwardManually", () => {
+  it("rechaza la partida sin evidencia de directo verificada cuando la edición exige retransmisión, con el mensaje exacto y sin crear el premio", async () => {
+    const { client, state } = fakeManualGrantClient({
+      streamingRequired: true,
+      matches: [makeManualGrantMatch({ streamVerified: false })],
+    });
+
+    const error = await grantObjectAwardManually(
+      { kind: ObjectKind.RELIQUIA, matchId: "m-rendicion" },
+      { client, now: MANUAL_NOW, random: () => 0.5 },
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(
+      "La partida no tiene evidencia de directo verificada y esta edición exige retransmisión: no se puede otorgar el objeto.",
+    );
+    expect(state.createdAwards).toHaveLength(0);
+  });
+
+  it("con la retransmisión no exigida, una partida vieja con streamVerified false no bloquea el alta", async () => {
+    const { client, state } = fakeManualGrantClient({
+      streamingRequired: false,
+      matches: [makeManualGrantMatch({ streamVerified: false })],
+    });
+
+    const award = await grantObjectAwardManually(
+      { kind: ObjectKind.RELIQUIA, matchId: "m-rendicion" },
+      { client, now: MANUAL_NOW, random: () => 0.5 },
+    );
+
+    expect(award.winnerMatchId).toBe("m-rendicion");
+    expect(award.winnerId).toBe("ganador");
+    expect(state.createdAwards).toHaveLength(1);
+  });
+
+  it("con retransmisión exigida, una partida sin comprobar (streamVerified null) sigue el flujo normal", async () => {
+    const { client, state } = fakeManualGrantClient({
+      streamingRequired: true,
+      matches: [makeManualGrantMatch({ streamVerified: null })],
+    });
+
+    const award = await grantObjectAwardManually(
+      { kind: ObjectKind.MONUMENTO, matchId: "m-rendicion" },
+      { client, now: MANUAL_NOW, random: () => 0.5 },
+    );
+
+    expect(award.winnerMatchId).toBe("m-rendicion");
+    expect(state.createdAwards).toHaveLength(1);
+  });
+
+  it("con retransmisión exigida, una partida con el directo verificado sigue el flujo normal", async () => {
+    const { client, state } = fakeManualGrantClient({
+      streamingRequired: true,
+      matches: [makeManualGrantMatch({ streamVerified: true })],
+    });
+
+    const award = await grantObjectAwardManually(
+      { kind: ObjectKind.RELIQUIA, matchId: "m-rendicion" },
+      { client, now: MANUAL_NOW, random: () => 0.5 },
+    );
+
+    expect(award.winnerMatchId).toBe("m-rendicion");
+    expect(state.createdAwards).toHaveLength(1);
   });
 });

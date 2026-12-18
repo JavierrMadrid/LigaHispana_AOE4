@@ -417,7 +417,8 @@ export type GrantObjectAwardManuallyOptions = {
  * se valida aquí porque el resumen de AoE4World no trae ese estado; lo que sí se
  * valida es que la partida exista, sea de un aprobado, sea una victoria por rendición
  * y sea clasificatoria de la edición actual (con `countsAsRanked()` y el ruleset
- * vigente).
+ * vigente). Si la edición exige retransmisión (`streamingRequired`), también se exige
+ * que la partida no tenga el directo marcado como no verificado.
  *
  * Deriva todo de la partida: `day` es la medianoche UTC de `startedAt` y el ganador
  * es el jugador de la fila. El premio nace como cualquier otro, con `holderId =
@@ -435,7 +436,11 @@ export async function grantObjectAwardManually(
   const now = options.now ?? new Date();
   const { kind, matchId } = input;
 
-  if (!(await isObjectsModeEnabled(client))) {
+  // Una sola lectura de la configuración: la puerta del modo de objetos y la
+  // exigencia de retransmisión salen del mismo documento.
+  const config = await readEditionConfig(client);
+
+  if (!config.objectsEnabled) {
     throw new Error("El modo de objetos está desactivado en esta edición.");
   }
 
@@ -460,6 +465,7 @@ export async function grantObjectAwardManually(
       revertedAt: true,
       excludedByAwardId: true,
       streamExcludedAt: true,
+      streamVerified: true,
       rawJson: true,
       player: {
         select: { status: true, profileId: true, registeredAt: true },
@@ -516,6 +522,14 @@ export async function grantObjectAwardManually(
 
   if (!countsAsCurrentEdition) {
     throw new Error("La partida no es clasificatoria de la edición actual.");
+  }
+
+  // Solo bloquea con la retransmisión exigida: un `streamVerified === false` de una
+  // edición anterior no debe impedir el alta si la edición actual no pide directo.
+  if (config.streamingRequired && match.streamVerified === false) {
+    throw new Error(
+      "La partida no tiene evidencia de directo verificada y esta edición exige retransmisión: no se puede otorgar el objeto.",
+    );
   }
 
   const day = objectDay(match.startedAt);
