@@ -880,6 +880,7 @@ describe("shouldRecomputeScores", () => {
     matchesChanged: 0,
     summariesFetched: 0,
     objectAwardsCreated: 0,
+    objectAwardsRevoked: 0,
     objectMatchesBlocked: 0,
     objectAwardsFulfilled: 0,
     streamMatchesExcluded: 0,
@@ -919,6 +920,16 @@ describe("shouldRecomputeScores", () => {
 
   it("un premio de objeto nuevo fuerza el recálculo", () => {
     expect(shouldRecomputeScores({ ...LIMPIO, objectAwardsCreated: 1 })).toBe(true);
+  });
+
+  it("un premio de objeto revocado por falta de directo fuerza el recálculo", () => {
+    // Quitar el premio cambia lo que puntúa igual que crearlo: sin este motivo, la
+    // clasificación publicada seguiría contando lo que el objeto ya no otorga.
+    expect(shouldRecomputeScores({ ...LIMPIO, objectAwardsRevoked: 1 })).toBe(true);
+  });
+
+  it("sin premios de objeto revocados la señal no decide", () => {
+    expect(shouldRecomputeScores({ ...LIMPIO, objectAwardsRevoked: 0 })).toBe(false);
   });
 
   it("una partida excluida por una desventaja pendiente fuerza el recálculo", () => {

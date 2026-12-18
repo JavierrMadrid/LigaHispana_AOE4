@@ -1263,7 +1263,9 @@ ni avisa.
   huecos que cruzan el inicio de la partida contados solo desde que esta empezó. La primera muestra en
   directo cubre desde el inicio de la sesión cuando la plataforma lo publica (Twitch y YouTube; Kick
   cuando lo trae). La partida excluida
-  no puntúa ni da objetivos y no genera ninguna alerta. Esto evita además que el primer despliegue
+  no puntúa ni da objetivos ni otorga objetos, y no genera ninguna alerta (ver
+  [Objetos utilizables](#objetos-utilizables) para la revocación de los premios que ya
+  estuvieran dados). Esto evita además que el primer despliegue
   marque de golpe todo el histórico.
 - **Revisión manual.** El admin puede marcar una partida como emitida con un VOD desde la Server
   Action `verifyMatchStream` (enlace `http(s)`): escribe `streamVerified = true`, el enlace y el
@@ -1316,11 +1318,17 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
 
 | Paso | Cuándo | Qué hace |
 |---|---|---|
+| `revokeObjectAwardsFromStreamExcluded()` | Cada pasada, con la evidencia de directo y **antes** de crear premios | Elimina los premios de partidas excluidas por falta de directo (`Match.streamExcludedAt`) que nunca se lanzaron y deja para revisión manual los que ya se lanzaron. Solo se ejecuta con `edition.streamingRequired`; con el modo de objetos apagado no hace nada |
 | `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea los premios que falten por tipo, día UTC y jugador (sin desventaja activa: `heldSince = null`) y sortea la desventaja. Recorre toda la ventana de la edición: reparte retroactivamente los premios que falten sin tocar los existentes |
 | `applyObjectBlocks()` | Acto seguido | Marca `Match.excludedByAwardId` en las partidas de la ventana con desventaja activa (`heldSince` informado y `exitedAt` a `null`); un premio ganado sin lanzar no marca nada |
 | `autoFulfillObjectAwards()` | Acto seguido, antes de decidir el recálculo | Cierra el premio con desventaja activa cuya primera partida posterior cumple la desventaja con los hechos del resumen; un ganado sin lanzar no se revisa |
 | Privados del premio | Tras el aviso a `#objetos` | Manda al portador el objeto, la desventaja y el comando, y deja su estado en `ObjectNotice` |
 
+- **La evidencia de directo va antes que los objetos.** Con la retransmisión obligatoria,
+  la pasada resuelve `captureMatchStreamEvidence()` (que puede marcar `streamExcludedAt`)
+  antes de crear premios, así que una partida que esa misma pasada queda excluida por
+  falta de directo no da objeto. Las candidatas salen de `rankedMatchSql()`, que ya
+  descarta las excluidas.
 - **El orden importa.** El cumplimiento va **después** de marcar las ventanas (lee las
   partidas excluidas, que son las candidatas) y **después** del resumen de partida
   (necesita los hechos de la misma pasada). Si cierra algo, fuerza el recálculo:
@@ -1342,12 +1350,47 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
   con `holderId = winnerId` y `heldSince = null` (ganar no aplica la desventaja),
   avisa por `#objetos` y por privado y recalcula como el worker; `applyObjectBlocks()`
   no marca nada hasta que se lance. Si ese jugador ya tiene ese `(tipo, día UTC)`, el
-  servicio lo rechaza (otro jugador sí puede recibir ese mismo tipo ese día).
+  servicio lo rechaza (otro jugador sí puede recibir ese mismo tipo ese día). Con la
+  retransmisión obligatoria, la partida tiene que tener el directo verificado: un
+  `streamVerified === false` la rechaza; con el interruptor apagado, un `false` viejo
+  no bloquea.
 - **Dónde mirar**: `objectsFulfilled` y `objectsBlocked` en el resumen de `npm run sync`
   y en `Setting["sync.lastRun"]`, y los avisos `[sync] Objetos: … desventaja(s)
   cumplida(s) con el summary` y `… privado(s) de premio enviado(s)`. Un fallo de
   cualquiera de los pasos de escritura va a `objectsError` y **no** mueve
-  `lastSuccessAt`; el de un privado se queda en su `ObjectNotice`.
+  `lastSuccessAt`; el de un privado se queda en su `ObjectNotice`. La revocación no
+  tiene contador propio en el resumen: se ve en `[sync] Objetos: N premio(s)
+  revocado(s) por partida sin directo`, con los ids que quedan para revisión manual.
+
+### Limpieza puntual de premios sin directo
+
+`npm run revoke:stream-excluded-objects` (`scripts/revoke-stream-excluded-objects.ts`)
+ejecuta `revokeObjectAwardsFromStreamExcluded()` **una vez** sobre la base real:
+
+```text
+npm run revoke:stream-excluded-objects
+```
+
+- **Para qué sirve.** El worker ya se autocorrige en cada pasada mientras la
+  retransmisión obligatoria esté activa, así que este script no es rutina: es la
+  limpieza de después de desplegar el fix, para no esperar a la primera pasada del
+  cron ni dejar los premios de partidas sin directo contando en la clasificación. Lo
+  decide la organización; ejecutarlo antes del despliegue no aporta nada.
+- **Qué hace con cada premio.** Los que **nunca se lanzaron** (sin `ObjectThrow` y con
+  `heldSince` a `null`) se **borran**: no había desventaja activa que deshacer ni
+  partidas que desbloquear. Los que **ya se lanzaron** (o tienen `heldSince` sin
+  lanzamientos, un estado inconsistente) **no se tocan**: borrarlos dejaría partidas
+  marcadas sin la fila que lo explica. Con el modo de objetos apagado no borra nada.
+- **Es idempotente.** Lo revocado desaparece y lo marcado se vuelve a marcar en cada
+  ejecución hasta que el admin lo resuelva, así que repetirlo no cambia nada.
+- **Escribe en la base.** No hay `--dry-run`: lo que imprime es lo que ya ha hecho.
+  Necesita el `DATABASE_URL` del entorno; la entrada de `package.json` pone el cargador
+  de Prisma y la condición `react-server` que el módulo necesita.
+- **Salida.** El número de premios revocados y, si los hay, el aviso con los `id` de los
+  que requieren **revisión manual**, uno por línea. Esos premios siguen abiertos y se
+  revisan en `/admin/objetos`, en su tarjeta de **pendientes**: el admin decide si la
+  desventaja se da por cumplida con una partida (`fulfillObjectAction`) o si se deja
+  pendiente, con el mismo veredicto por partida que el resto de los objetos.
 
 ## Comando `/lanzar-objeto`
 

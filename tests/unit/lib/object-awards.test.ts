@@ -6,7 +6,9 @@ import {
   autoFulfillObjectAwards,
   compareObjectThrowTargets,
   fulfillObject,
+  grantObjectAwardManually,
   readObjectThrowBlockersForAdmin,
+  revokeObjectAwardsFromStreamExcluded,
   throwObject,
   type ObjectAwardsClient,
 } from "@/lib/object-awards";
@@ -646,5 +648,525 @@ describe("throwObject y la nueva semántica de la desventaja", () => {
 
     expect(result.checked).toBe(0);
     expect(result.fulfilled).toBe(0);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Revocación de premios sobre partidas excluidas por falta de directo         */
+/* -------------------------------------------------------------------------- */
+
+type RevocationMatch = FakeMatch & { streamExcludedAt: Date | null };
+
+function makeRevocationMatch(
+  overrides: Partial<RevocationMatch> & { id: string; playerId: string; startedAt: Date },
+): RevocationMatch {
+  return {
+    gameId: overrides.id,
+    excludedByAwardId: null,
+    result: "WIN",
+    durationSeconds: 900,
+    winReason: "Conquest",
+    summaryObjectFacts: null,
+    streamExcludedAt: null,
+    ...overrides,
+  };
+}
+
+/**
+ * Cliente falso para la revocación: como el archivo no tiene factoria que soporte
+ * `streamExcludedAt` ni `delete`, este cliente registers los borrados en
+ * `state.deletedAwards` y deja consultar los lanzamientos de cada premio por id.
+ */
+function fakeRevocationClient(input: {
+  awards: FakeAward[];
+  matches?: RevocationMatch[];
+  throws?: FakeThrow[];
+  objectsEnabled?: boolean;
+}) {
+  const awards = input.awards.map((award) => ({ ...award }));
+  const matches = (input.matches ?? []).map((match) => ({ ...match }));
+  const throws = (input.throws ?? []).map((row) => ({ ...row }));
+  const deletedAwards: string[] = [];
+  const objectsEnabled = input.objectsEnabled ?? true;
+
+  const cloneAward = (award: FakeAward) => ({
+    ...award,
+    throws: throws.filter((row) => row.awardId === award.id).map((row) => ({ ...row })),
+  });
+
+  const client = {
+    setting: {
+      findUnique: async ({ where }: { where: { key: string } }) =>
+        where.key === "edition.config"
+          ? { key: where.key, value: { version: 1, objectsEnabled } }
+          : null,
+    },
+    match: {
+      findMany: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        const streamExcludedAt = where.streamExcludedAt as { not?: unknown } | null | undefined;
+        return matches
+          .filter((match) => {
+            if (streamExcludedAt === undefined) return true;
+            if (streamExcludedAt === null) return match.streamExcludedAt === null;
+            if (
+              streamExcludedAt !== null &&
+              typeof streamExcludedAt === "object" &&
+              streamExcludedAt.not === null
+            ) {
+              return match.streamExcludedAt !== null;
+            }
+            return true;
+          })
+          .map((match) => ({ ...match }));
+      },
+    },
+    objectAward: {
+      findMany: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        const winnerMatchId = where.winnerMatchId as string | { in: string[] } | undefined;
+        const exitedAt = where.exitedAt as unknown;
+        let found = awards;
+        if (typeof winnerMatchId === "string") {
+          found = found.filter((award) => award.winnerMatchId === winnerMatchId);
+        } else if (
+          winnerMatchId !== undefined &&
+          winnerMatchId !== null &&
+          Array.isArray(winnerMatchId.in)
+        ) {
+          found = found.filter((award) => winnerMatchId.in.includes(award.winnerMatchId));
+        }
+        // `exitedAt: null` es el filtro de "solo abiertos" de la revocación: los
+        // premios ya cerrados no entran en la consulta.
+        if (exitedAt === null) {
+          found = found.filter((award) => award.exitedAt === null);
+        }
+        return found.map(cloneAward);
+      },
+      findUnique: async ({ where }: { where: { id?: string } }) => {
+        const award = awards.find((item) => item.id === where.id);
+        return award === undefined ? null : cloneAward(award);
+      },
+      delete: async ({ where }: { where: { id: string } }) => {
+        const index = awards.findIndex((item) => item.id === where.id);
+        if (index === -1) throw new Error("award not found");
+        const [removed] = awards.splice(index, 1);
+        deletedAwards.push(removed.id);
+        return cloneAward(removed);
+      },
+    },
+    objectThrow: {
+      findMany: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        const awardId = where.awardId as string | { in: string[] } | undefined;
+        if (typeof awardId === "string") {
+          return throws.filter((row) => row.awardId === awardId).map((row) => ({ ...row }));
+        }
+        if (awardId !== undefined && awardId !== null && Array.isArray(awardId.in)) {
+          return throws.filter((row) => awardId.in.includes(row.awardId)).map((row) => ({ ...row }));
+        }
+        return [];
+      },
+      findFirst: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        if (typeof where.awardId === "string") {
+          const row = throws.find((item) => item.awardId === where.awardId);
+          return row === undefined ? null : { ...row };
+        }
+        return null;
+      },
+      count: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        if (typeof where.awardId === "string") {
+          return throws.filter((row) => row.awardId === where.awardId).length;
+        }
+        return throws.length;
+      },
+    },
+    $transaction: async (
+      operations: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>),
+    ) =>
+      Array.isArray(operations)
+        ? Promise.all(operations)
+        : operations(client),
+  };
+
+  return {
+    state: { awards, matches, throws, deletedAwards },
+    client: client as unknown as ObjectAwardsClient,
+  };
+}
+
+describe("revokeObjectAwardsFromStreamExcluded", () => {
+  it("elimina el premio sin lanzamientos sobre una partida excluida y lo cuenta como revocado", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida" })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 1, flagged: [] });
+    expect(state.deletedAwards).toEqual(["award-1"]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeUndefined();
+  });
+
+  it("no elimina el premio con lanzamientos sobre una partida excluida y lo marca para revision", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida" })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+      throws: [
+        {
+          id: "throw-1",
+          awardId: "award-1",
+          fromId: "ganador",
+          toId: "objetivo",
+          at: OLD,
+          roll: 0.5,
+          returned: false,
+        },
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: ["award-1"] });
+    expect(state.deletedAwards).toEqual([]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeDefined();
+  });
+
+  it("no elimina el premio inconsistente con heldSince informado y sin lanzamientos", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida", heldSince: OLD })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: ["award-1"] });
+    expect(state.deletedAwards).toEqual([]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeDefined();
+  });
+
+  it("no toca el premio cuya partida ganadora no esta excluida", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-normal" })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-normal",
+          playerId: "ganador",
+          startedAt: OLD,
+        }),
+        makeRevocationMatch({
+          id: "m-excluida-otro",
+          playerId: "objetivo",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: [] });
+    expect(state.deletedAwards).toEqual([]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeDefined();
+  });
+
+  it("no toca el premio ya cerrado sobre una partida excluida", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida", exitedAt: OLD })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: [] });
+    expect(state.deletedAwards).toEqual([]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeDefined();
+  });
+
+  it("con el modo de objetos apagado no hace nada y devuelve ceros", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida" })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+      objectsEnabled: false,
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: [] });
+    expect(state.deletedAwards).toEqual([]);
+  });
+
+  it("revoca y marca en una sola pasada cuando hay premios mezclados", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [
+        makeAward({ id: "award-revocable", winnerMatchId: "m-excluida-1" }),
+        makeAward({ id: "award-lanzado", winnerMatchId: "m-excluida-1" }),
+        makeAward({ id: "award-inconsistente", winnerMatchId: "m-excluida-2", heldSince: OLD }),
+        makeAward({ id: "award-cerrado", winnerMatchId: "m-excluida-2", exitedAt: OLD }),
+        makeAward({ id: "award-fuera", winnerMatchId: "m-normal" }),
+      ],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida-1",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+        makeRevocationMatch({
+          id: "m-excluida-2",
+          playerId: "objetivo",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+        makeRevocationMatch({
+          id: "m-normal",
+          playerId: "portador",
+          startedAt: OLD,
+        }),
+      ],
+      throws: [
+        {
+          id: "throw-1",
+          awardId: "award-lanzado",
+          fromId: "ganador",
+          toId: "objetivo",
+          at: OLD,
+          roll: 0.5,
+          returned: false,
+        },
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result.revoked).toBe(1);
+    expect(result.flagged).toHaveLength(2);
+    expect(result.flagged).toEqual(
+      expect.arrayContaining(["award-lanzado", "award-inconsistente"]),
+    );
+    expect(state.deletedAwards).toEqual(["award-revocable"]);
+    expect(state.awards.find((award) => award.id === "award-lanzado")).toBeDefined();
+    expect(state.awards.find((award) => award.id === "award-inconsistente")).toBeDefined();
+    expect(state.awards.find((award) => award.id === "award-cerrado")).toBeDefined();
+    expect(state.awards.find((award) => award.id === "award-fuera")).toBeDefined();
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Alta manual por rendición: protección por falta de directo (Tarea 3)         */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Reloj posterior a la partida de ejemplo: `grantObjectAwardManually()` rechaza
+ * partidas todavía no empezadas, y la ventana del ruleset por defecto (que el
+ * cliente falso deja leer de `Setting`, devolviendo `null` para la clave
+ * `scoring.ruleset`) va del 2026-09-15 al 2026-10-15.
+ */
+const MANUAL_NOW = new Date("2026-10-01T12:00:00.000Z");
+
+/**
+ * Partida ganada por rendición y clasificatoria por lo demás: jugador aprobado,
+ * victoria, motivo de rendición, dentro de la ventana del ruleset por defecto,
+ * sin revertir ni excluir. `streamVerified` es lo que varía por test.
+ */
+type ManualGrantMatch = {
+  id: string;
+  gameId: string;
+  playerId: string;
+  mode: string;
+  result: string;
+  winReason: string;
+  startedAt: Date;
+  finishedAt: Date;
+  revertedAt: Date | null;
+  excludedByAwardId: string | null;
+  streamExcludedAt: Date | null;
+  streamVerified: boolean | null;
+  rawJson: unknown;
+};
+
+function makeManualGrantMatch(overrides: Partial<ManualGrantMatch> = {}): ManualGrantMatch {
+  return {
+    id: "m-rendicion",
+    gameId: "game-rendicion",
+    playerId: "ganador",
+    mode: "rm_solo",
+    result: "WIN",
+    winReason: "Surrender",
+    startedAt: new Date("2026-10-01T10:00:00.000Z"),
+    finishedAt: new Date("2026-10-01T10:45:00.000Z"),
+    revertedAt: null,
+    excludedByAwardId: null,
+    streamExcludedAt: null,
+    streamVerified: true,
+    rawJson: null,
+    ...overrides,
+  };
+}
+
+/**
+ * Cliente falso para el alta manual, siguiendo el patrón de los clientes de
+ * arriba: `setting.findUnique` simula `Setting["edition.config"]` con
+ * `objectsEnabled` y `streamingRequired` (el mismo mecanismo con el que
+ * `readEditionConfig()` lee la configuración); las demás claves de `Setting`
+ * devuelven `null`, así que el ruleset y los cortes salen de sus valores por
+ * defecto. La partida se devuelve con su jugador aprobado anidado, y los
+ * premios creados se registran en `state.createdAwards`.
+ */
+function fakeManualGrantClient(input: {
+  matches?: ManualGrantMatch[];
+  objectsEnabled?: boolean;
+  streamingRequired?: boolean;
+}) {
+  const matches = (input.matches ?? [makeManualGrantMatch()]).map((match) => ({ ...match }));
+  const createdAwards: Array<Record<string, unknown>> = [];
+
+  const client = {
+    setting: {
+      findUnique: async ({ where }: { where: { key: string } }) => {
+        if (where.key === "edition.config") {
+          return {
+            key: where.key,
+            value: {
+              version: 1,
+              objectsEnabled: input.objectsEnabled ?? true,
+              streamingRequired: input.streamingRequired ?? false,
+            },
+          };
+        }
+        return null;
+      },
+    },
+    match: {
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const match = matches.find((item) => item.id === where.id);
+        if (match === undefined) return null;
+        return {
+          ...match,
+          player: {
+            status: "APPROVED",
+            profileId: 1234,
+            registeredAt: new Date("2026-09-01T00:00:00.000Z"),
+          },
+        };
+      },
+    },
+    objectAward: {
+      findUnique: async () => null,
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        const row = { id: `award-creado-${createdAwards.length + 1}`, ...data };
+        createdAwards.push(row);
+        return row;
+      },
+    },
+  };
+
+  return {
+    state: { matches, createdAwards },
+    client: client as unknown as ObjectAwardsClient,
+  };
+}
+
+describe("grantObjectAwardManually", () => {
+  it("rechaza la partida sin evidencia de directo verificada cuando la edición exige retransmisión, con el mensaje exacto y sin crear el premio", async () => {
+    const { client, state } = fakeManualGrantClient({
+      streamingRequired: true,
+      matches: [makeManualGrantMatch({ streamVerified: false })],
+    });
+
+    const error = await grantObjectAwardManually(
+      { kind: ObjectKind.RELIQUIA, matchId: "m-rendicion" },
+      { client, now: MANUAL_NOW, random: () => 0.5 },
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(
+      "La partida no tiene evidencia de directo verificada y esta edición exige retransmisión: no se puede otorgar el objeto.",
+    );
+    expect(state.createdAwards).toHaveLength(0);
+  });
+
+  it("con la retransmisión no exigida, una partida vieja con streamVerified false no bloquea el alta", async () => {
+    const { client, state } = fakeManualGrantClient({
+      streamingRequired: false,
+      matches: [makeManualGrantMatch({ streamVerified: false })],
+    });
+
+    const award = await grantObjectAwardManually(
+      { kind: ObjectKind.RELIQUIA, matchId: "m-rendicion" },
+      { client, now: MANUAL_NOW, random: () => 0.5 },
+    );
+
+    expect(award.winnerMatchId).toBe("m-rendicion");
+    expect(award.winnerId).toBe("ganador");
+    expect(state.createdAwards).toHaveLength(1);
+  });
+
+  it("con retransmisión exigida, una partida sin comprobar (streamVerified null) sigue el flujo normal", async () => {
+    const { client, state } = fakeManualGrantClient({
+      streamingRequired: true,
+      matches: [makeManualGrantMatch({ streamVerified: null })],
+    });
+
+    const award = await grantObjectAwardManually(
+      { kind: ObjectKind.MONUMENTO, matchId: "m-rendicion" },
+      { client, now: MANUAL_NOW, random: () => 0.5 },
+    );
+
+    expect(award.winnerMatchId).toBe("m-rendicion");
+    expect(state.createdAwards).toHaveLength(1);
+  });
+
+  it("con retransmisión exigida, una partida con el directo verificado sigue el flujo normal", async () => {
+    const { client, state } = fakeManualGrantClient({
+      streamingRequired: true,
+      matches: [makeManualGrantMatch({ streamVerified: true })],
+    });
+
+    const award = await grantObjectAwardManually(
+      { kind: ObjectKind.RELIQUIA, matchId: "m-rendicion" },
+      { client, now: MANUAL_NOW, random: () => 0.5 },
+    );
+
+    expect(award.winnerMatchId).toBe("m-rendicion");
+    expect(state.createdAwards).toHaveLength(1);
   });
 });
