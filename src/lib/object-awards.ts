@@ -69,6 +69,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * |---|---|
  * | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`: la puerta de todo lo demás |
  * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo, día UTC y jugador) con el portador y la desventaja sorteados, sin desventaja activa |
+ * | `revokeObjectAwardsFromStreamExcluded()` | Borra los premios que nunca se lanzaron si su partida ganadora quedó excluida por falta de directo, y marca para revisión manual los que ya se lanzaron |
  * | `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de Reliquia o Monumento sobre una partida ganada por `Surrender`, sin desventaja activa |
  * | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen dentro de una desventaja activa |
  * | `autoFulfillObjectAwards()` | Cierra solo, con los hechos del summary, el premio con desventaja activa cuya primera partida posterior cumple la desventaja |
@@ -286,6 +287,110 @@ export async function syncDailyObjectAwards(
   });
 
   return { created: awards.length, awards };
+}
+
+/** Lo que ha cambiado una pasada de revocación por falta de directo. */
+export type RevokeObjectAwardsFromStreamExcludedResult = {
+  /** Premios eliminados: no se habían lanzado, así que no había nada que deshacer. */
+  revoked: number;
+  /** `ObjectAward.id` que se dejan como están y necesitan revisión manual del admin. */
+  flagged: string[];
+};
+
+/**
+ * Revoca los premios de objeto que se otorgaron sobre una partida **excluida por
+ * falta de directo** (`Match.streamExcludedAt` informado).
+ *
+ * ## El agujero que tapa
+ *
+ * El worker resuelve la evidencia de directo antes de otorgar premios, pero el
+ * orden solo cierra la carrera: la exclusión también se puede marcar por caminos
+ * que no pasan por esa pasada (el panel) y una pasada a medias puede dejar el
+ * premio escrito y la exclusión sin escribir. Recorrer aquí las partidas ya
+ * excluidas es lo que hace que el estado se corrija solo en la pasada siguiente,
+ * sin tocar a mano los datos.
+ *
+ * ## Qué se borra y qué no
+ *
+ * - **Sin `ObjectThrow` y sin `heldSince`**: el premio nunca se lanzó y nunca
+ *   bloqueó partidas, así que se elimina. El `Cascade` de la base se lleva sus
+ *   filas dependientes (`ObjectThrow`, `ObjectDraft`, `ObjectNotice`); al no haber
+ *   lanzamientos no hay desventaja activa que deshacer ni partidas que desbloquear.
+ *   `heldSince` solo se sella al lanzar o al devolver, así que un premio con
+ *   `heldSince` informado y sin lanzamientos es un estado inconsistente.
+ * - **Con algún `ObjectThrow`**: ya cambió el estado de otro jugador y borrarlo
+ *   dejaría sus partidas marcadas sin la fila que lo explica. No se toca: se
+ *   devuelve en `flagged` para que el admin decida.
+ * - **Con `heldSince` informado y sin lanzamientos** (inconsistente): por el mismo
+ *   motivo puede tener partidas marcadas con `excludedByAwardId`, así que tampoco se
+ *   borra a ciegas y va a `flagged`.
+ * - **Con `exitedAt` informado** (ya cerrado): no bloquea nada y se queda fuera de
+ *   la consulta.
+ *
+ * La búsqueda va por **ids de partida** porque `ObjectAward.winnerMatchId` es un
+ * `String` sin clave foránea. Es idempotente: lo que se revoca desaparece, y lo
+ * marcado se vuelve a marcar en la siguiente pasada hasta que el admin lo resuelva.
+ *
+ * Devuelve lo revocado y lo marcado. Un fallo de lectura o de escritura se propaga:
+ * el worker lo recoge y sigue con la pasada.
+ */
+export async function revokeObjectAwardsFromStreamExcluded(
+  options: ObjectAwardsOptions = {},
+): Promise<RevokeObjectAwardsFromStreamExcludedResult> {
+  const client = options.client ?? db;
+
+  // La misma puerta que el resto del módulo: con el modo apagado no se borra nada,
+  // porque la exclusión es un efecto del modo y no una propiedad de las filas.
+  if (!(await isObjectsModeEnabled(client))) {
+    return { revoked: 0, flagged: [] };
+  }
+
+  const excluded = await client.match.findMany({
+    where: { streamExcludedAt: { not: null } },
+    select: { id: true },
+  });
+
+  if (excluded.length === 0) {
+    return { revoked: 0, flagged: [] };
+  }
+
+  const awards = await client.objectAward.findMany({
+    where: {
+      // `winnerMatchId` no tiene FK: se busca por los ids de las partidas excluidas.
+      winnerMatchId: { in: excluded.map((match) => match.id) },
+      // Un premio cerrado ya no afecta a nada y no se toca.
+      exitedAt: null,
+    },
+    select: {
+      id: true,
+      heldSince: true,
+      throws: { select: { id: true } },
+    },
+  });
+
+  const flagged: string[] = [];
+  let revoked = 0;
+
+  for (const award of awards) {
+    // Lanzado: el borrado se llevaría por delante el rastro del lanzamiento y de las
+    // partidas que ese lanzamiento marcó. Lo revisa el admin.
+    if (award.throws.length > 0) {
+      flagged.push(award.id);
+      continue;
+    }
+
+    // Sin lanzamientos, `heldSince` informado es un estado inconsistente que puede
+    // tener partidas marcadas: tampoco se borra a ciegas.
+    if (award.heldSince !== null) {
+      flagged.push(award.id);
+      continue;
+    }
+
+    await client.objectAward.delete({ where: { id: award.id } });
+    revoked += 1;
+  }
+
+  return { revoked, flagged };
 }
 
 export type GrantObjectAwardManuallyInput = {

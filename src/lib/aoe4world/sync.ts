@@ -42,6 +42,7 @@ import { notifyNewObjectHolders } from "@/lib/discord/object-notices";
 import {
   applyObjectBlocks,
   autoFulfillObjectAwards,
+  revokeObjectAwardsFromStreamExcluded,
   syncDailyObjectAwards,
   type SyncDailyObjectAwardsResult,
 } from "@/lib/object-awards";
@@ -227,6 +228,12 @@ export type RecomputeScoresInput = {
   summariesFetched: number;
   /** Premios de objeto creados en esta pasada: cambian la clasificación al bloquear partidas. */
   objectAwardsCreated: number;
+  /**
+   * Premios de objeto **revocados** en esta pasada por haberse otorgado sobre una
+   * partida excluida por falta de directo (`revokeObjectAwardsFromStreamExcluded()`):
+   * quitarlos cambia la clasificación igual que crearlos.
+   */
+  objectAwardsRevoked: number;
   /** Partidas marcadas como excluidas por una desventaja de objeto en esta pasada. */
   objectMatchesBlocked: number;
   /**
@@ -247,8 +254,9 @@ export type RecomputeScoresInput = {
  * ¿Hay algo que justifique recalcular la clasificación en esta pasada?
  *
  * Es la lista **cerrada** de lo que `recomputeScores()` lee y puede haber
- * cambiado por debajo: partidas, summaries, premios de objeto, sus partidas
- * excluidas y los objetos cerrados por cumplimiento automático, pool de mapas, el
+ * cambiado por debajo: partidas, summaries, premios de objeto —creados y revocados
+ * por falta de directo—, sus partidas excluidas y los objetos cerrados por
+ * cumplimiento automático, pool de mapas, el
  * número de aprobados y los tres metadatos de jugador que publica la vista de
  * objetivos. Con todo a cero y las mismas versiones,
  * recalcular solo gasta CPU para escribir exactamente lo mismo.
@@ -299,6 +307,7 @@ export function shouldRecomputeScores(input: RecomputeScoresInput): boolean {
     input.matchesChanged > 0 ||
     input.summariesFetched > 0 ||
     input.objectAwardsCreated > 0 ||
+    input.objectAwardsRevoked > 0 ||
     input.objectMatchesBlocked > 0 ||
     input.objectAwardsFulfilled > 0 ||
     input.streamMatchesExcluded > 0 ||
@@ -2548,6 +2557,11 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
   let streamsError: string | null = null;
   let streamEvidence: MatchStreamEvidenceResult | null = null;
   let streamEvidenceError: string | null = null;
+  // Premios de objeto revocados por falta de directo en esta pasada, y por qué no se
+  // han podido revocar si fue así. Va aquí y no en el bloque de objetos porque la
+  // revocación ocurre con la evidencia de directo, antes de otorgar premios nuevos.
+  let objectAwardsRevoked = 0;
+  let objectAwardsRevokedError: string | null = null;
 
   if (options.streams !== false) {
     try {
@@ -2605,6 +2619,33 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
               `(${streamEvidence.verified} verificadas, ${streamEvidence.withoutEvidence} sin evidencia, ${streamEvidence.excluded} excluidas por falta de directo).`,
           );
         }
+
+        // Los premios que ya se habían otorgado sobre una partida que acaba de quedar
+        // excluida se revocan **aquí**, antes de que el paso de objetos evalúe las
+        // candidatas de esta pasada: el orden cierra la carrera, pero la exclusión
+        // también se puede marcar desde el panel, así que cada pasada se autocorrige.
+        // Es tolerante: un fallo va al rastro y no mueve `lastSuccessAt` ni tumba la
+        // pasada.
+        try {
+          const revocation = await revokeObjectAwardsFromStreamExcluded();
+
+          objectAwardsRevoked = revocation.revoked;
+
+          if (revocation.revoked > 0 || revocation.flagged.length > 0) {
+            console.info(
+              `[sync] Objetos: ${revocation.revoked} premio(s) revocado(s) por partida sin directo` +
+                (revocation.flagged.length === 0
+                  ? "."
+                  : `; ${revocation.flagged.length} para revisión manual ` +
+                    `(${revocation.flagged.join(", ")}).`),
+            );
+          }
+        } catch (error) {
+          objectAwardsRevokedError = toErrorMessage(error);
+          console.warn(
+            `[sync] No se han podido revocar los premios de partidas sin directo: ${objectAwardsRevokedError}`,
+          );
+        }
       }
     } catch (error) {
       streamEvidenceError = toErrorMessage(error);
@@ -2621,7 +2662,10 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
   // existen se aplican igual, y el motivo va al rastro sin mover `lastSuccessAt`.
   let objectAwards: SyncDailyObjectAwardsResult | null = null;
   let objectMatchesBlocked = 0;
-  let objectsError: string | null = null;
+  // Lo que le ha pasado al paso de objetos, empezando por la revocación de premios
+  // por falta de directo, que ocurre antes con la evidencia de stream: el rastro solo
+  // tiene este campo para contar los fallos de los objetos.
+  let objectsError: string | null = objectAwardsRevokedError;
 
   try {
     objectAwards = await syncDailyObjectAwards();
@@ -2792,6 +2836,7 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     matchesChanged,
     summariesFetched: summaries?.fetched ?? 0,
     objectAwardsCreated: objectAwards?.created ?? 0,
+    objectAwardsRevoked,
     objectMatchesBlocked,
     objectAwardsFulfilled: objectsFulfilled,
     streamMatchesExcluded: streamEvidence?.excluded ?? 0,

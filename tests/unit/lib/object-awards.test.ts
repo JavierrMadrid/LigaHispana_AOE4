@@ -7,6 +7,7 @@ import {
   compareObjectThrowTargets,
   fulfillObject,
   readObjectThrowBlockersForAdmin,
+  revokeObjectAwardsFromStreamExcluded,
   throwObject,
   type ObjectAwardsClient,
 } from "@/lib/object-awards";
@@ -646,5 +647,344 @@ describe("throwObject y la nueva semántica de la desventaja", () => {
 
     expect(result.checked).toBe(0);
     expect(result.fulfilled).toBe(0);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Revocación de premios sobre partidas excluidas por falta de directo         */
+/* -------------------------------------------------------------------------- */
+
+type RevocationMatch = FakeMatch & { streamExcludedAt: Date | null };
+
+function makeRevocationMatch(
+  overrides: Partial<RevocationMatch> & { id: string; playerId: string; startedAt: Date },
+): RevocationMatch {
+  return {
+    gameId: overrides.id,
+    excludedByAwardId: null,
+    result: "WIN",
+    durationSeconds: 900,
+    winReason: "Conquest",
+    summaryObjectFacts: null,
+    streamExcludedAt: null,
+    ...overrides,
+  };
+}
+
+/**
+ * Cliente falso para la revocación: como el archivo no tiene factoria que soporte
+ * `streamExcludedAt` ni `delete`, este cliente registers los borrados en
+ * `state.deletedAwards` y deja consultar los lanzamientos de cada premio por id.
+ */
+function fakeRevocationClient(input: {
+  awards: FakeAward[];
+  matches?: RevocationMatch[];
+  throws?: FakeThrow[];
+  objectsEnabled?: boolean;
+}) {
+  const awards = input.awards.map((award) => ({ ...award }));
+  const matches = (input.matches ?? []).map((match) => ({ ...match }));
+  const throws = (input.throws ?? []).map((row) => ({ ...row }));
+  const deletedAwards: string[] = [];
+  const objectsEnabled = input.objectsEnabled ?? true;
+
+  const cloneAward = (award: FakeAward) => ({
+    ...award,
+    throws: throws.filter((row) => row.awardId === award.id).map((row) => ({ ...row })),
+  });
+
+  const client = {
+    setting: {
+      findUnique: async ({ where }: { where: { key: string } }) =>
+        where.key === "edition.config"
+          ? { key: where.key, value: { version: 1, objectsEnabled } }
+          : null,
+    },
+    match: {
+      findMany: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        const streamExcludedAt = where.streamExcludedAt as { not?: unknown } | null | undefined;
+        return matches
+          .filter((match) => {
+            if (streamExcludedAt === undefined) return true;
+            if (streamExcludedAt === null) return match.streamExcludedAt === null;
+            if (
+              streamExcludedAt !== null &&
+              typeof streamExcludedAt === "object" &&
+              streamExcludedAt.not === null
+            ) {
+              return match.streamExcludedAt !== null;
+            }
+            return true;
+          })
+          .map((match) => ({ ...match }));
+      },
+    },
+    objectAward: {
+      findMany: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        const winnerMatchId = where.winnerMatchId as string | { in: string[] } | undefined;
+        const exitedAt = where.exitedAt as unknown;
+        let found = awards;
+        if (typeof winnerMatchId === "string") {
+          found = found.filter((award) => award.winnerMatchId === winnerMatchId);
+        } else if (
+          winnerMatchId !== undefined &&
+          winnerMatchId !== null &&
+          Array.isArray(winnerMatchId.in)
+        ) {
+          found = found.filter((award) => winnerMatchId.in.includes(award.winnerMatchId));
+        }
+        // `exitedAt: null` es el filtro de "solo abiertos" de la revocación: los
+        // premios ya cerrados no entran en la consulta.
+        if (exitedAt === null) {
+          found = found.filter((award) => award.exitedAt === null);
+        }
+        return found.map(cloneAward);
+      },
+      findUnique: async ({ where }: { where: { id?: string } }) => {
+        const award = awards.find((item) => item.id === where.id);
+        return award === undefined ? null : cloneAward(award);
+      },
+      delete: async ({ where }: { where: { id: string } }) => {
+        const index = awards.findIndex((item) => item.id === where.id);
+        if (index === -1) throw new Error("award not found");
+        const [removed] = awards.splice(index, 1);
+        deletedAwards.push(removed.id);
+        return cloneAward(removed);
+      },
+    },
+    objectThrow: {
+      findMany: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        const awardId = where.awardId as string | { in: string[] } | undefined;
+        if (typeof awardId === "string") {
+          return throws.filter((row) => row.awardId === awardId).map((row) => ({ ...row }));
+        }
+        if (awardId !== undefined && awardId !== null && Array.isArray(awardId.in)) {
+          return throws.filter((row) => awardId.in.includes(row.awardId)).map((row) => ({ ...row }));
+        }
+        return [];
+      },
+      findFirst: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        if (typeof where.awardId === "string") {
+          const row = throws.find((item) => item.awardId === where.awardId);
+          return row === undefined ? null : { ...row };
+        }
+        return null;
+      },
+      count: async (args?: { where?: Record<string, unknown> }) => {
+        const where = args?.where ?? {};
+        if (typeof where.awardId === "string") {
+          return throws.filter((row) => row.awardId === where.awardId).length;
+        }
+        return throws.length;
+      },
+    },
+    $transaction: async (
+      operations: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>),
+    ) =>
+      Array.isArray(operations)
+        ? Promise.all(operations)
+        : operations(client),
+  };
+
+  return {
+    state: { awards, matches, throws, deletedAwards },
+    client: client as unknown as ObjectAwardsClient,
+  };
+}
+
+describe("revokeObjectAwardsFromStreamExcluded", () => {
+  it("elimina el premio sin lanzamientos sobre una partida excluida y lo cuenta como revocado", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida" })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 1, flagged: [] });
+    expect(state.deletedAwards).toEqual(["award-1"]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeUndefined();
+  });
+
+  it("no elimina el premio con lanzamientos sobre una partida excluida y lo marca para revision", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida" })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+      throws: [
+        {
+          id: "throw-1",
+          awardId: "award-1",
+          fromId: "ganador",
+          toId: "objetivo",
+          at: OLD,
+          roll: 0.5,
+          returned: false,
+        },
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: ["award-1"] });
+    expect(state.deletedAwards).toEqual([]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeDefined();
+  });
+
+  it("no elimina el premio inconsistente con heldSince informado y sin lanzamientos", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida", heldSince: OLD })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: ["award-1"] });
+    expect(state.deletedAwards).toEqual([]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeDefined();
+  });
+
+  it("no toca el premio cuya partida ganadora no esta excluida", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-normal" })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-normal",
+          playerId: "ganador",
+          startedAt: OLD,
+        }),
+        makeRevocationMatch({
+          id: "m-excluida-otro",
+          playerId: "objetivo",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: [] });
+    expect(state.deletedAwards).toEqual([]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeDefined();
+  });
+
+  it("no toca el premio ya cerrado sobre una partida excluida", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida", exitedAt: OLD })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: [] });
+    expect(state.deletedAwards).toEqual([]);
+    expect(state.awards.find((award) => award.id === "award-1")).toBeDefined();
+  });
+
+  it("con el modo de objetos apagado no hace nada y devuelve ceros", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [makeAward({ winnerMatchId: "m-excluida" })],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+      ],
+      objectsEnabled: false,
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result).toEqual({ revoked: 0, flagged: [] });
+    expect(state.deletedAwards).toEqual([]);
+  });
+
+  it("revoca y marca en una sola pasada cuando hay premios mezclados", async () => {
+    const { client, state } = fakeRevocationClient({
+      awards: [
+        makeAward({ id: "award-revocable", winnerMatchId: "m-excluida-1" }),
+        makeAward({ id: "award-lanzado", winnerMatchId: "m-excluida-1" }),
+        makeAward({ id: "award-inconsistente", winnerMatchId: "m-excluida-2", heldSince: OLD }),
+        makeAward({ id: "award-cerrado", winnerMatchId: "m-excluida-2", exitedAt: OLD }),
+        makeAward({ id: "award-fuera", winnerMatchId: "m-normal" }),
+      ],
+      matches: [
+        makeRevocationMatch({
+          id: "m-excluida-1",
+          playerId: "ganador",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+        makeRevocationMatch({
+          id: "m-excluida-2",
+          playerId: "objetivo",
+          startedAt: OLD,
+          streamExcludedAt: OLD,
+        }),
+        makeRevocationMatch({
+          id: "m-normal",
+          playerId: "portador",
+          startedAt: OLD,
+        }),
+      ],
+      throws: [
+        {
+          id: "throw-1",
+          awardId: "award-lanzado",
+          fromId: "ganador",
+          toId: "objetivo",
+          at: OLD,
+          roll: 0.5,
+          returned: false,
+        },
+      ],
+    });
+
+    const result = await revokeObjectAwardsFromStreamExcluded({ client });
+
+    expect(result.revoked).toBe(1);
+    expect(result.flagged).toHaveLength(2);
+    expect(result.flagged).toEqual(
+      expect.arrayContaining(["award-lanzado", "award-inconsistente"]),
+    );
+    expect(state.deletedAwards).toEqual(["award-revocable"]);
+    expect(state.awards.find((award) => award.id === "award-lanzado")).toBeDefined();
+    expect(state.awards.find((award) => award.id === "award-inconsistente")).toBeDefined();
+    expect(state.awards.find((award) => award.id === "award-cerrado")).toBeDefined();
+    expect(state.awards.find((award) => award.id === "award-fuera")).toBeDefined();
   });
 });
