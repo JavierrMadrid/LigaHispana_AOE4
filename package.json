@@ -26,6 +26,7 @@
     "verify:sync": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/verify-sync.ts",
     "verify:overlay-api": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/verify-overlay-api.ts",
     "verify:aoe4world": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/verify-aoe4world.ts",
+    "revoke:stream-excluded-objects": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/revoke-stream-excluded-objects.ts",
     "alerts:check": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/alerts-check.ts",
     "alerts:cutoffs": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/alerts-cutoffs.ts",
     "discord:commands": "tsx --conditions=react-server scripts/register-discord-commands.ts",
