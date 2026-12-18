@@ -12,8 +12,8 @@ import { revokeObjectAwardsFromStreamExcluded } from "@/lib/object-awards";
  *
  * El worker ya llama a `revokeObjectAwardsFromStreamExcluded()` en cada pasada, así
  * que el estado se corrige solo. Este script es para **cerrar el agujero de golpe
- * justo después de desplegar el fix**: la primera pasada del worker puede tardar, y
- * hasta que llegue los premios de partidas que se quedaron sin directo siguen
+ * justo después de desplegar el fix**: la primera pasada del worker puede tardar, y,
+ * hasta que llegue, los premios de partidas que se quedaron sin directo siguen
  * contando en la clasificación. Ejecutarlo antes deja la base cuadrada sin esperar al
  * cron.
  *
