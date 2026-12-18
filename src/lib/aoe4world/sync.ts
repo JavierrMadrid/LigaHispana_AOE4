@@ -2529,8 +2529,93 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     console.error(`[sync] No se han podido rellenar los summaries de partida: ${summariesError}`);
   }
 
+  // El estado de directo de YouTube y Kick y la **evidencia por partida** van aquí,
+  // antes del recálculo y **antes de los objetos**: la evidencia puede excluir
+  // partidas de esta misma pasada (`Match.streamExcludedAt`) y
+  // `awardCandidatesQuery()` solo ofrece partidas no excluidas, así que la exclusión
+  // por falta de directo tiene que estar escrita antes de que se evalúen las
+  // candidatas a premio; si no, un premio puede nacer de una partida que esa misma
+  // pasada acaba de excluir. El recálculo necesita verlo también para dejarlas a 0.
+  // El refresco es tolerante a fallos, con el motivo en el rastro, y no puede parar
+  // la pasada. Se ejecuta aquí y no en el DAL por lo de siempre: son peticiones
+  // salientes a APIs externas, y en el plan Free de Cloudflare eso solo cabe una vez
+  // por pasada (docs/OPERACION.md, "El límite de CPU del plan Free").
+  //
+  // La llamada al refresco se hace siempre, salvo que quien llama la apague (el mock
+  // del torneo, que no toca APIs externas), y `refreshStreamLiveStatus()` sale antes
+  // de crear el cliente HTTP si no hay ningún participante aprobado con canal.
+  let streams: StreamRefreshResult | null = null;
+  let streamsError: string | null = null;
+  let streamEvidence: MatchStreamEvidenceResult | null = null;
+  let streamEvidenceError: string | null = null;
+
+  if (options.streams !== false) {
+    try {
+      // El sync de partidas puede correr cada 1-3 minutos, pero YouTube cobra cuota
+      // por llamada: este paso tiene su propio reloj
+      // (`STREAMS_MIN_INTERVAL_MINUTES`) y no se ejecuta en cada pasada. Sin marca
+      // previa sí; después, solo cuando vence.
+      const streamsConfig = getStreamsConfig();
+      const lastStreamsRun = await readStreamsLastRun();
+
+      if (shouldRefreshStreams(lastStreamsRun, new Date(), streamsConfig.minIntervalMinutes)) {
+        streams = await refreshStreamLiveStatus({ signal });
+        await writeStreamsLastRun(new Date());
+
+        // Lo que devuelve `describeStreamRefresh()` va al rastro tal cual, avisos
+        // incluidos: es el sitio donde se ve que la detección está apagada por falta de
+        // `YOUTUBE_API_KEY` o que una plataforma lleva fallando. Va también al log, con
+        // `warn` y no con `error`, porque no es un fallo del sincronizador.
+        streamsError = describeStreamRefresh(streams);
+
+        if (streamsError !== null) {
+          console.warn(`[sync] ${streamsError}`);
+        }
+      }
+    } catch (error) {
+      streamsError = toErrorMessage(error);
+      console.error(`[sync] No se ha podido comprobar el estado de directo: ${streamsError}`);
+    }
+
+    // La evidencia se captura **en cada pasada**, no solo cuando vence el reloj de
+    // YouTube/Kick: Twitch se pregunta por lotes y no gasta la cuota de YouTube. De
+    // YouTube y Kick solo se usan los detalles que el refresco acaba de obtener, así
+    // que no se hace ninguna petición de más ni se sube la cadencia.
+    try {
+      // **Con el interruptor apagado no cambia nada** (criterio de aceptación de la
+      // issue 261): ni se muestrea ni se resuelve. Las filas que ya tuvieran evidencia
+      // se conservan tal cual, pero dejan de escribirse.
+      const edition = await readEditionConfig();
+
+      if (edition.streamingRequired) {
+        streamEvidence = await captureMatchStreamEvidence({
+          window: ruleset.window,
+          details: streams?.details ?? [],
+          signal,
+        });
+
+        for (const warning of streamEvidence.warnings) {
+          console.warn(`[sync] ${warning}`);
+        }
+
+        if (streamEvidence.resolved > 0) {
+          console.info(
+            `[sync] Evidencia de directo: ${streamEvidence.samples} muestra(s) en ` +
+              `${streamEvidence.ongoing} partida(s) en curso, ${streamEvidence.resolved} resuelta(s) ` +
+              `(${streamEvidence.verified} verificadas, ${streamEvidence.withoutEvidence} sin evidencia, ${streamEvidence.excluded} excluidas por falta de directo).`,
+          );
+        }
+      }
+    } catch (error) {
+      streamEvidenceError = toErrorMessage(error);
+      console.error(
+        `[sync] No se ha podido capturar la evidencia de directo: ${streamEvidenceError}`,
+      );
+    }
+  }
+
   // Los **objetos utilizables** (`src/lib/object-awards.ts`) van después de los
-  // summaries y antes de la decisión de recalcular: crear el premio y marcar las
+  // summaries y de la evidencia de directo, y antes de la decisión de recalcular: crear el premio y marcar las
   // partidas del portador cambia la clasificación. Son dos pasos tolerantes e
   // independientes: si falla la creación de premios, los bloqueos de los que ya
   // existen se aplican igual, y el motivo va al rastro sin mover `lastSuccessAt`.
@@ -2694,87 +2779,6 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     lastScoring = await readScoringLastRun();
   } catch (error) {
     console.warn(`[sync] No se ha podido leer el último recálculo: ${toErrorMessage(error)}`);
-  }
-
-  // El estado de directo de YouTube y Kick y la **evidencia por partida** van aquí,
-  // **antes del recálculo**: la evidencia puede excluir partidas de esta misma pasada
-  // (`Match.streamExcludedAt`), y el recálculo tiene que verlo para dejarlas a 0. El
-  // refresco es tolerante a fallos, con el motivo en el rastro, y no puede parar la
-  // pasada. Se ejecuta aquí y no en el DAL por lo de siempre: son peticiones
-  // salientes a APIs externas, y en el plan Free de Cloudflare eso solo cabe una vez
-  // por pasada (docs/OPERACION.md, "El límite de CPU del plan Free").
-  //
-  // La llamada al refresco se hace siempre, salvo que quien llama la apague (el mock
-  // del torneo, que no toca APIs externas), y `refreshStreamLiveStatus()` sale antes
-  // de crear el cliente HTTP si no hay ningún participante aprobado con canal.
-  let streams: StreamRefreshResult | null = null;
-  let streamsError: string | null = null;
-  let streamEvidence: MatchStreamEvidenceResult | null = null;
-  let streamEvidenceError: string | null = null;
-
-  if (options.streams !== false) {
-    try {
-      // El sync de partidas puede correr cada 1-3 minutos, pero YouTube cobra cuota
-      // por llamada: este paso tiene su propio reloj
-      // (`STREAMS_MIN_INTERVAL_MINUTES`) y no se ejecuta en cada pasada. Sin marca
-      // previa sí; después, solo cuando vence.
-      const streamsConfig = getStreamsConfig();
-      const lastStreamsRun = await readStreamsLastRun();
-
-      if (shouldRefreshStreams(lastStreamsRun, new Date(), streamsConfig.minIntervalMinutes)) {
-        streams = await refreshStreamLiveStatus({ signal });
-        await writeStreamsLastRun(new Date());
-
-        // Lo que devuelve `describeStreamRefresh()` va al rastro tal cual, avisos
-        // incluidos: es el sitio donde se ve que la detección está apagada por falta de
-        // `YOUTUBE_API_KEY` o que una plataforma lleva fallando. Va también al log, con
-        // `warn` y no con `error`, porque no es un fallo del sincronizador.
-        streamsError = describeStreamRefresh(streams);
-
-        if (streamsError !== null) {
-          console.warn(`[sync] ${streamsError}`);
-        }
-      }
-    } catch (error) {
-      streamsError = toErrorMessage(error);
-      console.error(`[sync] No se ha podido comprobar el estado de directo: ${streamsError}`);
-    }
-
-    // La evidencia se captura **en cada pasada**, no solo cuando vence el reloj de
-    // YouTube/Kick: Twitch se pregunta por lotes y no gasta la cuota de YouTube. De
-    // YouTube y Kick solo se usan los detalles que el refresco acaba de obtener, así
-    // que no se hace ninguna petición de más ni se sube la cadencia.
-    try {
-      // **Con el interruptor apagado no cambia nada** (criterio de aceptación de la
-      // issue 261): ni se muestrea ni se resuelve. Las filas que ya tuvieran evidencia
-      // se conservan tal cual, pero dejan de escribirse.
-      const edition = await readEditionConfig();
-
-      if (edition.streamingRequired) {
-        streamEvidence = await captureMatchStreamEvidence({
-          window: ruleset.window,
-          details: streams?.details ?? [],
-          signal,
-        });
-
-        for (const warning of streamEvidence.warnings) {
-          console.warn(`[sync] ${warning}`);
-        }
-
-        if (streamEvidence.resolved > 0) {
-          console.info(
-            `[sync] Evidencia de directo: ${streamEvidence.samples} muestra(s) en ` +
-              `${streamEvidence.ongoing} partida(s) en curso, ${streamEvidence.resolved} resuelta(s) ` +
-              `(${streamEvidence.verified} verificadas, ${streamEvidence.withoutEvidence} sin evidencia, ${streamEvidence.excluded} excluidas por falta de directo).`,
-          );
-        }
-      }
-    } catch (error) {
-      streamEvidenceError = toErrorMessage(error);
-      console.error(
-        `[sync] No se ha podido capturar la evidencia de directo: ${streamEvidenceError}`,
-      );
-    }
   }
 
   const scoringSkipped = !shouldRecomputeScores({
