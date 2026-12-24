@@ -169,8 +169,12 @@ describe("parseGameSummary", () => {
     });
   });
 
-  it("sin `apm` no hay marca de summary: queda a null", () => {
-    expect(parseGameSummary(payload({}, { apm: undefined }), PROFILE)?.apm).toBeNull();
+  it("sin `apm` no hay resumen: devuelve null en vez de métricas en cero", () => {
+    expect(parseGameSummary(payload({}, { apm: undefined }), PROFILE)).toBeNull();
+    expect(parseGameSummary(payload({}, { apm: null }), PROFILE)).toBeNull();
+    expect(
+      parseGameSummary(payload({}, { apm: undefined, actions: {}, buildOrder: [] }), PROFILE),
+    ).toBeNull();
   });
 
   it("no inventa pérdidas de otras unidades", () => {
@@ -297,6 +301,17 @@ describe("fetchGameSummary", () => {
     const outcome = await fetchGameSummary(PROFILE, "9123456", { ...OPCIONES, fetch: fake });
 
     expect(outcome.kind).toBe("failure");
+  });
+
+  it("un 200 sin `apm` es `failure`, no un summary vacío: el worker no escribe `summaryCheckedAt`", async () => {
+    const { fetch: fake } = fetchQueResponde(
+      200,
+      payload({}, { apm: undefined, actions: {}, buildOrder: [] }),
+    );
+
+    const outcome = await fetchGameSummary(PROFILE, "9123456", { ...OPCIONES, fetch: fake });
+
+    expect(outcome).toMatchObject({ kind: "failure", throttled: false });
   });
 
   it("un fallo de red es `failure` y no lanza", async () => {

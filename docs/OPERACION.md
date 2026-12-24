@@ -1566,9 +1566,10 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
 - **Un `404` solo es concluyente pasada la gracia**: si la partida terminó hace menos de 2 h
   (`SUMMARY_MISSING_GRACE_MS`), un 404 se trata como un fallo reintentable: se apunta solo
   `summaryLastAttemptAt` y se vuelve a pedir pasada la hora. Pasadas las 2 h, el 404 se apunta en las dos
-  marcas y no se vuelve a preguntar. Un fallo de red, un `5xx` o un `200` ilegible **no escriben
-  métricas** —solo `summaryLastAttemptAt`—, así que la partida vuelve a la cola pasada la hora: no saber
-  no es "no hay".
+  marcas y no se vuelve a preguntar. Un fallo de red, un `5xx`, un `200` ilegible o un `200` **sin
+  `apm`** (un resumen vacío que AoE4World puede completar más tarde) **no escriben métricas ni
+  `summaryCheckedAt`** —solo `summaryLastAttemptAt`—, así que la partida vuelve a la cola pasada la
+  hora: no saber no es "no hay".
 - **Un `429` corta la pasada.** No es un bache: es AoE4World pidiendo bajar el ritmo, así que se apunta
   el intento, se deja el resto de la cola para la pasada siguiente y se avisa en el rastro
   (`summariesError`). Seguir pidiendo sería la peor respuesta posible.
@@ -1578,7 +1579,8 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   caso de **perfil privado confirmado** sigue siendo `HISTORY_NOT_PUBLIC`; este es el respaldo de lo que
   no se pudo confirmar.
 - `apm` es la **marca de "hubo resumen"**, y `null` en cualquiera de las siete métricas significa "no hay
-  resumen", nunca "cero". Una partida sin resumen no cumple ninguna hazaña y **corta** la racha de
+  resumen", nunca "cero". Una partida sin resumen no cumple ninguna hazaña (`matchAchievements()` exige
+  `apm` no nulo, aunque conserve ceros y edades de un resumen vacío antiguo) y **corta** la racha de
   `ansioso` (ver [`OBJETIVOS.md`](./OBJETIVOS.md#logros-cobra-quien-cumple)). `winReason`, que se guarda
   literal y sin enum, sigue ese mismo criterio: `null` = no hay resumen o el payload no lo traía.
 - **`summaryAnomalies`** guarda la evidencia compacta para las alertas (si el `buildOrder` se pudo leer,

@@ -325,10 +325,11 @@ export type GameSummaryMetrics = {
   /**
    * Acciones por minuto del jugador. **Es la marca de "hubo summary"**: el resto
    * de campos puede faltar legítimamente (no se llegó al feudal, no se perdió
-   * ningún aldeano), así que el motor decide "esta partida tiene summary" por
-   * `apm !== null` y no por "alguna columna tiene valor".
+   * ningún aldeano). `parseGameSummary()` devuelve `null` si el payload no trae
+   * `apm`, así que aquí siempre es un número; en `Match` la columna sigue siendo
+   * nullable porque puede no haber resumen.
    */
-  apm: number | null;
+  apm: number;
   feudalAgeSeconds: number | null;
   castleAgeSeconds: number | null;
   imperialAgeSeconds: number | null;
@@ -361,6 +362,15 @@ export function parseGameSummary(value: unknown, profileId: number): GameSummary
     return null;
   }
 
+  const apm = readInteger(entry.apm);
+
+  // Un 200 sin `apm` no es un resumen concluyente: AoE4World lo puede completar
+  // más tarde. Devolver `null` lo convierte en fallo reintentable en
+  // `fetchGameSummary()` y evita guardar métricas en cero de un resumen vacío.
+  if (apm === null) {
+    return null;
+  }
+
   const actions = isRecord(entry.actions) ? entry.actions : null;
 
   // `buildOrder` ausente deja los tres recuentos a `null` (no a cero): una partida
@@ -382,7 +392,7 @@ export function parseGameSummary(value: unknown, profileId: number): GameSummary
   }
 
   return {
-    apm: readInteger(entry.apm),
+    apm,
     feudalAgeSeconds: earliestSeconds(actions?.feudalAge),
     castleAgeSeconds: earliestSeconds(actions?.castleAge),
     imperialAgeSeconds: earliestSeconds(actions?.imperialAge),
@@ -435,8 +445,8 @@ export type SummaryFetchOptions = {
  *   404 de una partida recién terminada puede ser "todavía no hay summary" y se
  *   reintenta; pasado el margen de publicación, se apunta como "no tiene summary".
  * - `failure`: no se ha podido saber (timeout, 5xx, red, una respuesta que no se
- *   entiende). **No se escriben métricas**, pero sí el intento: la partida vuelve a
- *   la cola pasada la hora.
+ *   entiende o un 200 sin `apm`). **No se escriben métricas**, pero sí el intento: la
+ *   partida vuelve a la cola pasada la hora.
  *
  * `throttled` distingue el 429 del resto de fallos: no es un bache, es la API
  * pidiendo que paremos, así que el worker **corta la pasada** en vez de seguir con
