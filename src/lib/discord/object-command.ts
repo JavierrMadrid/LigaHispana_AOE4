@@ -357,8 +357,6 @@ function targetBlockSuffix(reason: ObjectThrowBlockReason): string {
       return "ya le lanzaste este objeto hoy";
     case "same-kind-active":
       return "ya tiene una desventaja activa de este tipo";
-    case "same-kind-received-today":
-      return "ya recibió uno de este tipo hoy";
   }
 }
 
@@ -367,11 +365,10 @@ function targetBlockSuffix(reason: ObjectThrowBlockReason): string {
  * reglas que ya existen, y los bloqueados **anotados** con el motivo.
  *
  * Se descarta el propio portador. Quien ya recibió **este** objeto hoy, quien ya
- * tiene una **desventaja activa** de este tipo o recibió hoy uno de este tipo
- * (`sameKindBlocked()`, issue 225) sigue apareciendo en el desplegable con un sufijo
- * que explica el bloqueo; un objeto ganado sin lanzar del mismo tipo no bloquea. Al
- * elegirlo, el comando responde el motivo exacto sin crear borrador. Es el mismo
- * criterio que aplica `throwObject()` al confirmar.
+ * tiene una **desventaja activa** de este tipo (`sameKindBlocked()`, issue 318) sigue
+ * apareciendo en el desplegable con un sufijo que explica el bloqueo; un objeto
+ * ganado sin lanzar del mismo tipo no bloquea. Al elegirlo, el comando responde el motivo exacto sin crear
+ * borrador. Es el mismo criterio que aplica `throwObject()` al confirmar.
  *
  * `blockers` puede ser `null` cuando todavía no se sabe qué objeto se va a lanzar
  * (la opción `objetivo` enfocada antes de elegir el objeto): entonces solo se

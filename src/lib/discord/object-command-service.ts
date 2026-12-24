@@ -42,7 +42,11 @@ import {
   throwObject,
   type ObjectThrowBlockers,
 } from "@/lib/object-awards";
-import { diagnoseThrowBlock } from "@/lib/objects";
+import {
+  diagnoseThrowBlock,
+  returnDuplicateKindText,
+  returnWouldDuplicateKind,
+} from "@/lib/objects";
 import { invalidatePublicCache } from "@/lib/public";
 import { recomputeScores } from "@/lib/scoring";
 
@@ -418,6 +422,7 @@ export async function handleObjectCommand(input: {
     kind: ObjectKind;
     penaltyId: string;
     holderId: string | null;
+    heldSince: Date | null;
     exitedAt: Date | null;
     throws: { id: string }[];
   } | null;
@@ -430,6 +435,7 @@ export async function handleObjectCommand(input: {
         kind: true,
         penaltyId: true,
         holderId: true,
+        heldSince: true,
         exitedAt: true,
         throws: { where: { returned: true }, select: { id: true }, take: 1 },
       },
@@ -492,6 +498,17 @@ export async function handleObjectCommand(input: {
 
   if (block !== null) {
     return { text: block.text };
+  }
+
+  if (
+    returnWouldDuplicateKind(
+      blockers.applications,
+      award.kind,
+      player.id,
+      award.heldSince !== null,
+    )
+  ) {
+    return { text: returnDuplicateKindText(award.kind) };
   }
 
   const token = crypto.randomUUID();

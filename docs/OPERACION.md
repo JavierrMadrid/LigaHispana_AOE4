@@ -1443,8 +1443,7 @@ conserva el mismo lanzamiento como respaldo.
   todos los premios lanzables del portador, hasta el máximo de 25 opciones de Discord.
   La opción `objetivo`
   **no oculta** a los bloqueados: los deja al final con el motivo
-  (`— no puede: ya tiene una desventaja activa de este tipo`, `— ya recibió uno de este tipo hoy` o
-  `— ya le lanzaste este objeto hoy`).
+  (`— no puede: ya tiene una desventaja activa de este tipo` o `— ya le lanzaste este objeto hoy`).
 - **Bloqueo antes del borrador.** Al ejecutar el comando se comprueban los bloqueos del
   receptor con `readObjectThrowBlockers()` y `diagnoseThrowBlock()`; si está bloqueado,
   el bot contesta en el acto con el motivo exacto (texto efímero) sin crear
@@ -1521,8 +1520,7 @@ Lo que no se puede automatizar, porque es la interacción real con Discord:
 10. Pulsar el botón desde **otra cuenta** (reenviando el privado): dice que no es suyo.
 11. Con un objeto **perdido** (devuelto antes), comprobar que no aparece en el
     autocompletado; forzando el valor, la confirmación contesta el motivo.
-12. Con un objetivo **bloqueado** (ya tiene una desventaja activa de ese tipo o recibió
-    hoy uno del mismo tipo, o ya recibió este objeto hoy), elegirlo en `objetivo`: el bot responde en el
+12. Con un objetivo **bloqueado** (ya tiene una desventaja activa de ese tipo o ya recibió este objeto hoy), elegirlo en `objetivo`: el bot responde en el
     acto con el motivo exacto y no aparece el borrador ni los botones.
 13. Lanzar el mismo objeto desde el **panel** (respaldo) y comprobar que llegan los
     mismos dos privados que por el comando y que `ObjectNotice` queda igual.
