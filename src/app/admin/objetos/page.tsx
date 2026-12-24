@@ -36,6 +36,8 @@ import {
   sameKindBlocked,
   sameTargetBlocked,
 } from "@/lib/objects";
+import { editionEnded } from "@/lib/ranked-match";
+import { readRuleset } from "@/lib/scoring";
 import { FulfillForm, type FulfillMatchOption } from "./fulfill-form";
 import { GrantForm, type GrantCandidateOption, type GrantKindOption } from "./grant-form";
 import { ResendForm } from "./resend-form";
@@ -83,6 +85,13 @@ export default async function AdminObjectsPage() {
             .
           </Callout>
         ) : null}
+
+        {data !== null && data.objectsEnabled && data.editionEnded ? (
+          <Callout tone="locked" title="Edición terminada">
+            La edición ya ha terminado: no se pueden lanzar objetos. Los objetos abiertos
+            y el historial se conservan; el cumplimiento manual sigue disponible.
+          </Callout>
+        ) : null}
       </div>
 
       <ActionFeedbackProvider>
@@ -102,6 +111,7 @@ export default async function AdminObjectsPage() {
                   matchesByAward={data.matchesByAward}
                   blockersByAward={data.blockersByAward}
                   now={now}
+                  editionEnded={data.editionEnded}
                 />
                 <ManualGrantSection candidates={grantCandidates} />
               </>
@@ -126,6 +136,8 @@ type ObjectsRead = {
   /** Bloqueos de lanzamiento por premio; se leen sin la ventana del historial. */
   blockersByAward: Map<string, ObjectThrowBlockers>;
   objectsEnabled: boolean;
+  /** La ventana del ruleset ya terminó: no se ofrecen lanzamientos. */
+  editionEnded: boolean;
 };
 
 /**
@@ -134,16 +146,19 @@ type ObjectsRead = {
  */
 async function readObjects(now: Date): Promise<ObjectsRead | null> {
   try {
-    const [awards, targets, objectsEnabled] = await Promise.all([
+    const [awards, targets, objectsEnabled, ruleset] = await Promise.all([
       listObjectAwardsForAdmin(),
       listObjectThrowTargetsForAdmin(),
       isObjectsModeEnabled(),
+      readRuleset(),
     ]);
-
+    const finished = editionEnded(ruleset.window, now);
     const openIds = awards.filter((award) => award.pending).map((award) => award.id);
-    const throwable = awards
-      .filter((award) => award.canThrow)
-      .map((award) => ({ id: award.id, kind: award.kind }));
+    const throwable = finished
+      ? []
+      : awards
+          .filter((award) => award.canThrow)
+          .map((award) => ({ id: award.id, kind: award.kind }));
     const [matchLists, blockersByAward] = await Promise.all([
       Promise.all(openIds.map((awardId) => listAwardMatchesForAdmin({ awardId }))),
       readObjectThrowBlockersForAdmin({ awards: throwable, now }),
@@ -153,6 +168,7 @@ async function readObjects(now: Date): Promise<ObjectsRead | null> {
       awards,
       targets,
       objectsEnabled,
+      editionEnded: finished,
       matchesByAward: new Map(
         openIds.map((awardId, index) => [awardId, matchLists[index]]),
       ),
@@ -189,12 +205,14 @@ function OpenObjectsSection({
   matchesByAward,
   blockersByAward,
   now,
+  editionEnded: finished,
 }: {
   awards: ObjectAwardAdminView[];
   targets: ObjectThrowTargetView[];
   matchesByAward: Map<string, ObjectAwardMatchView[]>;
   blockersByAward: Map<string, ObjectThrowBlockers>;
   now: Date;
+  editionEnded: boolean;
 }) {
   const open = awards.filter((award) => award.pending);
 
@@ -224,6 +242,7 @@ function OpenObjectsSection({
               targets={targets}
               matches={matchesByAward.get(award.id) ?? []}
               now={now}
+              editionEnded={finished}
             />
           ))}
         </ul>
@@ -242,6 +261,7 @@ function OpenAwardCard({
   targets,
   matches,
   now,
+  editionEnded: finished,
 }: {
   award: ObjectAwardAdminView;
   /** Bloqueos leídos con la misma regla que el backend, sin la ventana del historial. */
@@ -249,14 +269,16 @@ function OpenAwardCard({
   targets: ObjectThrowTargetView[];
   matches: ObjectAwardMatchView[];
   now: Date;
+  editionEnded: boolean;
 }) {
   const holder = award.holder;
   const penalty = award.penalty.text ?? award.penalty.id;
+  const canThrowNow = award.canThrow && !finished;
 
   const available: ThrowTargetOption[] = [];
   const blockedNames: string[] = [];
 
-  if (holder !== null && award.canThrow) {
+  if (holder !== null && canThrowNow) {
     for (const target of targets) {
       if (target.playerId === holder.playerId) {
         continue;
@@ -294,8 +316,8 @@ function OpenAwardCard({
       ? "border-loss/40 text-loss"
       : "border-line-strong text-muted";
 
-  const canThrowForm = award.canThrow && holder !== null && available.length > 0;
-  const canThrowBlocked = award.canThrow && holder !== null && available.length === 0;
+  const canThrowForm = canThrowNow && holder !== null && available.length > 0;
+  const canThrowBlocked = canThrowNow && holder !== null && available.length === 0;
   const canFulfillForm = award.canFulfill && matchOptions.length > 0;
 
   return (

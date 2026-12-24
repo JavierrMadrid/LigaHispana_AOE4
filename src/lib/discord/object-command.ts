@@ -509,6 +509,14 @@ export function unknownPlayerText(): string {
   );
 }
 
+/** Texto efímero cuando el comando se usa con la edición ya terminada. */
+export function editionEndedText(): string {
+  return (
+    "La edición ya ha terminado: no se pueden lanzar objetos. " +
+    "Los objetos pendientes quedan como estaban."
+  );
+}
+
 /** Texto efímero cuando la cuenta existe pero no es de un participante aprobado. */
 export function notApprovedText(): string {
   return (
