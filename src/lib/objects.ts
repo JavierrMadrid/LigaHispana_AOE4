@@ -473,6 +473,41 @@ function awardKey(kind: ObjectKind, day: Date, winnerId: string): string {
   return `${kind}:${day.toISOString()}:${winnerId}`;
 }
 
+/** Un jugador y día UTC con alguna victoria pendiente de resumen. */
+export type PendingAwardDay = {
+  /** `Player.id`. */
+  playerId: string;
+  /** Cualquier instante de ese día UTC: se normaliza a medianoche. */
+  day: Date;
+};
+
+/**
+ * Quita las candidatas de los jugadores y días UTC que todavía tienen alguna
+ * victoria pendiente de resumen.
+ *
+ * `Match.winReason` solo existe cuando se ha guardado el resumen de la partida, y
+ * los resúmenes se piden de más nuevos a más viejos y con presupuesto por pasada.
+ * Si se crea el premio con la primera victoria cuyo resumen ya está, una anterior
+ * puede llegar después y el premio se quedaría apuntando a la partida equivocada.
+ * Por eso el premio de ese jugador y día espera a que no queden victorias con el
+ * resumen pendiente de revisar (o a que pase la ventana de revisión). Después se
+ * elige la más temprana con `pickDailyAwards()` y no hay nada que corregir.
+ */
+export function removePendingAwardDays(
+  matches: readonly AwardMatch[],
+  pending: Iterable<PendingAwardDay>,
+): AwardMatch[] {
+  const pendingKeys = new Set<string>();
+
+  for (const item of pending) {
+    pendingKeys.add(`${item.playerId}:${objectDay(item.day).getTime()}`);
+  }
+
+  return matches.filter(
+    (match) => !pendingKeys.has(`${match.playerId}:${objectDay(match.startedAt).getTime()}`),
+  );
+}
+
 /** Datos de un lanzamiento que hacen falta para la probabilidad de devolución. */
 export type ReturnProbabilityInput = {
   /** Puesto del objetivo en la clasificación; **1 = primero**. */

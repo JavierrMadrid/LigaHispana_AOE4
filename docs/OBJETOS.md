@@ -100,7 +100,10 @@ no existe: un premio histórico con esos ids solo se puede cerrar a mano.
 - **Primera partida del día de cada jugador.** De todas las victorias de un tipo de
   un jugador en un día gana la **más temprana** por `startedAt`; si dos empiezan al
   mismo instante, desempata el `gameId` menor (`pickDailyAwards()`). No es "la
-  primera que se sincroniza", que dependería del orden de las peticiones. Varias
+  primera que se sincroniza", que dependería del orden de las peticiones: mientras
+  quede alguna victoria de ese jugador y día con el resumen pendiente de revisar, el
+  premio espera; cuando los resúmenes están resueltos (o pasa la ventana de revisión)
+  se elige entre todas las candidatas conocidas (`removePendingAwardDays()`). Varias
   personas pueden ganar el mismo tipo el mismo día UTC, cada una con su primera
   victoria.
 - **Motivo de la victoria.** El tipo sale de `Match.winReason` (`objectKindForWinReason()`),
@@ -204,7 +207,7 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
 |---|---|---|
 | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`; es la puerta de las operaciones que escriben | Servicio, en cada operación |
 | `revokeObjectAwardsFromStreamExcluded()` | Revoca los premios otorgados sobre partidas excluidas por falta de directo (`streamExcludedAt` informado): **elimina** los que nunca se lanzaron (sin `ObjectThrow` y con `heldSince` a `null`) y devuelve en `flagged` los que ya se lanzaron o tienen `heldSince` sin lanzamientos, para revisión manual. Con el modo apagado no hace nada y devuelve vacío | Worker, en cada pasada, con la evidencia de directo y antes de crear premios; y `npm run revoke:stream-excluded-objects` para la limpieza puntual |
-| `syncDailyObjectAwards()` | Lee las partidas que puntúan de toda la ventana de la edición y crea los premios que faltan, uno por tipo, día UTC y jugador, con el portador, la desventaja sorteada y `heldSince = null` (sin desventaja activa). Con el modo apagado devuelve vacío | Worker, en cada pasada |
+| `syncDailyObjectAwards()` | Lee las partidas que puntúan de toda la ventana de la edición y crea los premios que faltan (uno por tipo, día UTC y jugador, con el portador, la desventaja sorteada y `heldSince = null`). Si un jugador y día tienen alguna victoria con el resumen pendiente de revisar, su premio espera hasta que se resuelvan o pase la ventana. Con el modo apagado devuelve vacío | Worker, en cada pasada |
 | `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de `RELIQUIA` o `MONUMENTO` sobre una partida ganada por `Surrender`, con `holderId = winnerId` y `heldSince = null` (sin desventaja activa). Rechaza el modo apagado, `MONEDA`, partidas no elegibles y el `(kind, day, winnerId)` ya otorgado | Panel, vía `grantObjectAwardAction()` |
 | `listManualGrantCandidatesForAdmin()` | Las victorias por rendición de aprobados que son clasificatorias de la edición actual, ordenadas de más reciente a más antigua, con la disponibilidad de `RELIQUIA` y `MONUMENTO` ese día UTC para su jugador | Panel (lectura de la página) |
 | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen en una **desventaja activa** (`heldSince` informado y `exitedAt` a `null`); un premio ganado sin lanzar no marca ninguna. Con el modo apagado devuelve 0 | Worker, en cada pasada |
@@ -233,9 +236,16 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
   (`pickDailyAwards()`) y la inserción usa
   `createManyAndReturn({ skipDuplicates: true })` sobre
   `@@unique([kind, day, winnerId])`: dos pasadas simultáneas no crean el mismo premio
-  dos veces. El premio se crea en cuanto el worker ve la primera victoria del día de
-  cada jugador; si una partida **anterior** de ese jugador y ese día llega después, no
-  reescribe el premio (el índice único lo impide).
+  dos veces. Como `winReason` solo existe cuando se ha guardado el resumen de la
+  partida y los resúmenes se piden de más nuevos a más viejos, la primera victoria
+  con resumen conocido puede no ser la más temprana. Por eso la pasada consulta
+  aparte las victorias de ese jugador y día UTC que siguen con `summaryCheckedAt` a
+  `null` dentro de la ventana de revisión (`pendingAwardDaysQuery()`): mientras
+  exista alguna, el premio de ese jugador y día **no se crea**
+  (`removePendingAwardDays()`). Cuando todas tienen respuesta concluyente o pasa la
+  ventana, `pickDailyAwards()` elige la victoria más temprana por `startedAt` (y, a
+  igualdad, `gameId` menor) y el premio nace correcto. No hay reescritura de premios
+  ya creados.
 - **La desventaja** se sortea con `pickPenalty()` en el momento de crear el premio y
   se guarda su id (`penaltyId`), no el texto. El azar entra por parámetro
   (`random`); por defecto es `Math.random()`, porque no es un secreto y evita
@@ -251,8 +261,8 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
 - **La pasada del worker** resuelve primero la **evidencia de directo**
   (`captureMatchStreamEvidence()`, solo con `streamingRequired`), revoca después los
   premios sobre partidas excluidas y ejecuta los tres pasos de siempre **después** del
-  resumen de partida y **antes** de decidir si recalcula: crear premios, marcar
-  ventanas y cerrar las desventajas cumplidas. Cada paso va en su `try`/`catch`: un
+  resumen de partida y   **antes** de decidir si recalcula: crear o corregir premios, marcar ventanas y cerrar
+  las desventajas cumplidas. Cada paso va en su `try`/`catch`: un
   fallo no tumba la pasada, se avisa por `console.warn` y queda en `objectsError` del
   resumen y del rastro. Si se creó algún premio, se **revocó** alguno, se marcó alguna
   partida o se cerró algún objeto, la pasada **fuerza el recálculo** de la

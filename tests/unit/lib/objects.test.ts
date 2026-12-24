@@ -19,6 +19,7 @@ import {
   objectsModeActivationBlocked,
   pickDailyAwards,
   pickPenalty,
+  removePendingAwardDays,
   returnProbability,
   sameKindBlocked,
   sameTargetBlocked,
@@ -351,6 +352,52 @@ describe("objectKindForWinReason", () => {
     ]);
 
     expect(awards).toEqual([]);
+  });
+});
+
+describe("removePendingAwardDays", () => {
+  it("retiene las partidas de un jugador y día con una victoria pendiente de resumen", () => {
+    const partidas = [
+      match({ id: "ana-21", playerId: "ana", startedAt: at("2026-12-21T14:03:54.000Z") }),
+      match({ id: "ana-22", playerId: "ana", startedAt: at("2026-12-22T10:00:00.000Z") }),
+      match({ id: "bea-21", playerId: "bea", startedAt: at("2026-12-21T14:39:15.000Z") }),
+    ];
+
+    const settled = removePendingAwardDays(partidas, [
+      { playerId: "ana", day: at("2026-12-21T00:00:00.000Z") },
+    ]);
+
+    expect(settled.map((item) => item.id)).toEqual(["ana-22", "bea-21"]);
+  });
+
+  it("normaliza el día UTC de la partida y del pendiente", () => {
+    const partida = match({
+      id: "m",
+      playerId: "ana",
+      startedAt: at("2026-12-21T23:30:00.000Z"),
+    });
+
+    expect(
+      removePendingAwardDays([partida], [
+        { playerId: "ana", day: at("2026-12-21T15:00:00.000Z") },
+      ]),
+    ).toEqual([]);
+    expect(
+      removePendingAwardDays([partida], [
+        { playerId: "ana", day: at("2026-12-22T00:00:00.000Z") },
+      ]),
+    ).toHaveLength(1);
+    expect(
+      removePendingAwardDays([partida], [
+        { playerId: "bea", day: at("2026-12-21T00:00:00.000Z") },
+      ]),
+    ).toHaveLength(1);
+  });
+
+  it("sin pendientes devuelve las candidatas intactas", () => {
+    const partidas = [match({ id: "m-1" }), match({ id: "m-2" })];
+
+    expect(removePendingAwardDays(partidas, [])).toEqual(partidas);
   });
 });
 
