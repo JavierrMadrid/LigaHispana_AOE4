@@ -8,6 +8,7 @@ import {
   earnedObjectives,
   isCacheablePublicRead,
   objectiveLookup,
+  participantFigures,
   participantObjective,
   presentParticipantObjectives,
   presentStandings,
@@ -738,6 +739,82 @@ describe("presentParticipantObjectives: bono de eventos", () => {
 
     expect(data.eventBonus).toEqual({ total: 0, awards: [] });
   });
+
+  it("Puntos totales suma el maestro parcial y no el precio de lo que aún no se cobra", () => {
+    const eventBonus = earnedEventBonus(DESGLOSE_CON_BONO, [EVENTO_X3]);
+    const maestro = (
+      id: string,
+      value: number,
+      beneficiario: { points: number; count: number } | null,
+    ): ObjectiveOption => ({
+      id,
+      group: "civilizacion",
+      kind: "achievement",
+      label: id,
+      description: "1 punto por victoria hasta 5",
+      metric: "victorias",
+      points: 5,
+      pointsPerUnit: 1,
+      parent: "maestro",
+      holder: null,
+      ranking:
+        value === 0
+          ? []
+          : [
+              {
+                profileId: 7,
+                name: "Siete",
+                avatarUrl: null,
+                profileUrl: null,
+                value,
+                matches: value + 2,
+                eligible: true,
+              },
+            ],
+      beneficiaries:
+        beneficiario === null
+          ? []
+          : [
+              {
+                profileId: 7,
+                name: "Siete",
+                avatarUrl: null,
+                profileUrl: null,
+                points: beneficiario.points,
+                count: beneficiario.count,
+              },
+            ],
+      target: { unit: "victorias", value: 5 },
+    });
+    const data = presentParticipantObjectives(
+      IDENTIDAD,
+      {
+        mapPool: [],
+        options: [
+          opcionCobrada("victorias", 6, 3),
+          maestro("maestro-french", 2, { points: 2, count: 2 }),
+          maestro("maestro-german", 0, null),
+        ],
+      },
+      eventBonus,
+    );
+    const figures = participantFigures(data.options, data.eventBonus);
+    const cobrado = data.options.reduce((total, option) => total + option.earnedPoints, 0);
+
+    expect(data.options.find((option) => option.id === "maestro-french")).toMatchObject({
+      achieved: false,
+      points: 2,
+      earnedPoints: 2,
+    });
+    expect(data.options.find((option) => option.id === "maestro-german")).toMatchObject({
+      achieved: false,
+      points: 1,
+      earnedPoints: 0,
+    });
+    expect(cobrado).toBe(8);
+    expect(figures.points).toBe(cobrado + data.eventBonus.total);
+    expect(figures.points).toBe(20);
+  });
 });
 
 /**
@@ -884,6 +961,46 @@ describe("participantObjective", () => {
     expect(completo.achieved).toBe(true);
     expect(completo.points).toBe(5);
     expect(completo.pointsPerUnit).toBe(1);
+  });
+
+  it("en una competición solo hay puntos cobrados si el jugador la posee", () => {
+    const holder = {
+      profileId: 7,
+      name: "Siete",
+      avatarUrl: null,
+      profileUrl: null,
+      value: 12,
+      matches: 20,
+      eligible: true,
+    };
+    const base = {
+      id: "rey-1v1",
+      group: "formato" as const,
+      kind: "competition" as const,
+      metric: "victorias" as const,
+      points: 90,
+      target: null,
+    };
+
+    const poseida = participantObjective(
+      opcion({ ...base, holder, ranking: [holder] }),
+      7,
+    );
+    expect(poseida.achieved).toBe(true);
+    expect(poseida.points).toBe(90);
+    expect(poseida.earnedPoints).toBe(90);
+
+    const ajena = participantObjective(
+      opcion({
+        ...base,
+        holder: { ...holder, profileId: 8, name: "Ocho" },
+        ranking: [{ ...holder, profileId: 8, name: "Ocho" }],
+      }),
+      7,
+    );
+    expect(ajena.achieved).toBe(false);
+    expect(ajena.points).toBe(90);
+    expect(ajena.earnedPoints).toBe(0);
   });
 
   it("un objetivo normal no publica `pointsPerUnit`", () => {

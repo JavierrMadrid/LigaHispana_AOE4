@@ -1,28 +1,10 @@
 "use client";
 
-import type { ParticipantIdentity } from "@/lib/public";
+import type { ParticipantFigures, ParticipantIdentity } from "@/lib/public";
 import { divisionColor } from "@/components/division-icon";
 import { LeagueIcon, leagueFilterRank, rankLevelToLeague } from "@/components/league-icon";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { StatFigure } from "@/components/stat-figure";
-
-/**
- * Las cifras de la cabecera del participante, ya contadas.
- *
- * Las cuenta el layout —que es quien tiene la ficha leída— y llegan resueltas
- * para que esta cabecera no arrastre el avance entero al navegador: recibe tres
- * números, no las 94 opciones del catálogo con sus rankings.
- */
-export type ParticipantFigures = {
-  /** Objetivos que ya cobra. Cuenta el catálogo entero: los carruseles también. */
-  owned: number;
-  /** Objetivos activos, que es el denominador de "en posesión". */
-  total: number;
-  /** Puntos totales de la clasificación: objetivos cobrados más bono de eventos. */
-  points: number;
-  /** Objetivos en los que cuenta sin haberlos cobrado todavía. */
-  contending: number;
-};
 
 /**
  * Cabecera del participante: quién es, su liga y sus tres cifras.
@@ -30,6 +12,11 @@ export type ParticipantFigures = {
  * Es la parte de la ficha que no cambia al pasar de una pestaña a otra, así que
  * vive en el layout; la entradilla del mejor objetivo, que es de la pestaña de
  * objetivos, va dentro de esa pestaña.
+ *
+ * Las cifras (`ParticipantFigures`) las cuenta el layout —que es quien tiene la
+ * ficha leída— y llegan resueltas para que esta cabecera no arrastre el avance
+ * entero al navegador: recibe tres números, no las 94 opciones del catálogo con
+ * sus rankings.
  *
  * La identidad entera es un solo enlace a AoE4World (avatar, nombre y emblema).
  *
