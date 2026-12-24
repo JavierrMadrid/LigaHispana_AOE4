@@ -9,7 +9,6 @@ import {
   fetchGameSummary,
   isSummaryMissingConclusive,
   planSummaryBackfill,
-  SUMMARY_METRICS_VERSION,
   type GameSummaryMetrics,
   type SummaryBackfillCandidate,
 } from "@/lib/aoe4world/summary";
@@ -35,10 +34,10 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  *
  * | Respuesta | Qué se escribe |
  * |---|---|
- * | métricas leídas | las siete columnas de métricas + `winReason` + `summaryMetricsVersion` + `summaryAnomalies` + `summaryObjectFacts` + `summaryCheckedAt` + `summaryLastAttemptAt` |
+ * | métricas leídas | las siete columnas de métricas + `winReason` + `summaryAnomalies` + `summaryObjectFacts` + `summaryCheckedAt` + `summaryLastAttemptAt` |
  * | 404 pasado el margen de publicación | `summaryCheckedAt` + `summaryLastAttemptAt` |
  * | 404 con la partida reciente | solo `summaryLastAttemptAt` (se reintenta) |
- * | fallo de red, 5xx, timeout, 200 ilegible o sin `apm` | solo `summaryLastAttemptAt` |
+ * | fallo de red, 5xx, timeout, 200 ilegible | solo `summaryLastAttemptAt` |
  * | 429 | `summaryLastAttemptAt`, y **se corta la pasada** |
  *
  * **Un fallo no escribe la marca concluyente.** Si un timeout dejara
@@ -200,11 +199,6 @@ function reviewFloor(now: Date, reviewWindowHours: number): Date {
  * marca de "hubo summary" (ver `Match` en el esquema), las dos condiciones juntas
  * dicen "no hay métricas y no hay respuesta concluyente".
  *
- * También entran las filas con métricas de una versión anterior del parser
- * (`summaryMetricsVersion` nulo o menor que `SUMMARY_METRICS_VERSION`) y los
- * resúmenes vacíos antiguos que se guardaron con `apm` nulo y ceros. Una respuesta
- * concluyente no las saca de la cola mientras `metricsOutdated` siga siendo cierto.
- *
  * La ventana de revisión recorta el histórico irresoluble y el margen de reintento
  * deja pasar al resto sin repetir la misma partida en cada pasada.
  *
@@ -222,28 +216,6 @@ function summaryCandidateQuery(
   const { window } = ruleset;
   const review = utcTimestamp(reviewFloor(now, reviewWindowHours));
   const retry = utcTimestamp(new Date(now.getTime() - retryDelayMs));
-  // Una fila con `apm` nulo pero con métricas o evidencias guardadas es un resumen
-  // vacío de la versión anterior: se volvió concluyente con ceros y hay que volver
-  // a intentarlo. Un 404 solo dejó las marcas de control, sin ningún dato.
-  const metricsOutdated = Prisma.sql`(
-    (m."apm" is not null
-      and (m."summaryMetricsVersion" is null or m."summaryMetricsVersion" < ${SUMMARY_METRICS_VERSION}))
-    or (
-      m."apm" is null
-      and m."summaryCheckedAt" is not null
-      and (
-        m."winReason" is not null
-        or m."summaryAnomalies" is not null
-        or m."summaryObjectFacts" is not null
-        or m."feudalAgeSeconds" is not null
-        or m."castleAgeSeconds" is not null
-        or m."imperialAgeSeconds" is not null
-        or m."villagersLost" is not null
-        or m."gildedVillagersLost" is not null
-        or m."mountedVillagersLost" is not null
-      )
-    )
-  )`;
 
   return Prisma.sql`
     select m."gameId" as "gameId",
@@ -252,7 +224,6 @@ function summaryCandidateQuery(
            m."finishedAt" as "finishedAt",
            m."summaryCheckedAt" as "summaryCheckedAt",
            m."summaryLastAttemptAt" as "summaryLastAttemptAt",
-           (${metricsOutdated}) as "metricsOutdated",
            exists (
              select 1 from "ObjectAward" a
              where a."holderId" = m."playerId"
@@ -263,10 +234,8 @@ function summaryCandidateQuery(
     join "Player" p on p."id" = m."playerId"
     where p."status" = ${PlayerStatus.APPROVED}
       and ${rankedMatchSql(Prisma.sql`m`, Prisma.sql`p`, ruleset.modes, window, cutoffs)}
-      and (
-        (m."apm" is null and m."summaryCheckedAt" is null)
-        or ${metricsOutdated}
-      )
+      and m."apm" is null
+      and m."summaryCheckedAt" is null
       and m."finishedAt" is not null
       and m."finishedAt" >= ${review}::timestamp
       and (m."summaryLastAttemptAt" is null or m."summaryLastAttemptAt" <= ${retry}::timestamp)
@@ -329,7 +298,6 @@ function metricsData(
     // El motivo se guarda literal, sin normalizar: lo publica el summary y hoy no lo
     // lee ningún objetivo, pero es el dato que hacía falta conservar.
     winReason: metrics.winReason,
-    summaryMetricsVersion: SUMMARY_METRICS_VERSION,
     // `DbNull` y no `null`: en una columna `Json?` de Prisma, `null` es "déjalo
     // como está" y `DbNull` es "escríbelo nulo en la base".
     summaryAnomalies:

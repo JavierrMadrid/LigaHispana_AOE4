@@ -164,7 +164,6 @@ puntúa lo aplica el motor, no el importador.
 | `feudalAgeSeconds`, `castleAgeSeconds`, `imperialAgeSeconds` | `Int?` | Segundos de partida en que se alcanzó cada edad; gana el **primer** instante. |
 | `villagersLost`, `gildedVillagersLost`, `mountedVillagersLost` | `Int?` | Aldeanos perdidos, por tipo. Los dorados y los montados van aparte porque `defensor-del-pueblo` los exige por separado. |
 | `winReason` | `String?` | Motivo de la victoria tal cual lo publica el resumen (`"Surrender"`, `"Conquest"`, `"Elimination"`…). Sin enum: AoE4World puede añadir valores. `null` = no hay resumen o el payload no traía el campo; **no** significa "sin motivo". |
-| `summaryMetricsVersion` | `Int?` | Versión del criterio de lectura de las métricas (`SUMMARY_METRICS_VERSION` en `src/lib/aoe4world/summary.ts`). `null` = fila anterior a versionar. El worker vuelve a pedir el resumen si `apm` no es nulo y la versión es antigua; `npm run backfill:summary-metrics` recalcula el histórico tras subir la versión (por ejemplo, al cambiar `VILLAGER_PBGIDS`). |
 | `summaryCheckedAt` | `DateTime?` | Cuándo se obtuvo una respuesta **concluyente** del resumen (200 o 404 pasado el margen de publicación). `null` = nunca. Saca la partida de la cola: ya se sabe si hay resumen o no. |
 | `summaryLastAttemptAt` | `DateTime?` | Cuándo se pidió el resumen por última vez, con **cualquier** desenlace (200, 404, fallo o 429). `null` = nunca se intentó. Sostiene el reintento de 1 h y detecta las partidas que se intentaron y nunca se resolvieron (`SUMMARY_NOT_REVIEWED`). |
 | `summaryAnomalies` | `Json?` | Evidencia compacta del resumen para las alertas. `null` = no hay resumen. Forma **versionada**: `{ version: 2, buildOrderReadable, firstVillagerSeconds, militaryNoGrowth: { fromSeconds, toSeconds }[], noResourceGain: { fromSeconds, toSeconds } \| null }`, con `null` en lo que no se pudo leer. `militaryNoGrowth` es una **lista** (todos los tramos en que la puntuación militar no sube respecto al muestreo anterior, los 10 más largos y de mayor a menor) porque la gracia inicial se descuenta después; `noResourceGain` es solo el más largo de la suma de recursos sin subida. El lector solo acepta la versión 2: la evidencia antigua (sin versión) se lee como "no hay datos" hasta rellenarla con `npm run backfill:summary-anomalies`. Ver `src/lib/aoe4world/summary-anomalies.ts`. |
@@ -187,9 +186,8 @@ Ver [Índices](#índices).
 partir de ahí las escribe el worker con cada partida.
 
 Las **siete métricas** del resumen de partida (`apm` … `mountedVillagersLost`), el motivo de victoria
-(`winReason`), su versión de criterio (`summaryMetricsVersion`), **dos columnas de control**
-(`summaryCheckedAt` y `summaryLastAttemptAt`) y las dos evidencias (`summaryAnomalies` y
-`summaryObjectFacts`) las escribe el worker desde una ruta del
+(`winReason`), **dos columnas de control** (`summaryCheckedAt` y `summaryLastAttemptAt`) y las dos
+evidencias (`summaryAnomalies` y `summaryObjectFacts`) las escribe el worker desde una ruta del
 **sitio** de AoE4World (no de su API) que
 se pide aparte y solo importa a las partidas que puntúan; el detalle está en
 [`OPERACION.md`](./OPERACION.md#resumen-de-partida). Las métricas las leen cinco objetivos, y en todas
@@ -692,9 +690,9 @@ cualquier base que se actualice con `db:push` las recibe. Están en la lista exp
 [`scripts/db-security.ts`](../scripts/db-security.ts), porque una tabla nueva nace con
 los permisos por defecto de Supabase (ver [RLS y privilegios](#rls-y-privilegios)).
 
-`Match.summaryObjectFacts` y `Match.summaryMetricsVersion` son columnas **nuevas**: llegan con
-el siguiente `npm run db:push`, son aditivas y no tocan ninguna fila. Hay que aplicarlas **antes** de
-desplegar el código que las usa: sin la columna, el `update` del resumen falla y el paso
+`Match.summaryObjectFacts` es una columna **nueva**: llega con el siguiente
+`npm run db:push`, es aditiva y no toca ninguna fila. Hay que aplicarla **antes** de
+desplegar el código que la usa: sin la columna, el `update` del resumen falla y el paso
 del summary no guarda nada (el motivo queda en `summariesError` y en `objectsError`).
 
 ## `ObjectThrow`

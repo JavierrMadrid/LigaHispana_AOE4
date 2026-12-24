@@ -23,7 +23,6 @@
     "backfill:model": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/backfill-model.ts",
     "backfill:objective-leads": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/backfill-objective-leads.ts",
     "backfill:summary-anomalies": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/backfill-summary-anomalies.ts",
-    "backfill:summary-metrics": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/backfill-summary-metrics.ts",
     "verify:sync": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/verify-sync.ts",
     "verify:overlay-api": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/verify-overlay-api.ts",
     "verify:aoe4world": "tsx --import ./scripts/prisma-wasm-node.mjs --conditions=react-server scripts/verify-aoe4world.ts",

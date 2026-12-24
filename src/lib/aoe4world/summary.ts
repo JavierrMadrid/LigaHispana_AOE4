@@ -155,18 +155,6 @@ export const SUMMARY_RETRY_DELAY_MS = SUMMARY_RETRY_DELAY_HOURS * 3_600_000;
 export const SUMMARY_RETRY_WINDOW_HOURS = 24;
 
 /**
- * Versión del criterio con el que `parseGameSummary()` traduce el payload a las
- * métricas guardadas (`apm`, edades, aldeanos perdidos, `winReason`).
- *
- * Se guarda en `Match.summaryMetricsVersion`. `null` en la base es una fila
- * anterior a esta versión. Cuando cambia un criterio de lectura —por ejemplo, al
- * añadir un `pbgid` a `VILLAGER_PBGIDS`— se sube esta constante: la cola del worker
- * vuelve a pedir los resúmenes recientes con versión antigua y
- * `npm run backfill:summary-metrics` recalcula el histórico.
- */
-export const SUMMARY_METRICS_VERSION = 1;
-
-/**
  * Margen desde `finishedAt` en el que un 404 del summary **no** es concluyente.
  *
  * AoE4World marca la partida como `processed` antes de publicar su summary: en
@@ -636,12 +624,6 @@ export type SummaryBackfillCandidate = {
   /** Última vez que se pidió, con cualquier desenlace; `null` = nunca. */
   summaryLastAttemptAt: Date | null;
   /**
-   * `true` si las métricas guardadas son de una versión anterior del parser (o de
-   * un resumen vacío antiguo que dejó marcas de control): la fila vuelve a la cola
-   * aunque `summaryCheckedAt` esté informado.
-   */
-  metricsOutdated: boolean;
-  /**
    * ¿Su jugador **porta ahora un objeto pendiente** y esta partida empezó después de
    * que le llegara? Los summaries de esas partidas van primero: son las únicas que
    * pueden cerrar una desventaja y devolver los puntos a la clasificación (ver
@@ -689,9 +671,7 @@ export type SummaryBackfillPlanOptions = {
  * ## Cuándo se reintenta
  *
  * Lo concluyente (`summaryCheckedAt !== null`: hubo summary o el sitio dijo que no
- * lo tiene) **nunca** vuelve a la cola salvo que sus métricas sean de una versión
- * antigua (`metricsOutdated`): entonces se vuelve a pedir para recalcularlas. Lo
- * demás se reintenta si han pasado
+ * lo tiene) **nunca** vuelve a la cola. Lo demás se reintenta si han pasado
  * `retryDelayMs` desde su último intento (`summaryLastAttemptAt`); una partida
  * nunca intentada entra siempre.
  *
@@ -715,9 +695,8 @@ export function planSummaryBackfill(
 
   return [...candidates]
     .filter((candidate) => {
-      // Una respuesta concluyente saca la partida de la cola para siempre, salvo
-      // que las métricas guardadas sean de una versión antigua del parser.
-      if (candidate.summaryCheckedAt !== null && !candidate.metricsOutdated) {
+      // Una respuesta concluyente saca la partida de la cola para siempre.
+      if (candidate.summaryCheckedAt !== null) {
         return false;
       }
 

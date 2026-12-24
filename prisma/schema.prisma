@@ -682,12 +682,6 @@ model Match {
   // puede añadir valores sin avisar. `null` = no hay summary o el payload no traía el
   // campo; **no** significa "sin motivo".
   winReason              String?
-  // Versión del criterio de lectura de las métricas (`SUMMARY_METRICS_VERSION` en
-  // `src/lib/aoe4world/summary.ts`). `null` = fila guardada antes de versionar. El
-  // worker vuelve a pedir el resumen si `apm` no es nulo y la versión es antigua; se
-  // sube al cambiar `VILLAGER_PBGIDS` o cualquier otro criterio de lectura y entonces
-  // `npm run backfill:summary-metrics` recalcula el histórico.
-  summaryMetricsVersion  Int?
   // Cuándo se pidió el summary por última vez. `null` = nunca. Se escribe también
   // cuando la respuesta es un 404 ("esta partida no lo tiene"), que es una respuesta
   // concluyente: así no se vuelve a preguntar por ella. Un fallo de red, un 5xx o un

@@ -1547,7 +1547,7 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
 | Reintento | Un fallo se reintenta pasada **1 h** (`AOE4WORLD_SUMMARY_RETRY_DELAY_MS`) |
 | Gracia del 404 | **2 h** (`SUMMARY_MISSING_GRACE_MS`, constante y no variable de entorno): un 404 de una partida más reciente se trata como fallo y se reintenta; pasada esa edad es concluyente |
 | Ventana de revisión | **24 h** (`AOE4WORLD_SUMMARY_REVIEW_WINDOW_HOURS`): pasada esa edad sin respuesta concluyente, la partida deja de pedirse y se avisa de que quedó **sin revisar** |
-| Columnas | Las siete métricas del resumen (`apm` … `mountedVillagersLost`), `winReason`, `summaryMetricsVersion`, `summaryAnomalies`, `summaryObjectFacts` y las dos marcas de control (ver [`MODELO-DATOS.md`](./MODELO-DATOS.md)) |
+| Columnas | Las siete métricas del resumen (`apm` … `mountedVillagersLost`), `winReason`, `summaryAnomalies`, `summaryObjectFacts` y las dos marcas de control (ver [`MODELO-DATOS.md`](./MODELO-DATOS.md)) |
 
 - **Qué partidas**: exactamente las que puntúan (el mismo `rankedMatchSql()` que la clasificación) y de
   un jugador que no tenga el historial cerrado. El filtro `historyPublic is distinct from false` deja
@@ -1559,11 +1559,10 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   cerrar la desventaja, y mientras siga activa sus victorias no cobran los puntos de victoria. Solo
   **reordena**: el presupuesto y la ventana de revisión siguen siendo los mismos.
 - **Dos marcas, dos significados**: `summaryCheckedAt` es una respuesta **concluyente** (200 o 404
-  pasado el margen de publicación) y saca la partida de la cola para siempre, salvo que sus métricas
-  sean de una versión anterior del parser (`summaryMetricsVersion` nulo o antiguo): entonces se vuelve
-  a pedir para recalcularlas. `summaryLastAttemptAt` es **cualquier intento** (200, 404, fallo o 429) y
-  es lo que sostiene el reintento de una hora y la detección de lo no revisado. `null` en la primera =
-  nunca se resolvió; `null` en la segunda = nunca se intentó.
+  pasado el margen de publicación) y saca la partida de la cola para siempre; `summaryLastAttemptAt` es
+  **cualquier intento** (200, 404, fallo o 429) y es lo que sostiene el reintento de una hora y la
+  detección de lo no revisado. `null` en la primera = nunca se resolvió; `null` en la segunda = nunca se
+  intentó.
 - **Un `404` solo es concluyente pasada la gracia**: si la partida terminó hace menos de 2 h
   (`SUMMARY_MISSING_GRACE_MS`), un 404 se trata como un fallo reintentable: se apunta solo
   `summaryLastAttemptAt` y se vuelve a pedir pasada la hora. Pasadas las 2 h, el 404 se apunta en las dos
@@ -1584,12 +1583,6 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   `apm` no nulo, aunque conserve ceros y edades de un resumen vacío antiguo) y **corta** la racha de
   `ansioso` (ver [`OBJETIVOS.md`](./OBJETIVOS.md#logros-cobra-quien-cumple)). `winReason`, que se guarda
   literal y sin enum, sigue ese mismo criterio: `null` = no hay resumen o el payload no lo traía.
-- **Métricas versionadas.** `summaryMetricsVersion` guarda `SUMMARY_METRICS_VERSION`. Al cambiar un
-  criterio de lectura (por ejemplo, añadir un `pbgid` a `VILLAGER_PBGIDS`) se sube la versión: la cola
-  vuelve a pedir las partidas recientes con versión antigua (respetando ventana de revisión y
-  reintento) y `npm run backfill:summary-metrics` recalcula el histórico sin tocar las marcas de control
-  (`-- --dry-run` no escribe). El script solo reescribe métricas, `winReason`, las evidencias legibles y
-  la versión; un 404, un fallo o un resumen sin `apm` no pisan nada.
 - **`summaryAnomalies`** guarda la evidencia compacta para las alertas (si el `buildOrder` se pudo leer,
   el primer aldeano y los dos tramos sin subida), **versionada** (`version: 2`). No sustituye a las
   métricas ni se escribe nunca sin un 200: es un resumen compacto, no el payload. Las filas antiguas

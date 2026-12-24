@@ -441,7 +441,6 @@ describe("planSummaryBackfill", () => {
       checkedAt?: string | null;
       attemptedAt?: string | null;
       objectAwardPending?: boolean;
-      metricsOutdated?: boolean;
     } = {},
     profileId = 1,
     playerId = `p${profileId}`,
@@ -457,7 +456,6 @@ describe("planSummaryBackfill", () => {
       summaryCheckedAt: checked === null ? null : new Date(checked),
       summaryLastAttemptAt: attempted === null ? null : new Date(attempted),
       objectAwardPending: options.objectAwardPending ?? false,
-      metricsOutdated: options.metricsOutdated ?? false,
     };
   }
 
@@ -531,23 +529,6 @@ describe("planSummaryBackfill", () => {
     expect(
       ids(planSummaryBackfill([candidate("1", "2026-10-01T10:00:00.000Z", { checkedAt: "2026-10-01T10:05:00.000Z" })], { now: NOW })),
     ).toEqual([]);
-  });
-
-  it("vuelve a pedir una partida concluyente si sus métricas son de una versión antigua", () => {
-    const plan = planSummaryBackfill(
-      [
-        candidate("vieja", "2026-10-17T10:00:00.000Z", {
-          checkedAt: "2026-10-17T10:05:00.000Z",
-          metricsOutdated: true,
-        }),
-        candidate("actual", "2026-10-17T11:00:00.000Z", {
-          checkedAt: "2026-10-17T11:05:00.000Z",
-        }),
-      ],
-      { now: NOW },
-    );
-
-    expect(ids(plan)).toEqual(["vieja"]);
   });
 
   it("no reintenta una partida intentada hace menos del margen", () => {
