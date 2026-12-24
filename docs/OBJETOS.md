@@ -135,6 +135,13 @@ no existe: un premio histórico con esos ids solo se puede cerrar a mano.
 - **Retroactivo.** Al aplicar la regla, la siguiente pasada del worker recorre toda la
   ventana de la edición y crea los premios que falten de partidas ya jugadas, sin
   tocar los existentes (su clave `(kind, day, winnerId)` ya está en `taken`).
+- **Solo partidas no excluidas por falta de directo.** Las candidatas salen de
+  `rankedMatchSql()`, la misma regla que puntúa, que ya descarta las partidas con
+  `streamExcludedAt` informado: cuando la edición exige retransmisión
+  (`streamingRequired`), una partida que se quedó sin directo no otorga objeto. La
+  evidencia de directo se resuelve **en la misma pasada y antes** de otorgar (ver
+  [El orden del worker y la parada](#el-orden-del-worker-y-la-parada)), así que una
+  partida que esta pasada queda excluida tampoco da premio.
 
 ## Lanzamiento y devolución
 
@@ -196,6 +203,7 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
 | Operación | Qué hace | Quién la llama |
 |---|---|---|
 | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`; es la puerta de las operaciones que escriben | Servicio, en cada operación |
+| `revokeObjectAwardsFromStreamExcluded()` | Revoca los premios otorgados sobre partidas excluidas por falta de directo (`streamExcludedAt` informado): **elimina** los que nunca se lanzaron (sin `ObjectThrow` y con `heldSince` a `null`) y devuelve en `flagged` los que ya se lanzaron o tienen `heldSince` sin lanzamientos, para revisión manual. Con el modo apagado no hace nada y devuelve vacío | Worker, en cada pasada, con la evidencia de directo y antes de crear premios; y `npm run revoke:stream-excluded-objects` para la limpieza puntual |
 | `syncDailyObjectAwards()` | Lee las partidas que puntúan de toda la ventana de la edición y crea los premios que faltan, uno por tipo, día UTC y jugador, con el portador, la desventaja sorteada y `heldSince = null` (sin desventaja activa). Con el modo apagado devuelve vacío | Worker, en cada pasada |
 | `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de `RELIQUIA` o `MONUMENTO` sobre una partida ganada por `Surrender`, con `holderId = winnerId` y `heldSince = null` (sin desventaja activa). Rechaza el modo apagado, `MONEDA`, partidas no elegibles y el `(kind, day, winnerId)` ya otorgado | Panel, vía `grantObjectAwardAction()` |
 | `listManualGrantCandidatesForAdmin()` | Las victorias por rendición de aprobados que son clasificatorias de la edición actual, ordenadas de más reciente a más antigua, con la disponibilidad de `RELIQUIA` y `MONUMENTO` ese día UTC para su jugador | Panel (lectura de la página) |
@@ -240,14 +248,26 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
   de moverla y anota el `ObjectThrow` en la misma transacción. La probabilidad sale de
   `PlayerScore.rank` del ruleset vigente; si falta la fila de alguno de los dos, se
   degrada a `0,01` con `throwReturnProbability()` y el lanzamiento no se bloquea.
-- **La pasada del worker** ejecuta los tres pasos **después** del resumen de partida y
-  **antes** de decidir si recalcula: crear premios, marcar ventanas y cerrar las
-  desventajas cumplidas. Cada uno va en su `try`/`catch`: un fallo no tumba la pasada,
-  se avisa por `console.warn` y queda en `objectsError` del resumen y del rastro. Si se
-  creó algún premio, se marcó alguna partida o se cerró algún objeto, la pasada
-  **fuerza el recálculo** de la clasificación (`shouldRecomputeScores()`). Con el modo
-  apagado, los tres pasos no hacen nada: el servicio lo comprueba antes de consultar
+- **La pasada del worker** resuelve primero la **evidencia de directo**
+  (`captureMatchStreamEvidence()`, solo con `streamingRequired`), revoca después los
+  premios sobre partidas excluidas y ejecuta los tres pasos de siempre **después** del
+  resumen de partida y **antes** de decidir si recalcula: crear premios, marcar
+  ventanas y cerrar las desventajas cumplidas. Cada paso va en su `try`/`catch`: un
+  fallo no tumba la pasada, se avisa por `console.warn` y queda en `objectsError` del
+  resumen y del rastro. Si se creó algún premio, se **revocó** alguno, se marcó alguna
+  partida o se cerró algún objeto, la pasada **fuerza el recálculo** de la
+  clasificación (`shouldRecomputeScores()`). Con el modo apagado, los tres pasos no
+  hacen nada (y la revocación tampoco): el servicio lo comprueba antes de consultar
   partidas y devuelve vacío.
+- **La revocación es idempotente.** `revokeObjectAwardsFromStreamExcluded()` solo
+  mira partidas con `streamExcludedAt` informado y premios con `exitedAt` a `null`: lo
+  revocado desaparece y lo marcado se vuelve a marcar en cada pasada hasta que el
+  admin lo resuelva. Busca por `winnerMatchId in (...)` porque ese campo no tiene
+  clave foránea; al borrar el premio, el `Cascade` se lleva sus `ObjectThrow`,
+  `ObjectDraft` y `ObjectNotice`, y como no hay lanzamientos no queda ninguna partida
+  marcada que desbloquear. Un premio **ya lanzado** no se toca: borrarlo dejaría
+  partidas con `excludedByAwardId` sin la fila que lo explica; se queda para que el
+  admin decida desde `/admin/objetos`.
 
 ### Estados de la ventana
 
@@ -359,11 +379,18 @@ arranque (la unidad inicial, el centro urbano de salida) no se creó en la parti
 
 ### El orden del worker y la parada
 
-1. Se crean los premios que falten (`syncDailyObjectAwards()`) y se avisan.
-2. Se marcan las partidas de las ventanas abiertas (`applyObjectBlocks()`).
-3. Se cierra lo que se haya cumplido con el resumen (`autoFulfillObjectAwards()`).
-4. Se decide si toca recalcular: si se creó algún premio, se marcó alguna partida o se
-   cerró algún objeto, sí.
+1. Se resuelve la **evidencia de directo** de la pasada
+   (`captureMatchStreamEvidence()`), que puede marcar `streamExcludedAt` en partidas
+   de esta misma pasada. Solo se ejecuta con `edition.streamingRequired`.
+2. Se **revocan** los premios sobre partidas excluidas
+   (`revokeObjectAwardsFromStreamExcluded()`): los nunca lanzados se borran y los ya
+   lanzados quedan marcados para el admin. Va antes de crear premios nuevos y en la
+   misma guarda de la retransmisión obligatoria.
+3. Se crean los premios que falten (`syncDailyObjectAwards()`) y se avisan.
+4. Se marcan las partidas de las ventanas abiertas (`applyObjectBlocks()`).
+5. Se cierra lo que se haya cumplido con el resumen (`autoFulfillObjectAwards()`).
+6. Se decide si toca recalcular: si se creó algún premio, se revocó alguno, se marcó
+   alguna partida o se cerró algún objeto, sí.
 
 `autoFulfillObjectAwards()` recorre los premios con **desventaja activa**
 (`heldSince` informado, `exitedAt` a `null`) y, en cada uno, las partidas que ese
@@ -414,7 +441,11 @@ maravilla o **3 minutos o menos** para la victoria sagrada, lo entrega desde
   (`result = WIN`) con motivo de rendición (`isSurrenderWinReason()`) y que la
   partida sea clasificatoria de la edición actual (la misma ventana, modos, corte de
   inscripción y equipos equilibrados que el worker, vía `rankedMatchSql()` y
-  `countsAsRanked()`). Los fallos lanzan `Error` con el texto en español ya redactado.
+  `countsAsRanked()`). Si la edición exige retransmisión (`streamingRequired`),
+  además la partida no puede tener el directo marcado como **no verificado**
+  (`streamVerified === false`): el alta se rechaza con el motivo en español. Con la
+  retransmisión apagada, un `streamVerified` falso de una edición anterior no bloquea.
+  Los fallos lanzan `Error` con el texto en español ya redactado.
 - **Derivación**: `day = objectDay(startedAt)`, `winnerId` y `holderId` = el
   jugador de la partida, `winnerMatchId = Match.id`, `heldSince = null` y la desventaja
   se sortea con `pickPenalty()`. Ganar no aplica la desventaja: la propia victoria y
@@ -800,7 +831,11 @@ histórico de ventanas que este diseño evita a propósito.
   `throwObject()`, `fulfillObject()`, `applyObjectBlocks()` y
   `autoFulfillObjectAwards()`: premio ganado sin lanzar que no bloquea, lanzamiento
   aceptado que activa al receptor, devolución que fija `heldSince` si el ganador no
-  tenía desventaja y cumplimiento que rechaza un premio sin lanzar. La decisión de
+  tenía desventaja y cumplimiento que rechaza un premio sin lanzar. El mismo fichero
+  cubre `revokeObjectAwardsFromStreamExcluded()` (premio sin lanzar sobre partida
+  excluida que se borra, lanzado o inconsistente que se marca, cerrado y de partida no
+  excluida que no se tocan, modo apagado que no hace nada) y el rechazo del alta manual
+  con el directo no verificado cuando la edición exige retransmisión. La decisión de
   recalcular y la exclusión en `countsAsRanked()` se prueban en
   `tests/unit/lib/aoe4world/sync.test.ts` y `tests/unit/lib/ranked-match.test.ts`.
 - **Hechos del resumen:** `npx vitest run tests/unit/lib/aoe4world/summary-objects.test.ts`.
@@ -835,7 +870,11 @@ histórico de ventanas que este diseño evita a propósito.
   [`MODELO-DATOS.md`](./MODELO-DATOS.md#rls-y-privilegios)).
 - **Worker:** `objects` (premios creados), `objectsBlocked` (partidas marcadas) y
   `objectsFulfilled` (desventajas cerradas solas) en el resumen de `npm run sync`;
-  `objectsError` en ese resumen y en `Setting["sync.lastRun"]`.
+  `objectsError` en ese resumen y en `Setting["sync.lastRun"]`. La revocación por
+  falta de directo no tiene contador propio en el resumen: se ve en el aviso
+  `[sync] Objetos: N premio(s) revocado(s) por partida sin directo` (con los ids que
+  quedan para revisión manual) y un fallo suyo va a `objectsError` sin mover
+  `lastSuccessAt`.
 - **Una fila concreta:** `ObjectAward` dice quién lo ganó (`winnerId`,
   `winnerMatchId`), quién lo tiene (`holderId`, `heldSince`), si sigue abierto
   (`exitedAt`) y con qué partida se cumplió (`satisfiedByMatchId`); `ObjectThrow`
