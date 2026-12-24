@@ -222,8 +222,10 @@ function fakeClient(input: {
               return true;
             })
             .map((row) => ({
+              fromId: row.fromId,
               toId: row.toId,
               at: row.at,
+              returned: row.returned,
               award: {
                 kind: awards.find((item) => item.id === row.awardId)?.kind,
               },
@@ -313,7 +315,7 @@ function fakeClient(input: {
 }
 
 describe("readObjectThrowBlockersForAdmin", () => {
-  it("incluye desventajas activas y lanzamientos de hoy aunque el premio sea anterior a la ventana del historial", async () => {
+  it("incluye desventajas activas aunque el premio sea anterior a la ventana del historial", async () => {
     const activeOld = makeAward({
       id: "award-old-active",
       day: new Date("2026-11-01T00:00:00.000Z"),
@@ -332,17 +334,6 @@ describe("readObjectThrowBlockersForAdmin", () => {
     const { client } = fakeClient({
       award: makeAward(),
       otherAwards: [activeOld, closedOld],
-      throws: [
-        {
-          id: "throw-old",
-          awardId: "award-old-closed",
-          fromId: "objetivo",
-          toId: "tercero",
-          at: new Date("2026-12-10T09:00:00.000Z"),
-          roll: 0.5,
-          returned: false,
-        },
-      ],
     });
 
     const blockers = await readObjectThrowBlockersForAdmin({
@@ -359,13 +350,6 @@ describe("readObjectThrowBlockersForAdmin", () => {
           at: new Date("2026-11-01T10:00:00.000Z"),
           pending: true,
           disadvantageActive: true,
-        },
-        {
-          kind: ObjectKind.MONEDA,
-          holderId: "tercero",
-          at: new Date("2026-12-10T09:00:00.000Z"),
-          pending: false,
-          disadvantageActive: false,
         },
       ]),
     );
@@ -398,6 +382,31 @@ describe("throwObject y la nueva semántica de la desventaja", () => {
     expect(result.returned).toBe(false);
     expect(state.awards[0]?.holderId).toBe("objetivo");
     expect(state.awards[0]?.heldSince).toEqual(NOW);
+  });
+
+  it("bloquea lanzar un objeto sin estrenar si una devolución aplicaría una segunda desventaja del mismo tipo al lanzador", async () => {
+    const { client, state } = fakeClient({
+      award: makeAward({ holderId: "ganador" }),
+      otherAwards: [
+        makeAward({
+          id: "award-2",
+          winnerId: "otro",
+          holderId: "ganador",
+          heldSince: OLD,
+        }),
+      ],
+    });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: NOW,
+        random: () => 0.01,
+      }),
+    ).rejects.toThrow(/ya tienes aplicado un objeto de ese tipo/);
+    expect(state.throws).toHaveLength(0);
   });
 
   it("bloquea el lanzamiento si el objetivo ya tiene una desventaja activa del mismo tipo", async () => {

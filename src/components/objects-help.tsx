@@ -134,7 +134,10 @@ export function ObjectsHelp({ objects }: { objects: readonly ObjectHelpEntry[] }
               Si se devuelve, la desventaja la cumple quien lo lanzó y el objeto se
               pierde: no vuelve a su mano y no se puede relanzar. Si el lanzador no
               tenía desventaja activa, esta empieza a contar desde el lanzamiento. El
-              objetivo no llega a recibirlo.
+              objetivo no llega a recibirlo. Una persona no puede tener a la vez más de
+              una desventaja activa del mismo tipo, aunque la desventaja sea distinta;
+              un objeto propio sin lanzar no impide recibir una desventaja del mismo
+              tipo.
             </p>
           </section>
 

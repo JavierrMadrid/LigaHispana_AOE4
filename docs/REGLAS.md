@@ -125,9 +125,10 @@ instante; si ya la tenía, conserva su comienzo— y el objeto **se pierde**: no
 puede relanzar. El objetivo no llega a recibirlo. Si **no se devuelve**, el objetivo pasa a ser el
 portador y debe cumplir la desventaja desde el instante del lanzamiento; el lanzador deja de tenerla.
 
-Un mismo objetivo no puede recibir el mismo objeto dos veces el mismo día UTC, ni recibir uno del
-mismo tipo ese día, ni tener dos desventajas activas del mismo tipo. Un objeto propio sin lanzar no
-impide recibir una desventaja del mismo tipo.
+Un mismo objetivo no puede recibir el mismo objeto dos veces el mismo día UTC, ni puede tener a la vez
+más de una desventaja activa del mismo tipo, aunque la desventaja sea distinta. Un objeto propio sin
+lanzar no impide recibir una desventaja del mismo tipo, pero si una devolución aplicaría una segunda
+desventaja de ese tipo al lanzador, el lanzamiento se rechaza.
 
 Al ganarlo, el ganador recibe un privado con la desventaja, el aviso de que ganar no la aplica y el
 comando para lanzarlo. Si el lanzamiento no se devuelve, el objetivo recibe otro con la desventaja y el

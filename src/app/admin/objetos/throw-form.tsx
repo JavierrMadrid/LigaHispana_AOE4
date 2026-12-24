@@ -20,7 +20,7 @@ type ThrowFormProps = {
   holderName: string;
   /** Destinos que hoy no están bloqueados, ya ordenados por puesto. */
   targets: ThrowTargetOption[];
-  /** Nombres que no pueden recibirlo: ya lo recibieron, ya recibieron uno del tipo hoy o ya tienen una desventaja activa de ese tipo. */
+  /** Nombres que no pueden recibirlo: ya lo recibieron o ya tienen una desventaja activa de ese tipo. */
   blockedNames: string[];
 };
 

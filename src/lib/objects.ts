@@ -722,11 +722,11 @@ export function sameTargetBlocked(
 }
 
 /**
- * Un objeto en poder de alguien o que le llegó ese día.
+ * Un objeto aplicado a alguien o que aún tiene en su poder.
  *
  * No es el `ObjectAward` ni el `ObjectThrow`, sino lo que la regla de "un objeto de
  * cada tipo" necesita: el tipo, a quién afecta, cuándo y si es una desventaja activa
- * o un lanzamiento aceptado.
+ * o un lanzamiento ya resuelto.
  */
 export type KindApplication = {
   kind: ObjectKind;
@@ -734,12 +734,12 @@ export type KindApplication = {
   holderId: string;
   /**
    * Cuándo le llegó: el `heldSince` del premio con desventaja activa, su `day` como
-   * respaldo, o el `at` del lanzamiento aceptado.
+   * respaldo, o el `at` del lanzamiento aceptado o devuelto.
    */
   at: Date;
   /**
    * `true` si es un premio abierto en ese portador; `false` si fue un lanzamiento
-   * aceptado.
+   * aceptado o devuelto.
    */
   pending: boolean;
   /**
@@ -751,36 +751,52 @@ export type KindApplication = {
 };
 
 /**
- * La regla de **una desventaja activa del mismo tipo y un objeto recibido del mismo
- * tipo como mucho una vez por día UTC** (issue 225).
+ * La regla de **una desventaja activa del mismo tipo a la vez** (issue 318): en
+ * cualquier momento dado una persona no puede tener aplicado como desventaja más de
+ * un objeto del mismo tipo, aunque la desventaja sea distinta.
  *
  * Un participante puede tener a la vez un objeto ganado sin lanzar de un tipo y
  * recibir la desventaja de otro objeto del mismo tipo: el objeto que guarda para
- * lanzar ya no bloquea. Solo bloquea que el objetivo tenga ya una **desventaja
- * activa** de ese tipo (un premio abierto con `heldSince` informado, aunque sea de
- * otro día) o que hoy (día UTC) ya le haya llegado uno del mismo tipo mediante un
- * lanzamiento aceptado, aunque ya lo haya cumplido.
- *
- * Cuenta el premio abierto con desventaja activa (`pending` y `disadvantageActive`) y
- * el lanzamiento aceptado (`pending` a `false`); **no** cuentan los objetos ganados sin
- * lanzar ni los lanzamientos devueltos, porque nunca llegaron al objetivo.
+ * lanzar no se ha aplicado y no bloquea. Bloquea solo una **desventaja activa** de ese
+ * tipo (`pending` y `disadvantageActive`); los objetos ya cumplidos o de otro tipo no
+ * bloquean.
  */
 export function sameKindBlocked(
   applications: readonly KindApplication[],
   kind: ObjectKind,
   toId: string,
-  day: Date,
 ): boolean {
-  const targetDay = objectDay(day).getTime();
-
   return applications.some(
     (item) =>
       item.kind === kind &&
       item.holderId === toId &&
-      (item.pending
-        ? item.disadvantageActive
-        : objectDay(item.at).getTime() === targetDay),
+      item.pending &&
+      item.disadvantageActive,
   );
+}
+
+/**
+ * ¿Una devolución aplicaría una segunda desventaja del mismo tipo al lanzador?
+ *
+ * Si el objeto que se lanza ya estaba activo en el lanzador, una devolución conserva
+ * esa misma ventana y no aplica nada nuevo. Si se lanza un objeto sin lanzar y el
+ * lanzador ya tiene una desventaja activa de ese tipo, una devolución le aplicaría una
+ * segunda desventaja del mismo tipo: el lanzamiento se rechaza antes de la tirada.
+ */
+export function returnWouldDuplicateKind(
+  applications: readonly KindApplication[],
+  kind: ObjectKind,
+  throwerId: string,
+  currentAwardActive: boolean,
+): boolean {
+  return !currentAwardActive && sameKindBlocked(applications, kind, throwerId);
+}
+
+/** Texto del rechazo de un lanzamiento por la devolución que duplicaría el tipo. */
+export function returnDuplicateKindText(kind: ObjectKind): string {
+  const name = OBJECT_CATALOG[kind].name;
+
+  return `No puedes lanzar «${name}»: ya tienes aplicado un objeto de ese tipo y una devolución te aplicaría una segunda desventaja.`;
 }
 
 /**
@@ -789,13 +805,8 @@ export function sameKindBlocked(
  * - `same-object-today`: ya recibió **este mismo** objeto hoy (regla Y).
  * - `same-kind-active`: ya tiene una **desventaja activa** de este tipo, aunque sea de
  *   otro día. Un objeto ganado sin lanzar del mismo tipo no bloquea.
- * - `same-kind-received-today`: ya recibió un objeto de este tipo hoy mediante un
- *   lanzamiento aceptado, aunque ya lo haya cumplido.
  */
-export type ObjectThrowBlockReason =
-  | "same-object-today"
-  | "same-kind-active"
-  | "same-kind-received-today";
+export type ObjectThrowBlockReason = "same-object-today" | "same-kind-active";
 
 /** Diagnóstico de un bloqueo: motivo estable y texto en español listo para enseñar. */
 export type ObjectThrowBlock = {
@@ -831,27 +842,12 @@ export function diagnoseThrowBlock(
     };
   }
 
-  if (!sameKindBlocked(input.applications, input.kind, input.toId, input.day)) {
+  if (!sameKindBlocked(input.applications, input.kind, input.toId)) {
     return null;
   }
 
-  const hasActive = input.applications.some(
-    (item) =>
-      item.kind === input.kind &&
-      item.holderId === input.toId &&
-      item.pending &&
-      item.disadvantageActive,
-  );
-
-  if (hasActive) {
-    return {
-      reason: "same-kind-active",
-      text: `No puedes lanzarle «${name}» a ${target}: ya tiene una desventaja activa de ese tipo.`,
-    };
-  }
-
   return {
-    reason: "same-kind-received-today",
-    text: `No puedes lanzarle «${name}» a ${target}: ya recibió un objeto de ese tipo hoy.`,
+    reason: "same-kind-active",
+    text: `No puedes lanzarle «${name}» a ${target}: ya tiene una desventaja activa de ese tipo.`,
   };
 }

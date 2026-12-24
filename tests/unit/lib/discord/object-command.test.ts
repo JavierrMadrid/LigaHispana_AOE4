@@ -435,7 +435,7 @@ describe("targetChoices", () => {
     expect(opciones.find((choice) => choice.value === "p4")?.name).toBe("Beta · #2");
   });
 
-  it("anota a quien recibió hoy otro objeto del mismo tipo", () => {
+  it("no anota a quien ya cumplió otro objeto del mismo tipo", () => {
     const recibidoHoy = {
       ...sinBloqueos,
       applications: [
@@ -456,17 +456,8 @@ describe("targetChoices", () => {
     });
 
     expect(opciones.find((choice) => choice.value === "p1")?.name).toBe(
-      "Sin puesto · sin clasificar — no puede: ya recibió uno de este tipo hoy",
+      "Sin puesto · sin clasificar",
     );
-    // Buscar por el motivo también encuentra al bloqueado.
-    expect(
-      targetChoices({
-        holderId: "p9",
-        candidates: jugadores,
-        query: "recibio",
-        blockers: recibidoHoy,
-      }).map((choice) => choice.value),
-    ).toEqual(["p1"]);
   });
 
   it("sin objeto elegido no aplica bloqueos, pero sigue quitando al portador", () => {

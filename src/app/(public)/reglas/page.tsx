@@ -671,8 +671,11 @@ export default async function RulesPage() {
               </p>
               <p>
                 Un mismo objetivo no puede recibir el mismo objeto dos veces el mismo
-                día UTC, ni tener dos desventajas activas del mismo tipo, ni recibir uno
-                del mismo tipo ese día.
+                día UTC, ni puede tener a la vez más de una desventaja activa del mismo
+                tipo, aunque la desventaja sea distinta. Un objeto propio sin lanzar no
+                impide recibir una desventaja del mismo tipo; si una devolución
+                aplicaría una segunda desventaja de ese tipo al lanzador, el lanzamiento
+                se rechaza.
               </p>
             </div>
 
