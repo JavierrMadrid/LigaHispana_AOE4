@@ -270,6 +270,7 @@ npm run dev          # http://localhost:3000
 | `npm run score` | Recalcula la clasificación. |
 | `npm run backfill:objective-leads` | Reconstruye el historial de liderazgos de la edición desde las partidas ya jugadas (`-- --dry-run` no escribe). |
 | `npm run backfill:summary-anomalies` | Rellena `Match.summaryAnomalies` (versión 2) en las partidas que guardan evidencia antigua del resumen (`-- --dry-run` no escribe). |
+| `npm run backfill:summary-metrics` | Recalcula las métricas, `winReason` y la versión del resumen en las partidas guardadas con una versión antigua del parser o con un resumen vacío antiguo, sin tocar las marcas de control (`-- --dry-run` no escribe). |
 | `npm run db:push` / `npm run db:security` | Sincroniza el schema y aplica la postura de RLS en el entorno de `DATABASE_URL` (por defecto, desarrollo). |
 | `npm run db:check` | Compara el schema del repositorio con la base de `DATABASE_URL` sin escribir: imprime la deriva y sale con **2** si la hay (0 = al día, 1 = error). |
 | `npm run db:cron` | Programa el reloj del torneo en producción (Supabase Cron). No ejecutar contra desarrollo. |

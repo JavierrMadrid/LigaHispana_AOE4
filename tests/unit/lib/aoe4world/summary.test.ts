@@ -169,8 +169,12 @@ describe("parseGameSummary", () => {
     });
   });
 
-  it("sin `apm` no hay marca de summary: queda a null", () => {
-    expect(parseGameSummary(payload({}, { apm: undefined }), PROFILE)?.apm).toBeNull();
+  it("sin `apm` no hay resumen: devuelve null en vez de métricas en cero", () => {
+    expect(parseGameSummary(payload({}, { apm: undefined }), PROFILE)).toBeNull();
+    expect(parseGameSummary(payload({}, { apm: null }), PROFILE)).toBeNull();
+    expect(
+      parseGameSummary(payload({}, { apm: undefined, actions: {}, buildOrder: [] }), PROFILE),
+    ).toBeNull();
   });
 
   it("no inventa pérdidas de otras unidades", () => {
@@ -297,6 +301,17 @@ describe("fetchGameSummary", () => {
     const outcome = await fetchGameSummary(PROFILE, "9123456", { ...OPCIONES, fetch: fake });
 
     expect(outcome.kind).toBe("failure");
+  });
+
+  it("un 200 sin `apm` es `failure`, no un summary vacío: el worker no escribe `summaryCheckedAt`", async () => {
+    const { fetch: fake } = fetchQueResponde(
+      200,
+      payload({}, { apm: undefined, actions: {}, buildOrder: [] }),
+    );
+
+    const outcome = await fetchGameSummary(PROFILE, "9123456", { ...OPCIONES, fetch: fake });
+
+    expect(outcome).toMatchObject({ kind: "failure", throttled: false });
   });
 
   it("un fallo de red es `failure` y no lanza", async () => {
@@ -426,6 +441,7 @@ describe("planSummaryBackfill", () => {
       checkedAt?: string | null;
       attemptedAt?: string | null;
       objectAwardPending?: boolean;
+      metricsOutdated?: boolean;
     } = {},
     profileId = 1,
     playerId = `p${profileId}`,
@@ -441,6 +457,7 @@ describe("planSummaryBackfill", () => {
       summaryCheckedAt: checked === null ? null : new Date(checked),
       summaryLastAttemptAt: attempted === null ? null : new Date(attempted),
       objectAwardPending: options.objectAwardPending ?? false,
+      metricsOutdated: options.metricsOutdated ?? false,
     };
   }
 
@@ -514,6 +531,23 @@ describe("planSummaryBackfill", () => {
     expect(
       ids(planSummaryBackfill([candidate("1", "2026-10-01T10:00:00.000Z", { checkedAt: "2026-10-01T10:05:00.000Z" })], { now: NOW })),
     ).toEqual([]);
+  });
+
+  it("vuelve a pedir una partida concluyente si sus métricas son de una versión antigua", () => {
+    const plan = planSummaryBackfill(
+      [
+        candidate("vieja", "2026-10-17T10:00:00.000Z", {
+          checkedAt: "2026-10-17T10:05:00.000Z",
+          metricsOutdated: true,
+        }),
+        candidate("actual", "2026-10-17T11:00:00.000Z", {
+          checkedAt: "2026-10-17T11:05:00.000Z",
+        }),
+      ],
+      { now: NOW },
+    );
+
+    expect(ids(plan)).toEqual(["vieja"]);
   });
 
   it("no reintenta una partida intentada hace menos del margen", () => {

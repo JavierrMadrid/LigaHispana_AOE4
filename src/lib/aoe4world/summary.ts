@@ -155,6 +155,18 @@ export const SUMMARY_RETRY_DELAY_MS = SUMMARY_RETRY_DELAY_HOURS * 3_600_000;
 export const SUMMARY_RETRY_WINDOW_HOURS = 24;
 
 /**
+ * Versión del criterio con el que `parseGameSummary()` traduce el payload a las
+ * métricas guardadas (`apm`, edades, aldeanos perdidos, `winReason`).
+ *
+ * Se guarda en `Match.summaryMetricsVersion`. `null` en la base es una fila
+ * anterior a esta versión. Cuando cambia un criterio de lectura —por ejemplo, al
+ * añadir un `pbgid` a `VILLAGER_PBGIDS`— se sube esta constante: la cola del worker
+ * vuelve a pedir los resúmenes recientes con versión antigua y
+ * `npm run backfill:summary-metrics` recalcula el histórico.
+ */
+export const SUMMARY_METRICS_VERSION = 1;
+
+/**
  * Margen desde `finishedAt` en el que un 404 del summary **no** es concluyente.
  *
  * AoE4World marca la partida como `processed` antes de publicar su summary: en
@@ -325,10 +337,11 @@ export type GameSummaryMetrics = {
   /**
    * Acciones por minuto del jugador. **Es la marca de "hubo summary"**: el resto
    * de campos puede faltar legítimamente (no se llegó al feudal, no se perdió
-   * ningún aldeano), así que el motor decide "esta partida tiene summary" por
-   * `apm !== null` y no por "alguna columna tiene valor".
+   * ningún aldeano). `parseGameSummary()` devuelve `null` si el payload no trae
+   * `apm`, así que aquí siempre es un número; en `Match` la columna sigue siendo
+   * nullable porque puede no haber resumen.
    */
-  apm: number | null;
+  apm: number;
   feudalAgeSeconds: number | null;
   castleAgeSeconds: number | null;
   imperialAgeSeconds: number | null;
@@ -361,6 +374,15 @@ export function parseGameSummary(value: unknown, profileId: number): GameSummary
     return null;
   }
 
+  const apm = readInteger(entry.apm);
+
+  // Un 200 sin `apm` no es un resumen concluyente: AoE4World lo puede completar
+  // más tarde. Devolver `null` lo convierte en fallo reintentable en
+  // `fetchGameSummary()` y evita guardar métricas en cero de un resumen vacío.
+  if (apm === null) {
+    return null;
+  }
+
   const actions = isRecord(entry.actions) ? entry.actions : null;
 
   // `buildOrder` ausente deja los tres recuentos a `null` (no a cero): una partida
@@ -382,7 +404,7 @@ export function parseGameSummary(value: unknown, profileId: number): GameSummary
   }
 
   return {
-    apm: readInteger(entry.apm),
+    apm,
     feudalAgeSeconds: earliestSeconds(actions?.feudalAge),
     castleAgeSeconds: earliestSeconds(actions?.castleAge),
     imperialAgeSeconds: earliestSeconds(actions?.imperialAge),
@@ -435,8 +457,8 @@ export type SummaryFetchOptions = {
  *   404 de una partida recién terminada puede ser "todavía no hay summary" y se
  *   reintenta; pasado el margen de publicación, se apunta como "no tiene summary".
  * - `failure`: no se ha podido saber (timeout, 5xx, red, una respuesta que no se
- *   entiende). **No se escriben métricas**, pero sí el intento: la partida vuelve a
- *   la cola pasada la hora.
+ *   entiende o un 200 sin `apm`). **No se escriben métricas**, pero sí el intento: la
+ *   partida vuelve a la cola pasada la hora.
  *
  * `throttled` distingue el 429 del resto de fallos: no es un bache, es la API
  * pidiendo que paremos, así que el worker **corta la pasada** en vez de seguir con
@@ -614,6 +636,12 @@ export type SummaryBackfillCandidate = {
   /** Última vez que se pidió, con cualquier desenlace; `null` = nunca. */
   summaryLastAttemptAt: Date | null;
   /**
+   * `true` si las métricas guardadas son de una versión anterior del parser (o de
+   * un resumen vacío antiguo que dejó marcas de control): la fila vuelve a la cola
+   * aunque `summaryCheckedAt` esté informado.
+   */
+  metricsOutdated: boolean;
+  /**
    * ¿Su jugador **porta ahora un objeto pendiente** y esta partida empezó después de
    * que le llegara? Los summaries de esas partidas van primero: son las únicas que
    * pueden cerrar una desventaja y devolver los puntos a la clasificación (ver
@@ -661,7 +689,9 @@ export type SummaryBackfillPlanOptions = {
  * ## Cuándo se reintenta
  *
  * Lo concluyente (`summaryCheckedAt !== null`: hubo summary o el sitio dijo que no
- * lo tiene) **nunca** vuelve a la cola. Lo demás se reintenta si han pasado
+ * lo tiene) **nunca** vuelve a la cola salvo que sus métricas sean de una versión
+ * antigua (`metricsOutdated`): entonces se vuelve a pedir para recalcularlas. Lo
+ * demás se reintenta si han pasado
  * `retryDelayMs` desde su último intento (`summaryLastAttemptAt`); una partida
  * nunca intentada entra siempre.
  *
@@ -685,8 +715,9 @@ export function planSummaryBackfill(
 
   return [...candidates]
     .filter((candidate) => {
-      // Una respuesta concluyente saca la partida de la cola para siempre.
-      if (candidate.summaryCheckedAt !== null) {
+      // Una respuesta concluyente saca la partida de la cola para siempre, salvo
+      // que las métricas guardadas sean de una versión antigua del parser.
+      if (candidate.summaryCheckedAt !== null && !candidate.metricsOutdated) {
         return false;
       }
 

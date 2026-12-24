@@ -1440,7 +1440,8 @@ export type MatchAchievements = {
  * Pura y por fila, y por eso se prueba sola: las cuatro condiciones llevan umbral
  * y todas tienen que decir "no" cuando el dato no está, que es el caso de una
  * partida sin summary. `null` nunca cumple: un umbral sobre un dato que no existe
- * no se puede afirmar.
+ * no se puede afirmar. Todas exigen `apm !== null`: una fila con `apm` nulo no
+ * tiene summary, aunque conserve ceros de un resumen vacío antiguo.
  *
  * `defender` exige las **tres** pérdidas leídas a la vez: con una sola a `null` no
  * se puede decir que se defendiera el pueblo.
@@ -1448,6 +1449,7 @@ export type MatchAchievements = {
 export function matchAchievements(
   row: Pick<
     ObjectiveMatchRow,
+    | "apm"
     | "durationSeconds"
     | "feudalAgeSeconds"
     | "castleAgeSeconds"
@@ -1457,12 +1459,19 @@ export function matchAchievements(
     | "mountedVillagersLost"
   >,
 ): MatchAchievements {
+  const hasSummary = row.apm !== null;
+
   return {
-    fastFeudal: row.feudalAgeSeconds !== null && row.feudalAgeSeconds < FAST_FEUDAL_SECONDS,
-    fastCastle: row.castleAgeSeconds !== null && row.castleAgeSeconds < FAST_CASTLE_SECONDS,
+    fastFeudal:
+      hasSummary && row.feudalAgeSeconds !== null && row.feudalAgeSeconds < FAST_FEUDAL_SECONDS,
+    fastCastle:
+      hasSummary && row.castleAgeSeconds !== null && row.castleAgeSeconds < FAST_CASTLE_SECONDS,
     fastImperial:
-      row.imperialAgeSeconds !== null && row.imperialAgeSeconds < FAST_IMPERIAL_SECONDS,
+      hasSummary &&
+      row.imperialAgeSeconds !== null &&
+      row.imperialAgeSeconds < FAST_IMPERIAL_SECONDS,
     defender:
+      hasSummary &&
       row.durationSeconds !== null &&
       row.durationSeconds >= DEFENDER_MATCH_SECONDS &&
       row.villagersLost !== null &&
