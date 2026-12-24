@@ -19,6 +19,7 @@ import {
   objectsModeActivationBlocked,
   pickDailyAwards,
   pickPenalty,
+  reconcileDailyAwards,
   returnProbability,
   sameKindBlocked,
   sameTargetBlocked,
@@ -351,6 +352,135 @@ describe("objectKindForWinReason", () => {
     ]);
 
     expect(awards).toEqual([]);
+  });
+});
+
+describe("reconcileDailyAwards", () => {
+  it("reasigna el premio a la victoria anterior cuando su resumen llega tarde", () => {
+    // Caso Mr_Jayse del 21-dic: la primera victoria (266246604) llega después que
+    // la tercera (266251808), que es la que creó el premio. La rendición intermedia
+    // no da Moneda.
+    const partidas = [
+      match({
+        id: "m-tarde",
+        gameId: "266251808",
+        playerId: "mr-jayse",
+        winReason: "Elimination",
+        startedAt: at("2026-12-21T14:39:15.000Z"),
+      }),
+      match({
+        id: "m-primera",
+        gameId: "266246604",
+        playerId: "mr-jayse",
+        winReason: "Elimination",
+        startedAt: at("2026-12-21T14:03:54.000Z"),
+      }),
+      match({
+        id: "m-rendicion",
+        gameId: "266249045",
+        playerId: "mr-jayse",
+        winReason: "Surrender",
+        startedAt: at("2026-12-21T14:19:52.000Z"),
+      }),
+    ];
+    const premio = {
+      id: "award-moneda",
+      kind: ObjectKind.MONEDA,
+      day: at("2026-12-21T00:00:00.000Z"),
+      winnerId: "mr-jayse",
+      winnerMatchId: "m-tarde",
+    };
+    const expected = [
+      {
+        awardId: "award-moneda",
+        kind: ObjectKind.MONEDA,
+        day: at("2026-12-21T00:00:00.000Z"),
+        winnerId: "mr-jayse",
+        winnerMatchId: "m-primera",
+        previousWinnerMatchId: "m-tarde",
+      },
+    ];
+
+    expect(reconcileDailyAwards(partidas, [premio])).toEqual(expected);
+    expect(reconcileDailyAwards([...partidas].reverse(), [premio])).toEqual(expected);
+  });
+
+  it("no corrige un premio que ya apunta a la victoria más temprana", () => {
+    const partidas = [
+      match({
+        id: "m-primera",
+        playerId: "ana",
+        startedAt: at("2026-11-04T09:00:00.000Z"),
+      }),
+      match({
+        id: "m-tarde",
+        playerId: "ana",
+        startedAt: at("2026-11-04T18:00:00.000Z"),
+      }),
+    ];
+
+    expect(
+      reconcileDailyAwards(partidas, [
+        {
+          id: "award-1",
+          kind: ObjectKind.MONEDA,
+          day: at("2026-11-04T00:00:00.000Z"),
+          winnerId: "ana",
+          winnerMatchId: "m-primera",
+        },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("a igualdad de inicio desempata por gameId", () => {
+    const mismaHora = at("2026-11-04T09:00:00.000Z");
+    const partidas = [
+      match({ id: "m-b", gameId: "9002", playerId: "ana", startedAt: mismaHora }),
+      match({ id: "m-a", gameId: "9001", playerId: "ana", startedAt: mismaHora }),
+    ];
+
+    const corrections = reconcileDailyAwards(partidas, [
+      {
+        id: "award-1",
+        kind: ObjectKind.MONEDA,
+        day: at("2026-11-04T00:00:00.000Z"),
+        winnerId: "ana",
+        winnerMatchId: "m-b",
+      },
+    ]);
+
+    expect(corrections.map((correction) => correction.winnerMatchId)).toEqual(["m-a"]);
+  });
+
+  it("no toca un alta manual por rendición aunque haya otra victoria automática ese día", () => {
+    const partidas = [
+      match({
+        id: "m-rendicion",
+        gameId: "1",
+        playerId: "ana",
+        winReason: "Surrender",
+        startedAt: at("2026-11-04T09:00:00.000Z"),
+      }),
+      match({
+        id: "m-sagrada",
+        gameId: "2",
+        playerId: "ana",
+        winReason: "Sacred Victory",
+        startedAt: at("2026-11-04T12:00:00.000Z"),
+      }),
+    ];
+
+    expect(
+      reconcileDailyAwards(partidas, [
+        {
+          id: "award-manual",
+          kind: ObjectKind.RELIQUIA,
+          day: at("2026-11-04T00:00:00.000Z"),
+          winnerId: "ana",
+          winnerMatchId: "m-rendicion",
+        },
+      ]),
+    ).toEqual([]);
   });
 });
 

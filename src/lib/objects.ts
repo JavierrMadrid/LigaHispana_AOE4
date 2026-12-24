@@ -473,6 +473,109 @@ function awardKey(kind: ObjectKind, day: Date, winnerId: string): string {
   return `${kind}:${day.toISOString()}:${winnerId}`;
 }
 
+/** Un premio que ya existe, con la partida que lo otorga. */
+export type ExistingDailyAward = {
+  /** `ObjectAward.id` de la fila. */
+  id: string;
+  kind: ObjectKind;
+  day: Date;
+  winnerId: string;
+  winnerMatchId: string;
+};
+
+/** Una corrección de `winnerMatchId` sobre un premio existente. */
+export type DailyAwardCorrection = {
+  /** `ObjectAward.id` de la fila que se actualiza. */
+  awardId: string;
+  kind: ObjectKind;
+  day: Date;
+  winnerId: string;
+  /** `Match.id` de la victoria más temprana conocida para ese (tipo, día, jugador). */
+  winnerMatchId: string;
+  /** `Match.id` que tenía el premio antes de corregirlo. */
+  previousWinnerMatchId: string;
+};
+
+/**
+ * Corrige los premios existentes que apuntan a una victoria que ya no es la más
+ * temprana.
+ *
+ * `pickDailyAwards()` no reescribe un premio ya creado, y `Match.winReason` solo
+ * existe cuando el resumen de la partida se ha guardado: el worker pide los resúmenes
+ * de más nuevos a más viejos y con presupuesto por pasada, así que el premio puede
+ * nacer apuntando a una victoria posterior. Cuando el resumen de una victoria
+ * anterior llega en otra pasada, esta función propone cambiar solo `winnerMatchId`
+ * a la más temprana. El portador, la desventaja y los lanzamientos no cambian.
+ *
+ * Solo se tocan premios cuya partida actual siga siendo una candidata automática de
+ * su mismo `(tipo, día UTC, jugador)`: un alta manual por rendición apunta a una
+ * partida con `Surrender`, que no es candidata, y se queda como está.
+ *
+ * La salida va ordenada de forma determinista por día, catálogo, jugador y premio.
+ */
+export function reconcileDailyAwards(
+  matches: readonly AwardMatch[],
+  awards: readonly ExistingDailyAward[],
+): DailyAwardCorrection[] {
+  const earliestByKey = new Map<string, AwardMatch>();
+  const matchIdsByKey = new Map<string, Set<string>>();
+
+  for (const match of matches) {
+    const kind = objectKindForWinReason(match.winReason);
+
+    if (kind === null) {
+      continue;
+    }
+
+    const day = objectDay(match.startedAt);
+    const key = awardKey(kind, day, match.playerId);
+    const ids = matchIdsByKey.get(key) ?? new Set<string>();
+
+    ids.add(match.id);
+    matchIdsByKey.set(key, ids);
+
+    const current = earliestByKey.get(key);
+
+    if (current === undefined || earlierThan(match, current)) {
+      earliestByKey.set(key, match);
+    }
+  }
+
+  const corrections: DailyAwardCorrection[] = [];
+
+  for (const award of awards) {
+    const day = objectDay(award.day);
+    const key = awardKey(award.kind, day, award.winnerId);
+
+    if (matchIdsByKey.get(key)?.has(award.winnerMatchId) !== true) {
+      continue;
+    }
+
+    const earliest = earliestByKey.get(key);
+
+    if (earliest === undefined || earliest.id === award.winnerMatchId) {
+      continue;
+    }
+
+    corrections.push({
+      awardId: award.id,
+      kind: award.kind,
+      day,
+      winnerId: award.winnerId,
+      winnerMatchId: earliest.id,
+      previousWinnerMatchId: award.winnerMatchId,
+    });
+  }
+
+  return corrections.sort(
+    (a, b) =>
+      a.day.getTime() - b.day.getTime() ||
+      OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind) ||
+      compareStrings(a.winnerId, b.winnerId) ||
+      compareStrings(a.awardId, b.awardId),
+  );
+}
+
 /** Datos de un lanzamiento que hacen falta para la probabilidad de devolución. */
 export type ReturnProbabilityInput = {
   /** Puesto del objetivo en la clasificación; **1 = primero**. */

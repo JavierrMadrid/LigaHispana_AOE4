@@ -24,6 +24,7 @@ import {
   objectPenaltyText,
   pickDailyAwards,
   pickPenalty,
+  reconcileDailyAwards,
   throwReturnProbability,
   type AwardMatch,
   type KindApplication,
@@ -68,7 +69,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * | Operación | Qué hace |
  * |---|---|
  * | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`: la puerta de todo lo demás |
- * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo, día UTC y jugador) con el portador y la desventaja sorteados, sin desventaja activa |
+ * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo, día UTC y jugador) con el portador y la desventaja sorteados, sin desventaja activa, y corrige `winnerMatchId` de los existentes si aparece una victoria más temprana |
  * | `revokeObjectAwardsFromStreamExcluded()` | Borra los premios que nunca se lanzaron si su partida ganadora quedó excluida por falta de directo, y marca para revisión manual los que ya se lanzaron |
  * | `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de Reliquia o Monumento sobre una partida ganada por `Surrender`, sin desventaja activa |
  * | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen dentro de una desventaja activa |
@@ -124,6 +125,8 @@ export type ObjectAwardsOptions = {
 export type SyncDailyObjectAwardsResult = {
   /** Premios creados de verdad (los que ya existían no cuentan). */
   created: number;
+  /** Premios existentes corregidos para apuntar a su victoria más temprana. */
+  updated: number;
   /** Las filas creadas, ya con el portador y la desventaja. */
   awards: Prisma.ObjectAwardModel[];
 };
@@ -223,12 +226,17 @@ function awardCandidatesQuery(
  * existen.
  *
  * El premio se crea en cuanto el worker ve la primera victoria del día de ese
- * jugador con el motivo correspondiente. Si una partida **anterior** de ese jugador
- * y ese día llega después, no reescribe el premio: el índice único lo impide y el
- * POC asume que la primera que se ve es la primera que cuenta.
+ * jugador con el motivo correspondiente. Como `winReason` solo existe cuando se ha
+ * guardado el resumen de la partida y los resúmenes se piden de más nuevos a más
+ * viejos, una partida **anterior** de ese jugador y ese día puede llegar después:
+ * en esa pasada `reconcileDailyAwards()` detecta la victoria más temprana y corrige
+ * solo `winnerMatchId` del premio existente (el portador, la desventaja y los
+ * lanzamientos no se tocan). Un alta manual no se corrige: su partida por rendición
+ * no es candidata automática.
  *
- * Devuelve solo las filas creadas en esta pasada. Un fallo de lectura o de
- * escritura se propaga: el worker lo recoge y sigue con la pasada.
+ * Devuelve las filas creadas en esta pasada y cuántos premios existentes se han
+ * reasignado. Un fallo de lectura o de escritura se propaga: el worker lo recoge y
+ * sigue con la pasada.
  */
 export async function syncDailyObjectAwards(
   options: SyncDailyObjectAwardsOptions = {},
@@ -240,19 +248,19 @@ export async function syncDailyObjectAwards(
   // El modo apagado no crea premios: se comprueba antes de leer el ruleset y las
   // partidas, así que una edición sin objetos no gasta la consulta cruda.
   if (!(await isObjectsModeEnabled(client))) {
-    return { created: 0, awards: [] };
+    return { created: 0, updated: 0, awards: [] };
   }
 
   const ruleset = options.ruleset ?? (await readRuleset(client));
 
   if (ruleset.modes.length === 0) {
-    return { created: 0, awards: [] };
+    return { created: 0, updated: 0, awards: [] };
   }
 
   const cutoffs = await readDivisionCutoffs(client);
   const rows = await client.$queryRaw<AwardCandidateRow[]>(awardCandidatesQuery(ruleset, cutoffs));
-  const taken = await client.objectAward.findMany({
-    select: { kind: true, day: true, winnerId: true },
+  const existing = await client.objectAward.findMany({
+    select: { id: true, kind: true, day: true, winnerId: true, winnerMatchId: true },
   });
 
   const candidates: AwardMatch[] = rows
@@ -266,27 +274,34 @@ export async function syncDailyObjectAwards(
       durationSeconds: row.durationSeconds,
     }));
 
-  const planned = pickDailyAwards(candidates, { taken });
+  const planned = pickDailyAwards(candidates, { taken: existing });
+  const corrections = reconcileDailyAwards(candidates, existing);
 
-  if (planned.length === 0) {
-    return { created: 0, awards: [] };
+  const awards: Prisma.ObjectAwardModel[] =
+    planned.length === 0
+      ? []
+      : await client.objectAward.createManyAndReturn({
+          data: planned.map((award) => ({
+            kind: award.kind,
+            day: award.day,
+            penaltyId: pickPenalty(award.kind, random).id,
+            winnerId: award.winnerId,
+            winnerMatchId: award.winnerMatchId,
+            holderId: award.winnerId,
+            // Ganar no aplica la desventaja: queda en su mano para lanzarlo.
+            heldSince: null,
+          })),
+          skipDuplicates: true,
+        });
+
+  for (const correction of corrections) {
+    await client.objectAward.update({
+      where: { id: correction.awardId },
+      data: { winnerMatchId: correction.winnerMatchId },
+    });
   }
 
-  const awards = await client.objectAward.createManyAndReturn({
-    data: planned.map((award) => ({
-      kind: award.kind,
-      day: award.day,
-      penaltyId: pickPenalty(award.kind, random).id,
-      winnerId: award.winnerId,
-      winnerMatchId: award.winnerMatchId,
-      holderId: award.winnerId,
-      // Ganar no aplica la desventaja: queda en su mano para lanzarlo.
-      heldSince: null,
-    })),
-    skipDuplicates: true,
-  });
-
-  return { created: awards.length, awards };
+  return { created: awards.length, updated: corrections.length, awards };
 }
 
 /** Lo que ha cambiado una pasada de revocación por falta de directo. */
