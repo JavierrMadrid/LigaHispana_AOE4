@@ -12,6 +12,7 @@ import {
   throwObject,
   type ObjectAwardsClient,
 } from "@/lib/object-awards";
+import { DEFAULT_RULESET } from "@/lib/scoring";
 
 /**
  * El orden del desplegable de lanzamiento.
@@ -61,6 +62,7 @@ describe("compareObjectThrowTargets", () => {
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const OLD = new Date("2026-12-09T10:00:00.000Z");
 const LATER = new Date("2026-12-10T12:01:00.000Z");
+const TEST_WINDOW = { from: "2026-12-01T00:00:00.000Z", to: "2027-01-01T00:00:00.000Z" };
 
 type FakeAward = {
   id: string;
@@ -137,6 +139,7 @@ function fakeClient(input: {
   matches?: FakeMatch[];
   players?: string[];
   throws?: FakeThrow[];
+  rulesetWindow?: { from: string; to: string | null };
 }) {
   const awards = [input.award, ...(input.otherAwards ?? [])];
   const matches = (input.matches ?? []).map((match) => ({ ...match }));
@@ -151,7 +154,15 @@ function fakeClient(input: {
       findUnique: async ({ where }: { where: { key: string } }) =>
         where.key === "edition.config"
           ? { key: where.key, value: { version: 1, objectsEnabled: true } }
-          : null,
+          : where.key === "scoring.ruleset"
+            ? {
+                key: where.key,
+                value: {
+                  version: DEFAULT_RULESET.version,
+                  window: input.rulesetWindow ?? TEST_WINDOW,
+                },
+              }
+            : null,
     },
     objectAward: {
       findUnique: async ({ where }: { where: { id?: string } }) => {
@@ -369,6 +380,58 @@ describe("readObjectThrowBlockersForAdmin", () => {
         },
       ]),
     );
+  });
+});
+
+describe("throwObject: edición terminada", () => {
+  const endedWindow = { from: "2026-11-01T00:00:00.000Z", to: "2026-12-10T00:00:00.000Z" };
+
+  it("rechaza el lanzamiento si la edición ya terminó y no escribe nada", async () => {
+    const { client, state } = fakeClient({ award: makeAward(), rulesetWindow: endedWindow });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: NOW,
+        random: () => 0.5,
+      }),
+    ).rejects.toThrow(/La edición ya ha terminado: no se pueden lanzar objetos/);
+
+    expect(state.throws).toHaveLength(0);
+    expect(state.awards[0]?.holderId).toBe("ganador");
+    expect(state.awards[0]?.heldSince).toBeNull();
+    expect(state.awards[0]?.exitedAt).toBeNull();
+  });
+
+  it("en el instante window.to ya está terminada (fin inclusivo)", async () => {
+    const { client } = fakeClient({ award: makeAward(), rulesetWindow: endedWindow });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: new Date(endedWindow.to),
+        random: () => 0.5,
+      }),
+    ).rejects.toThrow(/edición ya ha terminado/);
+  });
+
+  it("un instante anterior a window.to sigue permitiendo lanzar", async () => {
+    const { client, state } = fakeClient({ award: makeAward(), rulesetWindow: endedWindow });
+
+    const result = await throwObject({
+      client,
+      awardId: "award-1",
+      toId: "objetivo",
+      now: new Date("2026-12-09T23:59:59.999Z"),
+      random: () => 0.5,
+    });
+
+    expect(result.holderId).toBe("objetivo");
+    expect(state.throws).toHaveLength(1);
   });
 });
 
