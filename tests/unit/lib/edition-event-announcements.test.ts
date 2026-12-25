@@ -4,6 +4,7 @@ import {
   DISCORD_MESSAGE_MAX_LENGTH,
   EDITION_EVENTS_ANNOUNCEMENTS_KEY,
   EMPTY_EVENTS_ANNOUNCEMENTS,
+  EVENT_ANNOUNCEMENT_MILESTONES,
   dueEventAnnouncements,
   eventAnnouncementKey,
   eventAnnouncementText,
@@ -211,11 +212,12 @@ describe("eventAnnouncementText", () => {
     expect(texto).toContain("24 horas");
   });
 
-  it("dice el requisito de Discord solo si el evento lo pide", () => {
-    expect(eventAnnouncementText(evento(), "1h")).not.toContain("servidor de Discord");
-    expect(eventAnnouncementText(evento({ discordRequired: true }), "1h")).toContain(
-      "servidor de Discord",
-    );
+  it("no menciona Discord en ninguno de los cinco hitos aunque el evento lo pida", () => {
+    for (const hito of EVENT_ANNOUNCEMENT_MILESTONES) {
+      expect(eventAnnouncementText(evento({ discordRequired: true }), hito)).not.toContain(
+        "Discord",
+      );
+    }
   });
 
   it("incluye la descripción cuando la hay", () => {
@@ -238,7 +240,6 @@ describe("eventAnnouncementText: el inicio y el fin", () => {
     expect(texto).toContain("20 de septiembre de 2026");
     expect(texto).toContain("hora de Madrid");
     expect(texto).toContain("x3");
-    expect(texto).toContain("servidor de Discord");
     expect(texto).toContain("Solo mapas acuáticos.");
   });
 
@@ -263,7 +264,7 @@ describe("eventAnnouncementsSummary", () => {
     expect(eventAnnouncementsSummary([])).toBeNull();
   });
 
-  it("resume cada evento con ventana, multiplicador y requisito", () => {
+  it("resume cada evento con ventana y multiplicador, sin mencionar Discord", () => {
     const resumen = eventAnnouncementsSummary([
       evento({ multiplier: 3, discordRequired: true }),
       evento({ id: "otro", name: "Revancha", from: "2026-09-22T17:00:00.000Z" }),
@@ -272,7 +273,7 @@ describe("eventAnnouncementsSummary", () => {
     expect(resumen).toContain("Eventos puntuales");
     expect(resumen).toContain("Clásico de otoño");
     expect(resumen).toContain("puntos por victoria x3");
-    expect(resumen).toContain("Solo para participantes en Discord");
+    expect(resumen).not.toContain("Discord");
     expect(resumen).toContain("Revancha");
     expect(resumen).toContain("puntos por victoria x2");
   });
