@@ -43,7 +43,7 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
 |---|---|---|---|
 | Bienhadado | 100 | racha | La racha de victorias seguidas más larga. |
 | Loco por ganar | 25 | partidas | Quien más partidas clasificatorias ha jugado. Sin mínimo. |
-| Masterizando `<civ>` (×25) | 75 | victorias | Quien más victorias tiene con esa civilización. Sin mínimo. |
+| Dominador `<civ>` (×25) | 75 | victorias | Quien más victorias tiene con esa civilización. Sin mínimo. |
 | Rey del 1v1 / 2v2 / 3v3 / 4v4 | 90 | victorias | Quien más victorias tiene en ese formato. |
 
 - El `id` de `masterizando-*` es el de AoE4World de la civilización (`masterizando-japanese`), que es
@@ -161,7 +161,7 @@ el jugador no haya ganado ninguna, el precio de la próxima victoria (1 · punto
 máximo nunca se lee como si estuviera en su haber.
 
 Los 25 `masterizando-<civ>` no forman familia —no tienen cabeza que los agrupe—, pero en `/objetivos`
-se leen igual: la misma superficie con el titular «Masterizando» y su frase como encabezado, la línea
+se leen igual: la misma superficie con el titular «Dominación» y su frase como encabezado, la línea
 `Cada civilización · 25 competiciones` y un riel con el mismo filtro de banderas y la misma
 navegación, con cada ficha abriendo la clasificación de esa civilización.
 
