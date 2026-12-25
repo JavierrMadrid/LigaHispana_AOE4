@@ -100,7 +100,8 @@ type ObjectiveFamilyRailProps<T extends { id: string; label: string }> = {
   header?: ReactNode;
   /**
    * Cómo se llama lo que va en el riel ("subobjetivos" en las familias, que es
-   * el caso por defecto; "competiciones" en `Masterizando`), para el recuento.
+   * el caso por defecto; "competiciones" en el bloque `Dominación`), para el
+   * recuento.
    */
   itemsLabel?: string;
   /**
@@ -127,7 +128,7 @@ type ObjectiveFamilyRailProps<T extends { id: string; label: string }> = {
  * ficha sin caja separada por filete dentro de la superficie de una familia
  * (`divided`)—.
  *
- * Es la pieza que comparten `/objetivos` (las familias y el bloque `Masterizando`),
+ * Es la pieza que comparten `/objetivos` (las familias y el bloque `Dominación`),
  * la ficha de un participante y el carrusel de cada familia, que pintan tarjetas
  * distintas sobre el mismo riel. El filtro
  * no filtra: **salta** a la tarjeta de esa civilización dentro del riel
@@ -159,10 +160,9 @@ export function ObjectiveFamilyRail<T extends { id: string; label: string }>({
   showCount = true,
   divided = false,
   flagsLabel = "Civilizaciones de la familia",
-  // 19rem en móvil: el ancho que necesita la tarjeta más larga (`Masterizando
-  // <civ>`, con su etiqueta y su pie de poseedor) para que el contenido no
-  // desborde el borde de la tarjeta; desde `sm`, 20rem, el mismo que ya usa la
-  // ficha de participante.
+  // 19rem en móvil: ancho de la tarjeta del riel para que el contenido no
+  // desborde el borde; desde `sm`, 20rem, el mismo que ya usa la ficha de
+  // participante.
   itemClassName = "w-[19rem] shrink-0 snap-start sm:w-[20rem]",
 }: ObjectiveFamilyRailProps<T>) {
   const [activeCiv, setActiveCiv] = useState<string | null>(null);

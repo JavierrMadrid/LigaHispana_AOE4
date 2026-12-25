@@ -264,7 +264,7 @@ type ObjectiveMasterizandoSectionProps = {
 };
 
 /**
- * Las competiciones `Masterizando <civ>` de `/objetivos`.
+ * Las competiciones `Dominador <civ>` de `/objetivos`.
  *
  * No son una familia —no tienen cabeza que las agrupe—, pero se leen como tal: la
  * misma superficie, la misma línea de contexto («Cada civilización · 25») y el
@@ -282,7 +282,7 @@ export function ObjectiveMasterizandoSection({
   return (
     <section className="objective-family objective-masterizando-section">
       <div className="objective-family-head objective-masterizando-intro">
-        <h3>Masterizando</h3>
+        <h3>Dominación</h3>
         <p>
           Una competición por civilización: la cobra quien más victorias suma con
           ella.
