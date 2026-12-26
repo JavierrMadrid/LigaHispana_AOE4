@@ -31,6 +31,7 @@ import {
   type EditionAnnouncementKind,
   type TestAnnouncementResult,
 } from "@/lib/edition-announcements";
+import { captureEditionSnapshot } from "@/lib/edition-snapshots";
 import { campoSiCambia } from "@/lib/player-fields";
 import { parseEmail } from "@/lib/player-input";
 import { IMPARABLE_ID, VICTORIAS_ID } from "@/lib/objectives";
@@ -659,12 +660,13 @@ const RULESET_WINDOW_MOVED_ERROR =
  * Mover el inicio de una edición terminada empieza otra.
  *
  * No se hace sin confirmación porque el efecto no se ve en el formulario: la
- * clasificación se recalcula contra la ventana nueva y la edición anterior desaparece de
- * la web. Es el mismo criterio de los borrados: una operación con consecuencias que no se
+ * clasificación se recalcula contra la ventana nueva y la clasificación final de la
+ * edición anterior queda archivada automáticamente, consultable en /ediciones. Es el
+ * mismo criterio de los borrados: una operación con consecuencias que no se
  * deshacen con volver a escribir lo de antes se pide dos veces.
  */
 const NEW_EDITION_CONFIRMATION_REQUIRED_ERROR =
-  "Se ha movido la fecha de inicio, y eso empieza una edición nueva: la clasificación se recalcula contra la ventana nueva, la edición anterior deja de mostrarse en la web (sus partidas y sus historiales siguen guardados) y todos los participantes de la anterior quedan inactivos y tienen que volver a inscribirse desde /participar para entrar en la nueva. Marca la confirmación de la edición nueva para guardarla; si solo querías mover el fin, deja el inicio como está.";
+  "Se ha movido la fecha de inicio, y eso empieza una edición nueva: la clasificación se recalcula contra la ventana nueva, la clasificación final de la edición anterior queda archivada automáticamente y se puede consultar en /ediciones (sus partidas y sus historiales siguen guardados) y todos los participantes de la anterior quedan inactivos y tienen que volver a inscribirse desde /participar para entrar en la nueva. Marca la confirmación de la edición nueva para guardarla; si solo querías mover el fin, deja el inicio como está.";
 
 /**
  * Los campos del formulario que quedan congelados cuando la edición ha empezado.
@@ -1102,11 +1104,18 @@ async function saveWindowEnd(
  * ## La confirmación al empezar otra edición
  *
  * Mover la fecha de inicio de una edición terminada **empieza una edición nueva**: la
- * clasificación se recalcula contra la ventana nueva y la anterior deja de mostrarse en
- * la web (sus partidas y sus historiales siguen guardados). Por eso se exige el campo
+ * clasificación se recalcula contra la ventana nueva y la clasificación final de la
+ * anterior queda archivada automáticamente, consultable en /ediciones (sus partidas y
+ * sus historiales siguen guardados). Por eso se exige el campo
  * `confirmNewEdition` con `"true"` cuando el inicio enviado difiere del guardado. Solo
  * se pide si se mueve el inicio: mover el fin de una edición terminada —por ejemplo para
  * corregir la fecha de cierre— no reemplaza nada.
+ *
+ * Antes de escribir la ventana nueva, la acción **archiva la clasificación final de la
+ * edición saliente** con `captureEditionSnapshot()` (`src/lib/edition-snapshots.ts`):
+ * el recálculo que `writeScoringRuleset()` lanza borra las filas de `PlayerScore` de la
+ * edición anterior y, sin la captura, su clasificación final se perdería para siempre.
+ * Si el archivo falla, la acción aborta antes de escribir nada.
  *
  * Y con la edición nueva, **nadie pasa a la siguiente sin consentirlo**: la misma
  * transacción que escribe la ventana deja `INACTIVE` a todos los `APPROVED` y `PENDING`
@@ -1222,6 +1231,32 @@ export async function saveTournamentWindow(
     };
   }
 
+  if (empiezaOtraEdicion) {
+    // La captura va ANTES de `writeScoringRuleset()`: el recálculo que este lanza
+    // borra las filas de `PlayerScore` de la edición saliente y, sin esta foto, su
+    // clasificación final se perdería para siempre. Si el archivo falla se aborta
+    // antes de escribir nada: continuar dejaría la edición anterior sin su
+    // clasificación final. `empiezaOtraEdicion` solo es true con la edición
+    // terminada, y `editionEnded()` es falso si `window.to` es null, así que el
+    // `to` saliente existe en runtime; el if lo estrecha para el compilador.
+    if (actual.window.to !== null) {
+      try {
+        await captureEditionSnapshot({
+          windowFrom: new Date(actual.window.from),
+          windowTo: new Date(actual.window.to),
+        });
+      } catch (error) {
+        logDatabaseFailure("admin/saveTournamentWindow/archivo", error);
+
+        return {
+          status: "error",
+          message:
+            "No se ha podido archivar la clasificación final de la edición anterior, así que no se ha guardado nada. Inténtalo de nuevo en unos minutos.",
+        };
+      }
+    }
+  }
+
   let resultado;
 
   try {
@@ -1262,7 +1297,7 @@ export async function saveTournamentWindow(
       "Se han guardado las fechas del torneo.",
       empiezaOtraEdicion
         ? frase(
-            "Al mover el inicio empieza una edición nueva: la anterior deja de mostrarse en la web, aunque sus partidas y sus historiales siguen guardados.",
+            "Al mover el inicio empieza una edición nueva: la clasificación final de la anterior queda archivada automáticamente y se puede consultar en /ediciones, y sus partidas y sus historiales siguen guardados.",
             resultado.playersDeactivated === 0
               ? "No había participantes activos que desactivar."
               : resultado.playersDeactivated === 1

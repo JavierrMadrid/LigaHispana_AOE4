@@ -3,8 +3,10 @@ import "./load-env.mjs";
 import { Prisma } from "@/generated/prisma/client";
 import { readDivisionCutoffs } from "@/lib/alerts/settings";
 import { db } from "@/lib/db";
+import { captureEditionSnapshot } from "@/lib/edition-snapshots";
 import { isRecord } from "@/lib/json";
 import {
+  editionEnded,
   parseWindow,
   rankedMatchSql,
   readInstant,
@@ -36,7 +38,7 @@ import {
  * sigue siendo la vía de puesta en marcha y de las operaciones que quieren ver el
  * impacto antes de escribir; es una orden explícita, como `db:cron` y `db:security`.
  *
- * Dos decisiones que no son obvias:
+ * Tres decisiones que no son obvias:
  *
  * - **Solo se toca la clave `window`.** El documento de `scoring.ruleset` se lee y
  *   se devuelve con el resto intacto, aunque no exista: escribir el ruleset entero
@@ -45,6 +47,11 @@ import {
  * - **Recalcula al terminar.** Mover la ventana cambia qué partidas cuentan, así que
  *   `PlayerScore` queda desfasada si no se rehace. Se muestra el antes y el después
  *   para que el cambio no sea a ciegas.
+ * - **Archiva la edición saliente al empezar otra.** Si la ventana activa ya terminó
+ *   y el inicio cambia, la clasificación final de la edición anterior queda archivada
+ *   automáticamente antes de escribir (se consulta en `/ediciones`): el recálculo
+ *   borra sus filas de `PlayerScore` y sin la captura se perdería. Si el archivo
+ *   falla, el script sale con 1 sin haber escrito nada.
  */
 
 /** Argumentos que llegan por consola, ya sin el prefijo `--`. */
@@ -126,6 +133,10 @@ Ventana de fechas del torneo.
 
   npm run db:window -- --check
       No escribe nada. Sale con 1 si la ventana activa no cuadra.
+
+  Al empezar una edicion nueva por esta via (la ventana activa terminada y el
+  inicio cambiado), la clasificacion final de la edicion anterior queda archivada
+  automaticamente y se puede consultar en /ediciones.
 `.trim();
 
 function formatWindow(window: ScoringWindow): string {
@@ -332,6 +343,27 @@ async function main(): Promise<void> {
     console.log("");
     console.log("Ensayo: no se escribe nada ni se recalcula la clasificacion.");
     return;
+  }
+
+  // Al empezar una edicion nueva por esta via —la ventana activa terminada y el
+  // inicio cambiado— la clasificacion final de la anterior se archiva ANTES de
+  // escribir: el recalculo de abajo borra las filas de `PlayerScore` y sin la
+  // captura se perderia. Si la captura lanza, el error propaga al `catch` de
+  // `main()` y el script sale con 1 sin haber escrito nada. Con `--dry-run` no se
+  // llega hasta aqui. El `to !== null` estrecha el tipo: `editionEnded()` ya lo
+  // garantiza en runtime.
+  if (
+    editionEnded(activa.window, new Date()) &&
+    validada.window.from !== activa.window.from &&
+    activa.window.to !== null
+  ) {
+    await captureEditionSnapshot({
+      windowFrom: new Date(activa.window.from),
+      windowTo: new Date(activa.window.to),
+    });
+
+    console.log("");
+    console.log("La clasificacion final de la edicion anterior queda archivada: se consulta en /ediciones.");
   }
 
   await writeWindow(validada.window);

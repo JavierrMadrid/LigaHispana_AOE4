@@ -115,6 +115,7 @@ const TABLES = [
   "ObjectDraft",
   "ObjectNotice",
   "Post",
+  "EditionSnapshot",
 ] as const;
 
 const ROLES_CLIENTE = "anon, authenticated";

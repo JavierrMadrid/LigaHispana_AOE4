@@ -37,10 +37,10 @@ type WindowFormProps = {
   /**
    * ¿Terminó ya la edición guardada? Con la ventana cerrada el torneo no reparte puntos
    * y la acción vuelve a admitir las dos fechas, pero mover el inicio **empieza una
-   * edición nueva**: recalcula la clasificación, la anterior deja de mostrarse en la web
-   * y todos los participantes quedan `INACTIVE` —tienen que reinscribirse por
-   * `/participar` para entrar—, así que se pide confirmación explícita
-   * (`confirmNewEdition`).
+   * edición nueva**: recalcula la clasificación, la clasificación final de la anterior
+   * queda archivada automáticamente (se consulta en /ediciones) y todos los
+   * participantes quedan `INACTIVE` —tienen que reinscribirse por `/participar` para
+   * entrar—, así que se pide confirmación explícita (`confirmNewEdition`).
    */
   previousEnded: boolean;
   /** Inicio de la ventana en hora de Madrid, ya formateado, o `null` si no se puede leer. */
@@ -162,8 +162,9 @@ function EditableWindowForm({
                 ? `Terminó el ${windowEndLabel}`
                 : "La ventana ya tiene un fin pasado"}{" "}
               y desde entonces no reparte puntos. Mover el inicio empieza una edición
-              nueva: la clasificación se recalcula y la anterior deja de mostrarse en la
-              web.
+              nueva: la clasificación se recalcula y la clasificación final de la
+              anterior queda archivada automáticamente; se puede consultar en
+              /ediciones (sus partidas e historiales siguen guardados).
             </p>
 
             <p className="mt-2">

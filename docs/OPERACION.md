@@ -798,11 +798,14 @@ puntuales no están ahí porque son contenido de cada evento (ver
   fijar el fin.
 - **Una edición terminada se puede reemplazar desde `Fechas`.** Pasado `window.to`, el torneo ya no
   reparte puntos y `Fechas` vuelve a admitir el inicio y el fin. Mover el inicio empieza una edición
-  nueva y **exige confirmación** (`confirmNewEdition` con `"true"`): recalcula la clasificación y la
-  edición anterior deja de mostrarse en la web, aunque sus partidas y sus historiales siguen guardados.
-  Mover solo el fin no pide confirmación. Con el inicio nuevo en el futuro la edición vuelve a estar
-  sin empezar, así que `Puntuación` vuelve a dejar editar las reglas. La confirmación existe para que
-  un envío con la fecha de inicio cambiada sin querer no reemplace el torneo.
+  nueva y **exige confirmación** (`confirmNewEdition` con `"true"`): recalcula la clasificación.
+  La clasificación final de la edición anterior **queda archivada automáticamente** al empezar la
+  nueva —en las dos vías, el panel y `npm run db:window`— y se puede consultar en `/ediciones`; sus
+  partidas y sus historiales siguen guardados como antes. Si la captura falla, la operación se
+  rechaza y no se escribe la ventana nueva. Mover solo el fin no pide confirmación. Con el inicio
+  nuevo en el futuro la edición vuelve a estar sin empezar, así que `Puntuación` vuelve a dejar
+  editar las reglas. La confirmación existe para que un envío con la fecha de inicio cambiada sin
+  querer no reemplace el torneo.
 - **Al empezar una edición nueva, los participantes quedan `INACTIVE`.** En la misma transacción que
   escribe la ventana, `writeScoringRuleset()` desactiva a todos los `APPROVED` y `PENDING` y anota
   `PLAYERS_DEACTIVATED` en `/admin/acciones` con los dos recuentos y la ventana nueva
