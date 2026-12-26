@@ -31,6 +31,7 @@ publicable, y las tablas no son accesibles desde la Data API ([RLS](#rls-y-privi
 | `ObjectDraft` | Un **borrador de lanzamiento** pedido desde Discord, con su token y su caducidad. | `id`; `token` único |
 | `ObjectNotice` | El último **privado** de un objeto a un jugador y cómo acabó (enviado, sin cuenta o fallido). | `id`; único `(awardId, playerId, kind)` |
 | `Post` | Una **noticia** del torneo (issue 229): titular, cuerpo en Markdown básico y fecha de publicación. | `id`; `slug` único |
+| `EditionSnapshot` | La **clasificación final** congelada de una edición cerrada (el archivo de `/ediciones`). | `id`; `windowFrom` único |
 
 Relaciones: `Match`, `PlayerScore`, `ObjectiveEvent`, `ObjectiveLeadEvent`,
 `ObjectiveProgressEvent`, `ObjectiveProgressState` y `Alert` apuntan a `Player` con
@@ -779,6 +780,31 @@ Una **noticia** del torneo (issue 229). La escribe el superadministrador desde
 
 Índice `(publishedAt)`: el listado público (publicadas y por fecha descendente).
 
+## `EditionSnapshot`
+
+La **clasificación final congelada** de una edición ya cerrada: la foto de las filas de
+`PlayerScore` que la clasificación pública mostraba en el instante del cierre, para que la web la
+muestre después de que el recálculo de la edición nueva borre las filas de la anterior
+(`PlayerScore` es una tabla viva). La escribe `captureEditionSnapshot()`
+(`src/lib/edition-snapshots.ts`) **antes** de escribir la ventana nueva, en las dos vías que
+empiezan una edición: el panel (`saveTournamentWindow`) y `npm run db:window`
+(`scripts/db-window.ts`); si la captura falla, la operación se rechaza y no se escribe nada. La
+leen las páginas públicas `/ediciones` (listado) y `/ediciones/[id]` (ficha), con
+`listEditionSnapshots()` y `getEditionSnapshot()` (`src/lib/public.ts`).
+
+| Campo | Tipo | Nota |
+|---|---|---|
+| `id` | `String` (cuid) | Clave interna; es la dirección de la ficha pública (`/ediciones/<id>`). |
+| `windowFrom` | `DateTime` único | **Identidad de la edición**: la misma cohorte `editionFrom` de `ObjectiveLeadEvent` y `ObjectiveProgressEvent`. El `upsert` de la captura es por esta columna. |
+| `name` | `String` | Nombre de la edición (`edition.config.name`), el que enseña la web. |
+| `windowTo` | `DateTime` | Fin de la ventana de la edición archivada. |
+| `capturedAt` | `DateTime` | Cuándo se congeló la foto; se reescribe si se recaptura la misma ventana. |
+| `rows` | `Json` | Documento congelado: filas `{ rank, profileId, name, points, wins, matches }` en el orden de presentación de la clasificación. La lectura es tolerante (`parseSnapshotRows()`): una fila corrupta se descarta sola. |
+
+Índice `(windowFrom)` (único): la identidad de la edición y el `upsert` de la captura. **Sin
+relaciones con `Player`**: el archivo tiene que sobrevivir a un borrado y guarda `profileId` y
+`name` como datos, no como clave foránea.
+
 ## Índices
 
 Los índices reales en producción, y la consulta que sostiene cada uno. La regla: **un índice que no
@@ -841,7 +867,7 @@ marca de revertida y la condición de equipo de las partidas por equipos) y lo r
 
 ## RLS y privilegios
 
-Postura **cerrada**, aplicada a las diecinueve tablas de `public`:
+Postura **cerrada**, aplicada a las veinte tablas de `public`:
 
 | Paso | Qué |
 |---|---|
@@ -850,7 +876,7 @@ Postura **cerrada**, aplicada a las diecinueve tablas de `public`:
 | 3 | **Ningún `grant`** a `anon` ni a `authenticated`. |
 | 4 | Comprobar con `npm run db:security -- --check`. |
 
-Estado real: RLS activa y 0 políticas en las diecinueve tablas, y sin permisos para `anon` ni
+Estado real: RLS activa y 0 políticas en las veinte tablas, y sin permisos para `anon` ni
 `authenticated`. `service_role` conserva sus permisos y su `BYPASSRLS`: es un rol de infraestructura
 de Supabase, no un cliente del torneo. Consecuencia en la Data API: **`401 permission denied`** (el
 permiso de tabla se comprueba antes que RLS). No se "arregla" concediendo `SELECT`; si algún día
@@ -861,7 +887,7 @@ hace falta servir una tabla, sería con una vista `security_invoker = true` y un
 - Antes de activar RLS, el script comprueba que el rol de `DATABASE_URL` tenga `BYPASSRLS`; si no,
   se niega a aplicar nada (la web dejaría de ver datos en silencio).
 - La lista de tablas del script es **explícita**: al añadir una tabla hay que añadirla ahí, porque
-  una tabla nueva nace con los permisos por defecto de Supabase. Las diecinueve están en esa lista;
+  una tabla nueva nace con los permisos por defecto de Supabase. Las veinte están en esa lista;
   `ObjectiveProgressEvent` y `ObjectiveProgressState` entraron con la API del overlay y se leen solo
   por el DAL, nunca por la Data API.
 

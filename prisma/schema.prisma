@@ -1774,3 +1774,24 @@ model Post {
   @@index([publishedAt])
 }
 
+/// Foto congelada de la **clasificación final** de una edición.
+///
+/// Se escribe **automáticamente al empezar una edición nueva**: al cerrarse la
+/// ventana anterior, el motor archiva aquí su clasificación para que no se pierda
+/// al recalcular sobre la edición nueva. Se lee en `/ediciones`.
+///
+/// `windowFrom` es la identidad de la edición archivada (el `window.from` de la
+/// ventana que se cierra) y va `@unique` para que un upsert posterior actualice la
+/// fila en vez de duplicarla. `rows` guarda un array congelado de filas
+/// `{ rank, profileId, name, points, wins, matches }` como documento Json, con el
+/// patrón de `PlayerScore.breakdown` / `AdminAction.details`: es una foto, sin
+/// relaciones con otros modelos, y sobrevive al borrado de los jugadores.
+model EditionSnapshot {
+  id String @id @default(cuid())
+  windowFrom DateTime @unique
+  name String
+  windowTo DateTime
+  capturedAt DateTime @default(now())
+  rows Json
+}
+

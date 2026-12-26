@@ -20,6 +20,7 @@ const PUBLIC_PAGES = [
   "/reglas",
   "/participar",
   "/noticias",
+  "/ediciones",
 ] as const;
 
 /**

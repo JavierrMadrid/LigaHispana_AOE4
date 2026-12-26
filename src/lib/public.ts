@@ -10,6 +10,7 @@ import { divisionFromRankLevel, type DivisionId } from "@/lib/divisions";
 import { type MatcherinoDonations } from "@/lib/donations";
 import { readEditionConfig, type EditionConfig } from "@/lib/edition";
 import { readEditionEvents, type EditionEvent } from "@/lib/edition-events";
+import { parseSnapshotRows, type SnapshotRow } from "@/lib/edition-snapshots";
 import {
   aoe4WorldProfileUrl,
   describeMode,
@@ -119,7 +120,7 @@ export type { ObjectBadge, ObjectBadgeRole } from "@/lib/object-badges";
  * Capa de lectura de las páginas públicas.
  *
  * Es la **única** puerta de entrada a la base de datos para el frontend: la UI no
- * importa `db` directamente, solo estas funciones (las seis de abajo más los
+ * importa `db` directamente, solo estas funciones (las doce de abajo más los
  * tipos que se reexportan). Cada una devuelve
  * exactamente los campos que necesita su pantalla, ya convertidos al tipo público,
  * para que ni la interfaz ni el cliente del navegador tengan que conocer la forma
@@ -144,7 +145,7 @@ export type { ObjectBadge, ObjectBadgeRole } from "@/lib/object-badges";
  * ## Por qué devuelven `PublicRead<T>` y no el dato pelado
  *
  * Un corte de la base de datos (límite de conexiones de Supabase, un reinicio, un
- * pico de red) no puede ser un 500 con una traza en el log. Las tres funciones que
+ * pico de red) no puede ser un 500 con una traza en el log. Las once funciones que
  * leen Postgres devuelven un `PublicRead<T>`:
  *
  * ```ts
@@ -2924,4 +2925,102 @@ async function loadPointHistory(query: PointHistoryQuery): Promise<PointHistory>
       ),
     };
   }, { page, pageSize });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Archivo público de ediciones                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * El resumen de una edición archivada, para la lista de `/ediciones`.
+ *
+ * Es lo que la lista necesita para pintar cada tarjeta: quién fue la edición,
+ * su ventana y cuándo se congeló la foto. Las filas de la clasificación no
+ * viajan aquí: son el detalle (`EditionSnapshotDetail`).
+ */
+export type EditionSnapshotSummary = {
+  id: string;
+  name: string;
+  windowFrom: Date;
+  windowTo: Date;
+  capturedAt: Date;
+};
+
+/**
+ * La edición archivada completa, para la ficha de `/ediciones/[id]`.
+ *
+ * Es el resumen más las filas de la clasificación congelada, parseadas con
+ * `parseSnapshotRows()`: un documento corrupto no tumba la lectura, salen las
+ * filas válidas y se descarta lo demás, igual que `mergeEditionConfig()` degrada
+ * `Setting` fila a fila.
+ */
+export type EditionSnapshotDetail = EditionSnapshotSummary & {
+  rows: SnapshotRow[];
+};
+
+/**
+ * Las ediciones archivadas, de la más reciente a la más antigua.
+ *
+ * Es la lista de `/ediciones`: cada entrada es el resumen de una foto
+ * congelada, ordenada por `windowFrom` descendente para que la edición activa
+ * más reciente sea la primera tarjeta. Lee en cada llamada, sin caché TTL, como
+ * `getPointHistory()`: el archivo cambia solo cuando se cierra una edición, pero
+ * un lector no puede quedarse con una lista vieja. Con la base de datos caída
+ * devuelve `{ status: "degraded", data: null }`.
+ */
+export async function listEditionSnapshots(): Promise<PublicRead<EditionSnapshotSummary[]>> {
+  return readFromDatabase("public/ediciones", () =>
+    db.editionSnapshot.findMany({
+      orderBy: { windowFrom: "desc" },
+      select: {
+        id: true,
+        name: true,
+        windowFrom: true,
+        windowTo: true,
+        capturedAt: true,
+      },
+    }),
+  );
+}
+
+/**
+ * Una edición archivada con su clasificación congelada, o `null` si no existe.
+ *
+ * Es la ficha de `/ediciones/[id]`: el resumen más las filas parseadas con
+ * `parseSnapshotRows()`. Devuelve `null` —dentro de `PublicRead`, así que
+ * `{ status: "ok", data: null }`— cuando no hay ninguna edición con ese `id`;
+ * la página lo traduce a `notFound()`. Es a propósito que el "no existe" no se
+ * mezcle con el "no lo hemos podido leer": este último es `status: "degraded"`.
+ *
+ * Lee en cada llamada, sin caché TTL, como `getPointHistory()`.
+ */
+export async function getEditionSnapshot(
+  id: string,
+): Promise<PublicRead<EditionSnapshotDetail | null>> {
+  return readFromDatabase("public/ediciones/detalle", async () => {
+    const snapshot = await db.editionSnapshot.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        windowFrom: true,
+        windowTo: true,
+        capturedAt: true,
+        rows: true,
+      },
+    });
+
+    if (snapshot === null) {
+      return null;
+    }
+
+    return {
+      id: snapshot.id,
+      name: snapshot.name,
+      windowFrom: snapshot.windowFrom,
+      windowTo: snapshot.windowTo,
+      capturedAt: snapshot.capturedAt,
+      rows: parseSnapshotRows(snapshot.rows),
+    };
+  });
 }
