@@ -44,6 +44,94 @@ import { DEFAULT_LEADERBOARD, type Aoe4WorldLeaderboardEntry } from "./types";
  *   perfil no vuelve a pedir `GET /players/:id` en la misma hora.
  */
 
+/**
+ * Cuánto se espera antes de reintentar la consulta del elo de la temporada
+ * anterior a un jugador cuyo último intento ya está sellado.
+ *
+ * El valor no es de negocio sino de **volumen**: la rating de una season pasada
+ * es historia congelada (medido contra la API real: una season sin datos
+ * responde 200 con la entrada presente y el rating a `null`, y no cambia de una
+ * pasada a otra), así que el reintento solo existe para absorber respuestas
+ * parciales transitorias. 24 h acota el consumo a como mucho un intento por
+ * jugador al día, y solo para aprobados sin elo actual.
+ */
+export const PREVIOUS_SEASON_RETRY_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Temporada que el paso de elo histórico debe consultar: la inmediatamente
+ * anterior a la actual.
+ *
+ * Devuelve `null` cuando no hay temporada actual que conocer (`currentSeason ===
+ * null`: el snapshot de ladder falló o la API no mandó `season`) o cuando la
+ * actual es la 1 (o menor): no hay temporada anterior que consultar.
+ */
+export function previousSeasonTarget(currentSeason: number | null): number | null {
+  if (currentSeason === null || currentSeason <= 1) {
+    return null;
+  }
+
+  return currentSeason - 1;
+}
+
+/**
+ * ¿Debe el worker consultar en esta pasada el elo de la temporada `target` de
+ * este jugador?
+ *
+ * Es la **referencia semántica** del filtro que el worker aplica en SQL al
+ * releer los aprobados en `syncApprovedPlayers()`: el `OR` de Prisma
+ *
+ * ```
+ * OR: [
+ *   { previousSeason: null },
+ *   { previousSeason: { not: target } },
+ *   { previousSeasonCheckedAt: null },
+ *   { previousSeasonCheckedAt: { lt: new Date(now.getTime() - ttlMs) } },
+ * ]
+ * ```
+ *
+ * (siempre junto a `status: "APPROVED"` y `elo: null`) tiene que decir **lo
+ * mismo** que esta función, caso por caso. Ninguna de las dos se deriva de la
+ * otra: si una cambia, la otra se revisa a mano. Por eso la comparación del
+ * sello es estricta (`<`, no `<=`): en el borde exacto
+ * `checkedAt == now - ttl` el intento todavía cuenta como reciente.
+ *
+ * Reglas:
+ *
+ * - Quien **tiene elo actual** no se consulta nunca: el histórico solo existe
+ *   para mostrar algo en la clasificación de quien no tiene elo ahora.
+ * - Si lo guardado es de **otra temporada** (`previousSeason !== target`,
+ *   incluido `null`: nunca intentado este objetivo), se consulta **de
+ *   inmediato**, sin esperar al TTL: al rotar de temporada el histórico nuevo
+ *   no puede tardar un día en aparecer en la portada.
+ * - Si ya se intentó **este** objetivo, solo se reintenta cuando no hay sello
+ *   o el sello supera `ttlMs` de antigüedad: el sello es de **intento**, no de
+ *   resultado, así que una respuesta parcial transitoria cuesta como mucho un
+ *   TTL de espera, no toda la temporada.
+ */
+export function previousSeasonConsultDue(
+  player: {
+    elo: number | null;
+    previousSeason: number | null;
+    previousSeasonCheckedAt: Date | null;
+  },
+  target: number,
+  now: Date,
+  ttlMs: number,
+): boolean {
+  if (player.elo !== null) {
+    return false;
+  }
+
+  if (player.previousSeason !== target) {
+    return true;
+  }
+
+  return (
+    player.previousSeasonCheckedAt === null ||
+    player.previousSeasonCheckedAt.getTime() < now.getTime() - ttlMs
+  );
+}
+
 export type LadderPlayerRow = {
   id: string;
   profileId: number;
@@ -56,6 +144,14 @@ export type LadderSyncResult = {
   /** Llamadas hechas a `/leaderboards` (1 por cada 50 jugadores). */
   batches: number;
   playersRequested: number;
+  /**
+   * Season que la API declara en la respuesta: el **primer valor no nulo** de
+   * `board.season` entre los lotes de la pasada (la API devuelve la misma en
+   * todos). `null` si ningún lote respondió o la API no la mandó. De aquí sale
+   * la temporada objetivo del paso de elo de la temporada anterior
+   * (`previousSeasonTarget()`).
+   */
+  season: number | null;
   /** Jugadores que la ladder sí ha devuelto. */
   playersSeen: number;
   playersUpdated: number;
@@ -118,6 +214,7 @@ export async function syncLadderSnapshot(
   const result: LadderSyncResult = {
     batches: 0,
     playersRequested: players.length,
+    season: null,
     playersSeen: 0,
     playersUpdated: 0,
     playersChanged: 0,
@@ -143,8 +240,14 @@ export async function syncLadderSnapshot(
         .slice(start, start + LEADERBOARD_MAX_PROFILE_IDS)
         .map((player) => player.profileId);
 
-      const board = await client.getLeaderboard(DEFAULT_LEADERBOARD, profileIds, { signal });
+      const board = await client.getLeaderboard(DEFAULT_LEADERBOARD, profileIds, undefined, { signal });
       result.batches += 1;
+
+      // La API devuelve la misma season en todos los lotes: nos quedamos con la
+      // primera no nula.
+      if (result.season === null && board.season !== null) {
+        result.season = board.season;
+      }
 
       const entries = new Map(board.players.map((entry) => [entry.profileId, entry]));
 

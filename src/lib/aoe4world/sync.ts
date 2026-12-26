@@ -72,10 +72,21 @@ import {
   describeSummaryBackfill,
   type SummaryBackfillResult,
 } from "@/lib/sync-summaries";
-import { createAoe4WorldClient, GAMES_BULK_MAX_PAGE, type Aoe4WorldClient } from "./client";
+import {
+  createAoe4WorldClient,
+  DEFAULT_LEADERBOARD,
+  GAMES_BULK_MAX_PAGE,
+  LEADERBOARD_MAX_PROFILE_IDS,
+  type Aoe4WorldClient,
+} from "./client";
 import { getAoe4WorldConfig } from "./env";
 import { Aoe4WorldError, Aoe4WorldNotFoundError } from "./http";
-import { syncLadderSnapshot, type LadderSyncResult } from "./ladder";
+import {
+  PREVIOUS_SEASON_RETRY_TTL_MS,
+  previousSeasonTarget,
+  syncLadderSnapshot,
+  type LadderSyncResult,
+} from "./ladder";
 import { refreshMapPool, type MapPoolRefreshResult } from "./map-pool";
 import { normalizeGame, reconciliationCutoff, type NormalizedMatch } from "./normalize";
 import type { Aoe4WorldGame } from "./types";
@@ -808,6 +819,26 @@ export type SyncSummary = {
    * directo solo lo escribe ella si no hay credenciales de Twitch.
    */
   ladder: LadderSyncResult;
+  /**
+   * Paso de elo de la temporada **anterior** para los aprobados que no tienen
+   * elo actual (issue #297): a cuántos se les preguntó (`intentados`, jugadores
+   * de los lotes lanzados) y a cuántos se les completó el `update` del sello de
+   * intento (`escritos`). `null` cuando no había temporada anterior que
+   * consultar (el snapshot de ladder falló o la API no mandó `season`); el
+   * motivo de un fallo va en `previousSeasonEloError`.
+   *
+   * **No** mueve `lastSuccessAt`, igual que `historyError`/`streamsError`: la
+   * rating de una season pasada es historia congelada y su falta no ha parado
+   * ninguna partida.
+   */
+  previousSeasonElo: { intentados: number; escritos: number } | null;
+  /**
+   * Por qué no se pudo completar el paso del elo de la temporada anterior, si no
+   * se pudo. Un fallo **no** tumba la pasada ni mueve `lastSuccessAt`: solo
+   * queda en los logs y en la respuesta HTTP del cron (hueco de observabilidad
+   * asumido en el plan).
+   */
+  previousSeasonEloError: string | null;
   /**
    * Refresco del pool de mapas del objetivo `por-tierra-y-agua` desde el homepage
    * de AoE4World. `null` solo si ni siquiera se pudo intentar por un fallo de la
@@ -2259,6 +2290,105 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     console.error(`[sync] No se ha podido refrescar la ladder: ${ladder.error}`);
   }
 
+  // --- Paso 0: elo de la temporada anterior para quien no tiene elo actual ----
+  // Issue #297: la portada muestra el elo de la season ranked anterior cuando no
+  // hay elo actual. Solo se consulta a aprobados sin elo, en lotes de 50, como
+  // mucho un intento por jugador cada PREVIOUS_SEASON_RETRY_TTL_MS (24 h), con
+  // re-consulta inmediata al rotar de temporada.
+  let previousSeasonElo: { intentados: number; escritos: number } | null = null;
+  let previousSeasonEloError: string | null = null;
+
+  {
+    // La misma instantánea para la consulta y para los sellos de intento.
+    const now = new Date();
+    // Si el snapshot de ladder falló o la API no mandó season, ladder.season es
+    // null y previousSeasonTarget devuelve null: el paso no hace nada y los
+    // campos del resumen quedan en null.
+    const target = previousSeasonTarget(ladder.season);
+
+    if (target !== null) {
+      // Relectura post-snapshot con una única consulta: ve el elo que la ladder
+      // acaba de escribir y respeta los sync dirigidos (mismo filtro de
+      // profileIds que readApprovedPlayers, así una pasada dirigida no consulta
+      // ni escribe fuera de su subconjunto). El OR espeja
+      // previousSeasonConsultDue() (ladder.ts), que es la referencia semántica;
+      // las dos se revisan a mano si alguna cambia. No se reutiliza
+      // SyncPlayerRow/readApprovedPlayers, que leen al inicio de la pasada.
+      const due = await db.player.findMany({
+        where: {
+          status: "APPROVED",
+          elo: null,
+          ...(options.profileIds === undefined ? {} : { profileId: { in: options.profileIds } }),
+          OR: [
+            { previousSeason: null },
+            { previousSeason: { not: target } },
+            { previousSeasonCheckedAt: null },
+            {
+              previousSeasonCheckedAt: {
+                lt: new Date(now.getTime() - PREVIOUS_SEASON_RETRY_TTL_MS),
+              },
+            },
+          ],
+        },
+        select: { id: true, profileId: true },
+      });
+
+      const conteo = { intentados: 0, escritos: 0 };
+      previousSeasonElo = conteo;
+
+      // Un solo try alrededor de todo el loop, como syncLadderSnapshot: si un
+      // lote falla se dejan de lanzar llamadas (evitar una tormenta de 429), se
+      // conserva lo ya escrito y el fallo no tumba la pasada.
+      try {
+        for (let start = 0; start < due.length; start += LEADERBOARD_MAX_PROFILE_IDS) {
+          const batch = due.slice(start, start + LEADERBOARD_MAX_PROFILE_IDS);
+          // intentados cuenta los jugadores de los lotes lanzados, haya o no
+          // respuesta; escritos, los update completados.
+          conteo.intentados += batch.length;
+
+          const board = await client.getLeaderboard(
+            DEFAULT_LEADERBOARD,
+            batch.map((player) => player.profileId),
+            { season: target },
+            { signal },
+          );
+
+          const entries = new Map(board.players.map((entry) => [entry.profileId, entry]));
+
+          for (const player of batch) {
+            const entry = entries.get(player.profileId);
+
+            // Sello de INTENTO con backoff, no de resultado: un único update
+            // escribe la terna consistente siempre, aparezca o no el jugador en
+            // la respuesta, para que (a) la pareja (previousElo, previousSeason)
+            // nunca miente —no se pinta un rating viejo etiquetado como la
+            // season nueva— y (b) una respuesta parcial transitoria cueste como
+            // mucho un TTL de espera, no toda la temporada. Quien aparece con
+            // rating null (season sin datos, medido) queda registrado igual que
+            // quien no aparece: ambos se reintentan tras el TTL. El volumen
+            // queda acotado a como mucho un intento por jugador cada
+            // PREVIOUS_SEASON_RETRY_TTL_MS, solo para aprobados sin elo actual.
+            await db.player.update({
+              where: { id: player.id },
+              data: {
+                previousElo: entry?.rating ?? null,
+                previousSeason: target,
+                previousSeasonCheckedAt: now,
+              },
+            });
+
+            conteo.escritos += 1;
+          }
+        }
+      } catch (error) {
+        previousSeasonEloError = toErrorMessage(error);
+        console.error(
+          `[sync] No se ha podido consultar el elo de la temporada anterior: ${previousSeasonEloError}`,
+        );
+      }
+    }
+  }
+
   // --- Paso 1: reconciliación global -----------------------------------------
   if (players.length > 0) {
     const reconcileNow = new Date();
@@ -3113,6 +3243,8 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
     rateLimitResponses: client.stats.rateLimitResponses,
     rateLimitPausesMs: client.stats.rateLimitPausesMs,
     ladder,
+    previousSeasonElo,
+    previousSeasonEloError,
     mapPool,
     mapPoolError,
     summaries,

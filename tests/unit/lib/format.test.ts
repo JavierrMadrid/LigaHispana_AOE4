@@ -20,6 +20,10 @@ import {
   youtubeChannelUrl,
   type StreamChannel,
 } from "@/lib/format";
+// El módulo entero, además de los named imports: así el test de existencia de un
+// export nuevo falla por aserción y no por resolución de imports mientras la
+// implementación todavía no está.
+import * as formatModule from "@/lib/format";
 
 /**
  * La capa de presentación en texto.
@@ -460,5 +464,66 @@ describe("formatEventWindow", () => {
   it("una fecha ilegible devuelve `null`", () => {
     expect(formatEventWindow({ from: "no", to: "2026-09-20T20:00:00.000Z" })).toBeNull();
     expect(formatEventWindow({ from: "2026-09-20T20:00:00.000Z", to: "no" })).toBeNull();
+  });
+});
+
+/**
+ * Qué elo pinta la clasificación de la portada.
+ *
+ * Cuando la temporada ranked en curso todavía no ha puntuado a nadie, la fila no
+ * tiene elo actual pero sí el de la temporada anterior. Enseñar un guion esconde
+ * un dato que existe; enseñarlo como si fuera el actual miente. La función decide
+ * las dos cosas a la vez —qué número se pinta y si es de la temporada pasada— para
+ * que el componente no tenga que repetir la comparación con `null`.
+ */
+describe("resolveEloDisplay", () => {
+  it("se exporta como función del módulo de presentación", () => {
+    // Se mira a través del namespace a propósito: el rojo de este test tiene que ser
+    // de aserción, no un error de import mientras la función no exista.
+    expect(formatModule.resolveEloDisplay).toBeTypeOf("function");
+  });
+
+  it("con elo actual, manda el actual aunque haya uno de la temporada anterior", () => {
+    // Es el caso normal de la temporada en curso: el histórico está ahí, pero el
+    // número que se pinta es el vigente y no se atenúa.
+    expect(formatModule.resolveEloDisplay(1180, 2056)).toEqual({
+      value: 1180,
+      fromPreviousSeason: false,
+    });
+  });
+
+  it("con elo actual y sin elo de la temporada anterior, manda el actual", () => {
+    // Un jugador nuevo no tiene histórico, y eso no cambia cómo se pinta el actual.
+    expect(formatModule.resolveEloDisplay(1180, null)).toEqual({
+      value: 1180,
+      fromPreviousSeason: false,
+    });
+  });
+
+  it("sin elo actual pero con elo de la temporada anterior, se pinta el anterior atenuado", () => {
+    // El caso de la tarea: la fila aún no está puntuada en la ranked en curso, así
+    // que se recurre al histórico y se marca para que la vista lo atenúe.
+    expect(formatModule.resolveEloDisplay(null, 2056)).toEqual({
+      value: 2056,
+      fromPreviousSeason: true,
+    });
+  });
+
+  it("sin elo actual ni de la temporada anterior no hay nada que atenuar", () => {
+    // Ni número ni marca: quien pinta decide el guion, y no se insinúa un histórico
+    // que no existe.
+    expect(formatModule.resolveEloDisplay(null, null)).toEqual({
+      value: null,
+      fromPreviousSeason: false,
+    });
+  });
+
+  it("un elo de cero es un número, no un ausente", () => {
+    // El criterio es `null`, no la falsedad del número: comparar por verdad trataría
+    // un 0 como "sin elo".
+    expect(formatModule.resolveEloDisplay(0, 2056)).toEqual({
+      value: 0,
+      fromPreviousSeason: false,
+    });
   });
 });

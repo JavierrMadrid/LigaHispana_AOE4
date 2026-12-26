@@ -32,7 +32,7 @@ import {
   objectPenaltyText,
 } from "@/lib/objects";
 import { countryFlagUrl } from "@/lib/flag";
-import { normalizeSearchText as normalize } from "@/lib/format";
+import { normalizeSearchText as normalize, resolveEloDisplay } from "@/lib/format";
 import { HomeDivisionFilter } from "@/components/home-division-filter";
 import { HomeObjectiveHelp } from "@/components/home-objective-help";
 import { paginateRows } from "@/lib/pagination";
@@ -1093,6 +1093,26 @@ export function HomeStandings({
 }
 
 function Elo({ row }: { row: StandingRow }) {
+  const display = resolveEloDisplay(row.elo, row.previousElo);
+
+  if (display.fromPreviousSeason && display.value !== null) {
+    // Issue #297: sin elo actual se pinta el de la temporada anterior atenuado.
+    // No se deriva ningún emblema de división del elo previo: ese dato no está
+    // persistido (decisión de alcance, «solo se atenúa el número»), así que se
+    // deja el hueco del emblema vacío, como el caso sin división, para no mover
+    // el layout.
+    const title =
+      row.previousSeason !== null
+        ? `Elo de la temporada anterior (season ${row.previousSeason})`
+        : "Elo de la temporada anterior";
+    return (
+      <span className="home-elo-value" title={title}>
+        <span className="home-division-emblem" />
+        <span className="home-elo-previous">{number(display.value)}</span>
+      </span>
+    );
+  }
+
   const rank = rankLevelToLeague(row.rankLevel);
   return (
     <span
@@ -1109,7 +1129,7 @@ function Elo({ row }: { row: StandingRow }) {
       ) : (
         <span className="home-division-emblem" />
       )}
-      <span>{row.elo === null ? "—" : number(row.elo)}</span>
+      <span>{display.value === null ? "—" : number(display.value)}</span>
     </span>
   );
 }

@@ -583,8 +583,20 @@ describe("earnedEventBonus", () => {
   });
 });
 
-/** Una fila sintética de `PlayerScore` para probar la proyección de la clasificación. */
-function standingSource(breakdown: unknown, total: number): StandingSource {
+/**
+ * Una fila sintética de `PlayerScore` para probar la proyección de la clasificación.
+ *
+ * `player` cambia solo las columnas de la ficha que mira cada test; el resto se
+ * queda en el jugador sin clasificar de siempre (`elo: null`, sin rango), que es el
+ * caso de partida. Las dos columnas de la temporada ranked anterior van a `null`
+ * por defecto porque eso es lo que lee la web de casi todas las filas: el worker
+ * todavía no ha pasado por ese jugador.
+ */
+function standingSource(
+  breakdown: unknown,
+  total: number,
+  player: Partial<StandingSource["player"]> = {},
+): StandingSource {
   return {
     rank: 1,
     total,
@@ -606,8 +618,11 @@ function standingSource(breakdown: unknown, total: number): StandingSource {
       kickChannel: null,
       kickIsLive: false,
       elo: null,
+      previousElo: null,
+      previousSeason: null,
       rankLevel: null,
       avatarUrl: null,
+      ...player,
     },
   };
 }
@@ -663,6 +678,102 @@ describe("presentStandings: bono de eventos", () => {
 
     expect(row.points).toBe(730);
     expect(row.eventBonus).toEqual({ total: 0, awards: [] });
+  });
+});
+
+/**
+ * El elo de la temporada ranked anterior en la fila publicada (issue #297).
+ *
+ * La clasificación de la portada pinta el elo de la temporada anterior cuando el
+ * jugador todavía no tiene elo de la actual, así que las dos columnas
+ * (`Player.previousElo` y `Player.previousSeason`) tienen que llegar a la fila
+ * publicada. Aquí se comprueba la parte pura —la proyección de
+ * `presentStandings()`—, y es un passthrough como `elo` y `rankLevel`: esta capa
+ * **no** decide cuándo se pinta el valor, solo lo publica, así que con elo actual
+ * y sin él los dos campos salen igual.
+ *
+ * Lo que **no** se puede probar aquí es que la consulta pida las columnas
+ * (`STANDING_SELECT` no se exporta y no hay base de datos en un test puro) ni que
+ * `Player.previousSeasonCheckedAt` —estado interno del worker, que gobierna el
+ * reintento— se quede fuera de la lectura: lo único comprobable en esta capa es
+ * que no se publique en la fila de salida.
+ */
+describe("presentStandings: elo de la temporada anterior", () => {
+  /** El caso de la issue: sin elo de la temporada actual y con el de la anterior. */
+  const SIN_ELO_ACTUAL = { elo: null, previousElo: 2056, previousSeason: 14 };
+
+  it("proyecta `previousElo` y `previousSeason` cuando el jugador no tiene elo actual", () => {
+    const [row] = presentStandings(
+      [standingSource({ objectives: { points: 0, earned: [] } }, 0, SIN_ELO_ACTUAL)],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row.elo).toBeNull();
+    expect(row.previousElo).toBe(2056);
+    expect(row.previousSeason).toBe(14);
+  });
+
+  it("con elo actual los dos campos se proyectan igual: si se pintan o no lo decide la UI", () => {
+    const [row] = presentStandings(
+      [
+        standingSource({ objectives: { points: 0, earned: [] } }, 0, {
+          elo: 1180,
+          previousElo: 2056,
+          previousSeason: 14,
+        }),
+      ],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row.elo).toBe(1180);
+    expect(row.previousElo).toBe(2056);
+    expect(row.previousSeason).toBe(14);
+  });
+
+  it("sin datos de la temporada anterior publica `null` en los dos campos, no `undefined`", () => {
+    // Un jugador por el que el worker todavía no ha pasado: la UI tiene que poder
+    // distinguir "no hay dato" (`null`) de un campo que se ha quedado sin copiar.
+    const [row] = presentStandings(
+      [standingSource({ objectives: { points: 0, earned: [] } }, 70)],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row.previousElo).toBeNull();
+    expect(row.previousSeason).toBeNull();
+  });
+
+  it("los dos campos van por su lado: una temporada sin elo no inventa el elo", () => {
+    const [row] = presentStandings(
+      [
+        standingSource({ objectives: { points: 0, earned: [] } }, 70, {
+          previousElo: null,
+          previousSeason: 14,
+        }),
+      ],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row.previousElo).toBeNull();
+    expect(row.previousSeason).toBe(14);
+  });
+
+  it("no publica `previousSeasonCheckedAt`: es estado interno del worker, no de la vista", () => {
+    const [row] = presentStandings(
+      [standingSource({ objectives: { points: 0, earned: [] } }, 0, SIN_ELO_ACTUAL)],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row).not.toHaveProperty("previousSeasonCheckedAt");
   });
 });
 
