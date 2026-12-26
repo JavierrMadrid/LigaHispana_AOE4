@@ -108,6 +108,21 @@ describe("clasificación de desarrollo para carga completa", () => {
     expect(rows.some((row) => row.isPlaying && row.twitchIsLive)).toBe(true);
   });
 
+  it("incluye filas sin elo actual con el elo de la temporada anterior, para ver el pintado atenuado", () => {
+    // La portada publica el elo de la temporada anterior cuando no hay elo actual
+    // (issue #297), así que `?preview=stress` tiene que poder enseñar ese caso —y el
+    // de la temporada que lo acompaña— sin tocar la base de datos. El filtro mira
+    // el tipo y no `!== null` a propósito: con un campo que todavía no existe,
+    // `undefined !== null` sería cierto y el test pasaría sin comprobar nada.
+    const rows = createHomeStressRows();
+    const conEloAnterior = rows.filter((row) => typeof row.previousElo === "number");
+    const sinEloActual = conEloAnterior.filter((row) => row.elo === null);
+
+    expect(conEloAnterior.length).toBeGreaterThan(0);
+    expect(sinEloActual.length).toBeGreaterThan(0);
+    expect(sinEloActual.some((row) => typeof row.previousSeason === "number")).toBe(true);
+  });
+
   it("presenta actividad variada y las tres plataformas en las primeras filas de la demo", () => {
     const firstRows = createHomeStressRows().slice(0, 8);
     const isLive = (row: (typeof firstRows)[number]) => row.twitchIsLive || row.youtubeIsLive || row.kickIsLive;

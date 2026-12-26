@@ -16,6 +16,11 @@ import { MOCK_TOURNAMENT_PLAYERS } from "@/lib/aoe4world/mock/players";
  * fixtures deterministas del histórico; solo el de `since`/`updated_since`
  * fija el reloj, porque el histórico está anclado a septiembre y el aviso de
  * 30 días depende de la fecha de ejecución.
+ *
+ * El bloque de `/leaderboards` fija además el hecho medido del que depende el
+ * paso de elo de la temporada anterior: `season` viaja en la misma llamada que
+ * `profile_id`, y una temporada sin datos responde `200` con la entrada presente
+ * y el rating a `null` (no es un 404).
  */
 
 type MockResponse = ReturnType<typeof resolveMockAoe4WorldRequest>;
@@ -41,6 +46,10 @@ function gamesOf(payload: Record<string, unknown>): Record<string, unknown>[] {
 
 function filtersOf(payload: Record<string, unknown>): Record<string, unknown> {
   return payload["filters"] as Record<string, unknown>;
+}
+
+function ladderEntriesOf(payload: Record<string, unknown>): Record<string, unknown>[] {
+  return payload["players"] as Record<string, unknown>[];
 }
 
 function sharedFinishedGame(firstId: number, secondId: number) {
@@ -198,6 +207,79 @@ describe("mock de AoE4World: /games masivo", () => {
     expect(payload["next_page"]).toBeNull();
     expect(filtersOf(payload)["updated_since"]).toBe(old);
     expect(filtersOf(payload)["_important_notice_"]).toBe(OLD_UPDATED_SINCE_NOTICE);
+  });
+});
+
+describe("mock de AoE4World: /leaderboards con season", () => {
+  /**
+   * Lo medido contra la API real y que el mock tiene que reproducir: `season`
+   * viaja en la misma llamada que `profile_id` (por lotes), y **una temporada sin
+   * datos no es un 404**: la respuesta es `200` con la entrada del jugador
+   * presente y el rating a `null`. El mock deja de ignorar el parámetro para que
+   * el paso de la temporada anterior del worker se pueda probar de verdad: si lo
+   * ignorara, cualquier season devolvería ratings vivos y un fallo de esa consulta
+   * no se vería nunca.
+   *
+   * La season actual del mock es la 14 (`leaderboardPayload`), así que «distinta
+   * de la actual» es cualquier otro número. El mock no modela el TTL: el reintento
+   * es estado de `Player`, no de la API.
+   */
+  const IDS = `${FIRST.profileId},${SECOND.profileId}`;
+
+  it("sin el parámetro season sigue devolviendo la ladder actual de los ids pedidos", () => {
+    const payload = payloadOf(resolve("/leaderboards/rm_solo", { profile_id: IDS }));
+
+    expect(payload["season"]).toBe(14);
+    expect(ladderEntriesOf(payload).map((entry) => entry["profile_id"]).sort()).toEqual(
+      [FIRST.profileId, SECOND.profileId].sort(),
+    );
+    for (const entry of ladderEntriesOf(payload)) {
+      expect(entry["rating"]).toBeTypeOf("number");
+    }
+  });
+
+  it("con la season actual (14) devuelve exactamente las mismas entradas que sin el parámetro", () => {
+    const sinParametro = payloadOf(resolve("/leaderboards/rm_solo", { profile_id: IDS }));
+    const conSeasonActual = payloadOf(
+      resolve("/leaderboards/rm_solo", { profile_id: IDS, season: "14" }),
+    );
+
+    // Solo se comparan las entradas: la forma en que el mock devuelva la season
+    // pedida (número o texto) es cosa de la implementación y no cambia el dato.
+    expect(ladderEntriesOf(conSeasonActual)).toEqual(ladderEntriesOf(sinParametro));
+  });
+
+  it("con una season distinta de la actual devuelve las entradas con el rating a null", () => {
+    const payload = payloadOf(
+      resolve("/leaderboards/rm_solo", { profile_id: IDS, season: "13" }),
+    );
+    const entradas = ladderEntriesOf(payload);
+
+    // Medido: una temporada sin datos responde 200 con la entrada presente y los
+    // campos de rating a null. Ni 404 ni entrada ausente.
+    expect(entradas.map((entry) => entry["profile_id"]).sort()).toEqual(
+      [FIRST.profileId, SECOND.profileId].sort(),
+    );
+    expect(payload["total_count"]).toBe(entradas.length);
+    for (const entry of entradas) {
+      expect(entry["rating"]).toBeNull();
+    }
+  });
+
+  it("una season inexistente tampoco borra la identidad de la entrada", () => {
+    const payload = payloadOf(
+      resolve("/leaderboards/rm_solo", { profile_id: String(FIRST.profileId), season: "99" }),
+    );
+    const entrada = ladderEntriesOf(payload).find(
+      (candidate) => candidate["profile_id"] === FIRST.profileId,
+    );
+
+    // El perfil sigue siendo reconocible aunque la temporada no tenga rating: es
+    // lo que permite escribir `previousSeason` con `previousElo` a null sin
+    // confundir a quién apunta el intento.
+    expect(entrada).toBeDefined();
+    expect(entrada?.["name"]).toBe(FIRST.name);
+    expect(entrada?.["rating"]).toBeNull();
   });
 });
 

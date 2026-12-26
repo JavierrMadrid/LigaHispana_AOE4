@@ -1385,6 +1385,17 @@
   font-size: 13px;
   color: var(--muted);
 }
+.home-elo-previous {
+  /*
+   * Excepción a la convención de globals.css («las opacidades por debajo de /80
+   * sobre --muted se reservan a elementos decorativos; el texto informativo usa
+   * --muted entero»): aquí la reducción de opacidad es el requisito explícito de
+   * la issue #297 sobre un valor que ya va en --muted, y no es la única señal
+   * que lo identifica —el `title` del componente lo rotula como «Elo de la
+   * temporada anterior»—.
+   */
+  opacity: 0.6;
+}
 .home-table td.home-elo {
   text-align: right;
   padding-right: 10px;

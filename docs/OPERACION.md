@@ -125,12 +125,17 @@ El incremental ya no pide el histórico jugador a jugador. El cursor es **global
 
 1. **Ladder y reconciliación global**: la ladder sella el perfil; la reconciliación resuelve las
    partidas pendientes.
-2. **Masivo**: todos los aprobados en lotes estables de 50, `order=updated_at`, desde el cursor.
-3. **Relleno**: hasta `AOE4WORLD_SYNC_BACKFILL_MAX_PLAYERS` jugadores, **primero** los que tienen
+2. **Elo de la temporada anterior**: solo los aprobados **sin elo actual**, en lotes de 50, como
+   mucho un intento por jugador cada `PREVIOUS_SEASON_RETRY_TTL_MS` (24 h), con re-consulta
+   inmediata al cambiar de temporada (la rating de una season pasada es historia congelada,
+   medido). Sirve para mostrar en la portada el elo de la season ranked anterior cuando no hay
+   elo actual (issue #297).
+3. **Masivo**: todos los aprobados en lotes estables de 50, `order=updated_at`, desde el cursor.
+4. **Relleno**: hasta `AOE4WORLD_SYNC_BACKFILL_MAX_PLAYERS` jugadores, **primero** los que tienen
    `windowComplete=false` y **detrás** las ventanas completas cuyo último recorrido venció (F2b),
    desde `max(window.from, registeredAt)`, `BULK` páginas cada uno.
-4. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
-5. **Cursor y resto**: objetos (crear los premios del día que falten y marcar las partidas del
+5. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
+6. **Cursor y resto**: objetos (crear los premios del día que falten y marcar las partidas del
    portador, ver [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
    hay algo que recalcular, ver **Salto del recálculo**), alertas, historial, Discord
    y streams.
@@ -150,6 +155,7 @@ El incremental ya no pide el histórico jugador a jugador. El cursor es **global
 |---|---|
 | Masivo | `ceil(N/50)` lotes; hasta `BULK_MAX_PAGES` páginas por lote |
 | Ladder | `ceil(N/50)` lotes |
+| Elo de la season anterior | Solo aprobados **sin elo actual**, en lotes de 50; como mucho 1 intento por jugador cada 24 h (`PREVIOUS_SEASON_RETRY_TTL_MS`), con re-consulta inmediata al cambiar de temporada |
 | Perfil | Solo los ausentes de la ladder o con `profileCheckedAt` caducado (TTL 1 h); 0 en el caso estable |
 | Relleno | Hasta `BACKFILL_MAX_PLAYERS × min(BACKFILL_PAGES_PER_PLAYER, SYNC_MAX_PAGES)` mientras haya ventanas pendientes o completas con el sello vencido (F2b) |
 | Detalle | 0–2 para reconciliar partidas sin resolver |
