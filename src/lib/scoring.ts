@@ -190,9 +190,14 @@ export const LEGACY_RULESET_VERSION = 3;
  * worker podría saltarse el recálculo y la marca de versión no se comprobaría hasta
  * la siguiente partida. La **v9** es por el tope dinámico de `imparable` (los días
  * de la ventana en vez de 14 fijos): hay que forzar el recálculo tras desplegar
- * para reescribir los puntos, el snapshot y el progreso del objetivo.
+ * para reescribir los puntos, el snapshot y el progreso del objetivo. La **v10**
+ * es por el renombrado del nombre visible de los `masterizando-*` a «Dominador
+ * <civ>» junto con el bump de `OBJECTIVES_SNAPSHOT_VERSION` a 10: sin el salto,
+ * `shouldRecomputeScores()` del worker podría saltarse el recálculo en los pases
+ * ociosos y el snapshot v10 no se reescribiría hasta la siguiente partida, dejando
+ * `/objetivos` con cómputo en vivo por visita.
  */
-export const SCORING_CACHE_VERSION = 9;
+export const SCORING_CACHE_VERSION = 10;
 
 /**
  * Etiqueta de la regla activa; aparece en `breakdown` y en la vista pública.
