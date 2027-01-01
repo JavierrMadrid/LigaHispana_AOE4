@@ -132,6 +132,51 @@ export function previousSeasonConsultDue(
   );
 }
 
+/**
+ * Estado que queda guardado tras un intento de consulta del elo de la temporada
+ * anterior (`target`).
+ *
+ * El sello de intento se renueva siempre, aparezca o no el jugador en la
+ * respuesta. La pareja `(previousElo, previousSeason)` tiene que seguir sin
+ * mentir:
+ *
+ * - Si el jugador **aparece** en la respuesta, se guarda su `rating` —aunque sea
+ *   `null`, que es la season sin datos— con la temporada objetivo.
+ * - Si **no aparece** (`entry === undefined`) y lo guardado ya era de la misma
+ *   temporada objetivo, se conserva el `previousElo` válido y solo se renueva el
+ *   sello: una respuesta parcial transitoria no borra un histórico ya bueno.
+ * - Si no aparece y lo guardado era de **otra temporada** (o no había), se
+ *   escribe `previousElo: null` para no etiquetar un rating viejo con la
+ *   temporada nueva.
+ */
+export function nextPreviousSeasonState(
+  stored: {
+    previousElo: number | null;
+    previousSeason: number | null;
+  },
+  entry: Pick<Aoe4WorldLeaderboardEntry, "rating"> | undefined,
+  target: number,
+  now: Date,
+): {
+  previousElo: number | null;
+  previousSeason: number;
+  previousSeasonCheckedAt: Date;
+} {
+  if (entry !== undefined) {
+    return {
+      previousElo: entry.rating,
+      previousSeason: target,
+      previousSeasonCheckedAt: now,
+    };
+  }
+
+  return {
+    previousElo: stored.previousSeason === target ? stored.previousElo : null,
+    previousSeason: target,
+    previousSeasonCheckedAt: now,
+  };
+}
+
 export type LadderPlayerRow = {
   id: string;
   profileId: number;

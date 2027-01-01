@@ -123,19 +123,20 @@ y habla con AoE4World. La detección de directo tiene su **propio reloj** de 10 
 El incremental ya no pide el histórico jugador a jugador. El cursor es **global**
 (`Setting["sync.gamesCursor"]`, por `updated_at`) y cada pasada hace:
 
-1. **Ladder y reconciliación global**: la ladder sella el perfil; la reconciliación resuelve las
-   partidas pendientes.
+1. **Ladder**: instantánea de elo, división, racha y Twitch de todos los aprobados en lotes de
+   50; sella el perfil.
 2. **Elo de la temporada anterior**: solo los aprobados **sin elo actual**, en lotes de 50, como
    mucho un intento por jugador cada `PREVIOUS_SEASON_RETRY_TTL_MS` (24 h), con re-consulta
    inmediata al cambiar de temporada (la rating de una season pasada es historia congelada,
    medido). Sirve para mostrar en la portada el elo de la season ranked anterior cuando no hay
    elo actual (issue #297).
-3. **Masivo**: todos los aprobados en lotes estables de 50, `order=updated_at`, desde el cursor.
-4. **Relleno**: hasta `AOE4WORLD_SYNC_BACKFILL_MAX_PLAYERS` jugadores, **primero** los que tienen
+3. **Reconciliación global**: resuelve las partidas pendientes.
+4. **Masivo**: todos los aprobados en lotes estables de 50, `order=updated_at`, desde el cursor.
+5. **Relleno**: hasta `AOE4WORLD_SYNC_BACKFILL_MAX_PLAYERS` jugadores, **primero** los que tienen
    `windowComplete=false` y **detrás** las ventanas completas cuyo último recorrido venció (F2b),
    desde `max(window.from, registeredAt)`, `BULK` páginas cada uno.
-5. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
-6. **Cursor y resto**: objetos (crear los premios del día que falten y marcar las partidas del
+6. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
+7. **Cursor y resto**: objetos (crear los premios del día que falten y marcar las partidas del
    portador, ver [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
    hay algo que recalcular, ver **Salto del recálculo**), alertas, historial, Discord
    y streams.

@@ -1103,7 +1103,7 @@ function Elo({ row }: { row: StandingRow }) {
     // el layout.
     const title =
       row.previousSeason !== null
-        ? `Elo de la temporada anterior (season ${row.previousSeason})`
+        ? `Elo de la temporada anterior (temporada ${row.previousSeason})`
         : "Elo de la temporada anterior";
     return (
       <span className="home-elo-value" title={title}>

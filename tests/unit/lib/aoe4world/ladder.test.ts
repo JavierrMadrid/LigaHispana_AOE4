@@ -14,9 +14,10 @@ import type { Aoe4WorldLeaderboardEntry } from "@/lib/aoe4world/types";
  *   recálculo de objetivos (nombre oficial, avatar y división). Todo lo demás que
  *   trae la misma entrada —elo, racha, partidas, Twitch— se escribe en cada pasada
  *   y no puede contar, o el recálculo no se saltaría nunca.
- * - `previousSeasonTarget()` y `previousSeasonConsultDue()`, las dos reglas que
- *   gobiernan el paso de elo de la temporada anterior: a qué temporada se
- *   pregunta y a quién se le pregunta en esta pasada. La segunda es la
+ * - `previousSeasonTarget()`, `previousSeasonConsultDue()` y
+ *   `nextPreviousSeasonState()`, las reglas que gobiernan el paso de elo de la
+ *   temporada anterior: a qué temporada se pregunta, a quién se le pregunta en
+ *   esta pasada y qué estado se escribe con la respuesta. La segunda es la
  *   **referencia semántica** del filtro SQL que usa el worker; el `OR` de Prisma
  *   tiene que decir lo mismo que esta función, caso por caso, y estos tests son la
  *   lista de casos.
@@ -135,6 +136,10 @@ describe("exports del paso de temporada anterior", () => {
 
   it("exporta previousSeasonConsultDue", () => {
     expect(ladder.previousSeasonConsultDue).toBeTypeOf("function");
+  });
+
+  it("exporta nextPreviousSeasonState", () => {
+    expect(ladder.nextPreviousSeasonState).toBeTypeOf("function");
   });
 
   it("exporta PREVIOUS_SEASON_RETRY_TTL_MS y vale 24 h", () => {
@@ -322,5 +327,93 @@ describe("previousSeasonConsultDue", () => {
         0,
       ),
     ).toBe(true);
+  });
+});
+
+/**
+ * Qué estado guarda un intento del paso de temporada anterior.
+ *
+ * El sello de intento se renueva siempre, aparezca o no el jugador en la
+ * respuesta. Lo que no puede pasar es que una respuesta parcial transitoria
+ * borre un `previousElo` bueno de la misma temporada objetivo; y tampoco que un
+ * rating de otra temporada quede etiquetado con la temporada nueva.
+ */
+describe("nextPreviousSeasonState", () => {
+  const ESTADO_DE_OTRA_TEMPORADA = { previousElo: 1_950, previousSeason: OBJETIVO - 1 };
+  const ESTADO_DE_LA_MISMA = { previousElo: 2_056, previousSeason: OBJETIVO };
+
+  it("si el jugador aparece, guarda su rating con la temporada objetivo", () => {
+    expect(
+      ladder.nextPreviousSeasonState(
+        ESTADO_DE_OTRA_TEMPORADA,
+        { rating: 2_100 },
+        OBJETIVO,
+        AHORA,
+      ),
+    ).toEqual({
+      previousElo: 2_100,
+      previousSeason: OBJETIVO,
+      previousSeasonCheckedAt: AHORA,
+    });
+  });
+
+  it("si aparece con rating null, guarda null (la temporada no tiene datos)", () => {
+    expect(
+      ladder.nextPreviousSeasonState(ESTADO_DE_LA_MISMA, { rating: null }, OBJETIVO, AHORA),
+    ).toEqual({
+      previousElo: null,
+      previousSeason: OBJETIVO,
+      previousSeasonCheckedAt: AHORA,
+    });
+  });
+
+  it("si falta en la respuesta y lo guardado es de la misma temporada, conserva su elo", () => {
+    expect(
+      ladder.nextPreviousSeasonState(ESTADO_DE_LA_MISMA, undefined, OBJETIVO, AHORA),
+    ).toEqual({
+      previousElo: 2_056,
+      previousSeason: OBJETIVO,
+      previousSeasonCheckedAt: AHORA,
+    });
+  });
+
+  it("si falta y lo guardado es de otra temporada, no etiqueta el elo viejo con la nueva", () => {
+    expect(
+      ladder.nextPreviousSeasonState(ESTADO_DE_OTRA_TEMPORADA, undefined, OBJETIVO, AHORA),
+    ).toEqual({
+      previousElo: null,
+      previousSeason: OBJETIVO,
+      previousSeasonCheckedAt: AHORA,
+    });
+  });
+
+  it("si falta y nunca se había consultado, guarda null con el sello de intento", () => {
+    expect(
+      ladder.nextPreviousSeasonState(
+        { previousElo: null, previousSeason: null },
+        undefined,
+        OBJETIVO,
+        AHORA,
+      ),
+    ).toEqual({
+      previousElo: null,
+      previousSeason: OBJETIVO,
+      previousSeasonCheckedAt: AHORA,
+    });
+  });
+
+  it("si falta y lo guardado tiene temporada null pero un elo, lo limpia", () => {
+    expect(
+      ladder.nextPreviousSeasonState(
+        { previousElo: 1_800, previousSeason: null },
+        undefined,
+        OBJETIVO,
+        AHORA,
+      ),
+    ).toEqual({
+      previousElo: null,
+      previousSeason: OBJETIVO,
+      previousSeasonCheckedAt: AHORA,
+    });
   });
 });
