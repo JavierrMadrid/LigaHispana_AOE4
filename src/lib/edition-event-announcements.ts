@@ -59,7 +59,7 @@ import { readEditionEvents, type EditionEvent } from "@/lib/edition-events";
  * ## El aviso de comienzo del torneo
  *
  * `startAnnouncementMessages()` compone el texto del aviso de comienzo con el resumen
- * de los eventos (nombre, ventana, multiplicador y requisito de Discord). Si no cabe
+ * de los eventos (nombre, ventana y multiplicador). Si no cabe
  * en los 2000 caracteres de Discord, el aviso de inicio sale entero y el resumen va en
  * un segundo mensaje: partir el mensaje de inicio por la mitad dejaría la primera
  * frase del torneo cortada.
@@ -286,24 +286,17 @@ function eventWindowText(event: EditionEvent): string {
   return formatEventWindow(event) ?? `del ${event.from} al ${event.to}`;
 }
 
-/** El requisito de Discord, o `null` si el evento no lo pide. */
-function discordRequirementText(event: EditionEvent): string | null {
-  return event.discordRequired
-    ? "Solo cobran el bono quienes estén en el servidor de Discord."
-    : null;
-}
-
 /**
  * El texto de un aviso, en español y **puro**.
  *
  * Los recordatorios y el inicio llevan el nombre, la ventana en hora de Madrid
- * (`formatEventWindow()`), el multiplicador y, si el evento lo pide, el requisito de
- * Discord. La descripción, si la hay, va tal cual: es lo que la organización escribió
- * para los participantes. El inicio dice «ya está en marcha» y no «empieza ahora»
- * porque puede salir en una pasada tardía, con el evento ya empezado.
+ * (`formatEventWindow()`) y el multiplicador. La descripción, si la hay, va tal cual:
+ * es lo que la organización escribió para los participantes. El inicio dice «ya está
+ * en marcha» y no «empieza ahora» porque puede salir en una pasada tardía, con el
+ * evento ya empezado.
  *
  * El fin cierra el evento con lo justo: el nombre y la ventana. Lo que ya no se puede
- * jugar no necesita repetir el multiplicador ni el requisito.
+ * jugar no necesita repetir el multiplicador.
  */
 export function eventAnnouncementText(
   event: EditionEvent,
@@ -326,7 +319,6 @@ export function eventAnnouncementText(
     `Evento puntual «${event.name}»: ${cuando}`,
     `${eventWindowText(event)}.`,
     `Cada victoria del evento multiplica sus puntos por ${event.multiplier} (${multiplierText(event.multiplier)}).`,
-    discordRequirementText(event),
     event.description,
   ].filter((parte): parte is string => parte !== null && parte !== "");
 
@@ -338,8 +330,8 @@ export function eventAnnouncementText(
  * ninguno.
  *
  * Es una línea por evento, con lo que hace falta para decidir si jugarlo: cuándo,
- * cuánto multiplica y si exige estar en Discord. Va aparte de
- * `eventAnnouncementText()` porque no es un recordatorio: no habla de cuánto queda.
+ * cuánto multiplica. Va aparte de `eventAnnouncementText()` porque no es un
+ * recordatorio: no habla de cuánto queda.
  */
 export function eventAnnouncementsSummary(events: readonly EditionEvent[]): string | null {
   if (events.length === 0) {
@@ -351,9 +343,7 @@ export function eventAnnouncementsSummary(events: readonly EditionEvent[]): stri
   );
 
   const lineas = ordenados.map((event) => {
-    const requisito = event.discordRequired ? " Solo para participantes en Discord." : "";
-
-    return `«${event.name}»: ${eventWindowText(event)}, puntos por victoria ${multiplierText(event.multiplier)}.${requisito}`;
+    return `«${event.name}»: ${eventWindowText(event)}, puntos por victoria ${multiplierText(event.multiplier)}.`;
   });
 
   return ["Eventos puntuales del torneo:", ...lineas].join("\n");

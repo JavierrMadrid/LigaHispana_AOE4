@@ -1832,14 +1832,13 @@ los dos de su ciclo de vida.
   evento que se perdió entero se cierra sin anunciar su comienzo.
 - **Como mucho un aviso por evento y pasada**, en orden de inicio del evento.
 - El texto del recordatorio y del inicio lleva el nombre, la ventana en hora de Madrid, el
-  multiplicador, la descripción si la hay y, si el evento lo pide, que solo cobran quienes estén
-  en el servidor de Discord. El del fin cierra con el nombre y la ventana, sin repetir lo que ya
-  no es accionable.
+  multiplicador y la descripción si la hay. El del fin cierra con el nombre y la ventana, sin
+  repetir lo que ya no es accionable.
 - Se menciona al rol de participante (`DISCORD_PARTICIPANT_ROLE_ID`) con
   `allowed_mentions` restringido a ese rol: no se pinguea a todo el mundo. **Sin ese rol no se
   manda nada** y el aviso queda pendiente; el motivo va en `announceError`.
-- **El aviso de comienzo del torneo incluye un resumen de los eventos** (nombre, ventana,
-  multiplicador y requisito de Discord). Si no cabe en un mensaje de 2000 caracteres, el aviso
+- **El aviso de comienzo del torneo incluye un resumen de los eventos** (nombre, ventana y
+  multiplicador). Si no cabe en un mensaje de 2000 caracteres, el aviso
   de inicio sale entero y el resumen en un segundo mensaje; la marca del comienzo se pone solo
   cuando han salido los dos. Sin eventos, el mensaje de inicio no cambia. Los dos mensajes salen
   con `allowed_mentions` vacío (`suppressMentions`): el nombre de un evento lo escribe el panel y
