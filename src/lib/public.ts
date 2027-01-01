@@ -10,6 +10,7 @@ import { divisionFromRankLevel, type DivisionId } from "@/lib/divisions";
 import { type MatcherinoDonations } from "@/lib/donations";
 import { readEditionConfig, type EditionConfig } from "@/lib/edition";
 import { readEditionEvents, type EditionEvent } from "@/lib/edition-events";
+import { parseSnapshotRows, type SnapshotRow } from "@/lib/edition-snapshots";
 import {
   aoe4WorldProfileUrl,
   describeMode,
@@ -119,7 +120,7 @@ export type { ObjectBadge, ObjectBadgeRole } from "@/lib/object-badges";
  * Capa de lectura de las páginas públicas.
  *
  * Es la **única** puerta de entrada a la base de datos para el frontend: la UI no
- * importa `db` directamente, solo estas funciones (las seis de abajo más los
+ * importa `db` directamente, solo estas funciones (las doce de abajo más los
  * tipos que se reexportan). Cada una devuelve
  * exactamente los campos que necesita su pantalla, ya convertidos al tipo público,
  * para que ni la interfaz ni el cliente del navegador tengan que conocer la forma
@@ -144,7 +145,7 @@ export type { ObjectBadge, ObjectBadgeRole } from "@/lib/object-badges";
  * ## Por qué devuelven `PublicRead<T>` y no el dato pelado
  *
  * Un corte de la base de datos (límite de conexiones de Supabase, un reinicio, un
- * pico de red) no puede ser un 500 con una traza en el log. Las tres funciones que
+ * pico de red) no puede ser un 500 con una traza en el log. Las once funciones que
  * leen Postgres devuelven un `PublicRead<T>`:
  *
  * ```ts
@@ -426,6 +427,24 @@ export type StandingRow = {
   /** Derrotas (`PlayerScore.matches - wins`). */
   losses: number;
   elo: number | null;
+  /**
+   * Elo de la temporada ranked anterior (`Player.previousElo`), persistido por
+   * el worker antes de que la API empiece a devolver el rating vacío de la
+   * temporada nueva (issue #297). `null` si el worker aún no ha pasado por el
+   * jugador o el último intento no trajo dato.
+   *
+   * Se proyecta tal cual, también cuando ya hay elo actual: pintar uno u otro
+   * (el pintado atenuado, por ejemplo) es decisión de la UI, no de esta capa.
+   */
+  previousElo: number | null;
+  /**
+   * Season **objetivo** del último intento que guardó `previousElo`
+   * (`Player.previousSeason`): va en pareja a propósito para no pintar un
+   * rating etiquetado como otra season. `null` si no hay dato. El sello
+   * `previousSeasonCheckedAt`, que gobierna el reintento del worker, es estado
+   * interno y no se lee ni se publica desde esta capa.
+   */
+  previousSeason: number | null;
   /** Derivada de `rankLevel`; `null` si no está clasificado. */
   division: DivisionId | null;
   rankLevel: string | null;
@@ -971,6 +990,11 @@ const STANDING_SELECT = {
       kickChannel: true,
       kickIsLive: true,
       elo: true,
+      // Temporada ranked anterior (issue #297): se publica en la fila tal cual
+      // y si se pinta con elo actual o no lo decide la UI. El sello
+      // `previousSeasonCheckedAt` es estado interno del worker: no se lee aquí.
+      previousElo: true,
+      previousSeason: true,
       rankLevel: true,
       avatarUrl: true,
     },
@@ -1202,6 +1226,8 @@ export function presentStandings(
       wins: row.wins,
       losses: row.matches - row.wins,
       elo: row.player.elo,
+      previousElo: row.player.previousElo,
+      previousSeason: row.player.previousSeason,
       division: divisionFromRankLevel(row.player.rankLevel),
       rankLevel: row.player.rankLevel,
       streak: row.streak,
@@ -1272,6 +1298,16 @@ export type ParticipantObjective = {
    * tarjeta.
    */
   points: number;
+  /**
+   * Puntos que el participante ya tiene **cobrados** por este objetivo: en un logro,
+   * lo que suma su beneficiario; en una competición poseída, el premio de la
+   * competición; `0` en cualquier otro caso.
+   *
+   * Es la cifra que suma «Puntos totales» de la ficha, no `points`: un objetivo
+   * todavía no conseguido publica en `points` el precio de la próxima unidad o el
+   * premio de la tarjeta, que no está en su haber.
+   */
+  earnedPoints: number;
   /**
    * Precio de cada unidad de la métrica en los objetivos que cobran por unidad
    * (`maestro-<civ>`: 1 punto por victoria), o ausente en el resto.
@@ -1356,12 +1392,27 @@ export type ParticipantObjectives = {
    * fila de `PlayerScore` en la **misma versión de reglas publicada** que la
    * clasificación (misma forma que `StandingRow.eventBonus`).
    *
-   * La ficha cuadra el total del torneo sumando los puntos de los objetivos que ya
-   * cobra (`options` con `achieved`) más `eventBonus.total`: el objetivo
-   * `victorias` solo publica su punto base, así que sin este bloque faltaría el
-   * bono. Sin fila o sin bono es `total: 0` y lista vacía.
+   * La ficha cuadra el total del torneo sumando `earnedPoints` de todos los
+   * objetivos más `eventBonus.total`: el objetivo `victorias` solo publica su punto
+   * base, así que sin este bloque faltaría el bono. Sin fila o sin bono es
+   * `total: 0` y lista vacía.
    */
   eventBonus: StandingEventBonus;
+};
+
+/**
+ * Cifras de la cabecera de la ficha de un participante, ya contadas sobre el
+ * catálogo entero (carruseles incluidos).
+ */
+export type ParticipantFigures = {
+  /** Objetivos que ya cobra (`achieved`). */
+  owned: number;
+  /** Objetivos activos, denominador de «en posesión». */
+  total: number;
+  /** Puntos cobrados por todos los objetivos más el bono de eventos. */
+  points: number;
+  /** Objetivos en los que cuenta sin haberlos cobrado todavía. */
+  contending: number;
 };
 
 /**
@@ -1471,6 +1522,34 @@ export function presentParticipantObjectives(
 }
 
 /**
+ * Cuenta las cifras de la cabecera de la ficha a partir de los objetivos ya
+ * proyectados y del bono de eventos.
+ *
+ * «Puntos totales» suma `earnedPoints` de **todos** los objetivos —también los
+ * parciales por unidad, como un `maestro-<civ>` con 1–4 victorias— y el bono de
+ * eventos, que es la misma cuenta que publica la clasificación. «Al alcance»
+ * cuenta los objetivos no conseguidos en los que el jugador ya tiene puesto.
+ *
+ * Es pura y se exporta para comprobar sin base de datos que el total cuadra con
+ * los puntos cobrados más el bono.
+ */
+export function participantFigures(
+  options: readonly ParticipantObjective[],
+  eventBonus: StandingEventBonus = { total: 0, awards: [] },
+): ParticipantFigures {
+  return {
+    owned: options.filter((option) => option.achieved).length,
+    total: options.length,
+    points:
+      options.reduce((total, option) => total + option.earnedPoints, 0) +
+      eventBonus.total,
+    contending: options.filter(
+      (option) => !option.achieved && option.position !== null,
+    ).length,
+  };
+}
+
+/**
  * Proyecta el ranking de un objetivo sobre un participante concreto.
  *
  * La entrada del jugador en el ranking es la fuente de `value`, `matches`,
@@ -1504,6 +1583,12 @@ export function participantObjective(
     option.kind === "achievement"
       ? (option.beneficiaries.find((value) => value.profileId === profileId) ?? null)
       : null;
+  const earnedPoints =
+    option.kind === "competition"
+      ? holder === null
+        ? 0
+        : option.points
+      : (beneficiary?.points ?? 0);
   const achieved =
     option.kind === "competition"
       ? holder !== null
@@ -1526,6 +1611,7 @@ export function participantObjective(
     points:
       beneficiary?.points ??
       (option.pointsPerUnit !== undefined ? option.pointsPerUnit : option.points),
+    earnedPoints,
     count: beneficiary?.count ?? 1,
     parent: option.parent,
     value: entry?.value ?? 0,
@@ -2924,4 +3010,102 @@ async function loadPointHistory(query: PointHistoryQuery): Promise<PointHistory>
       ),
     };
   }, { page, pageSize });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Archivo público de ediciones                                                */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * El resumen de una edición archivada, para la lista de `/ediciones`.
+ *
+ * Es lo que la lista necesita para pintar cada tarjeta: quién fue la edición,
+ * su ventana y cuándo se congeló la foto. Las filas de la clasificación no
+ * viajan aquí: son el detalle (`EditionSnapshotDetail`).
+ */
+export type EditionSnapshotSummary = {
+  id: string;
+  name: string;
+  windowFrom: Date;
+  windowTo: Date;
+  capturedAt: Date;
+};
+
+/**
+ * La edición archivada completa, para la ficha de `/ediciones/[id]`.
+ *
+ * Es el resumen más las filas de la clasificación congelada, parseadas con
+ * `parseSnapshotRows()`: un documento corrupto no tumba la lectura, salen las
+ * filas válidas y se descarta lo demás, igual que `mergeEditionConfig()` degrada
+ * `Setting` fila a fila.
+ */
+export type EditionSnapshotDetail = EditionSnapshotSummary & {
+  rows: SnapshotRow[];
+};
+
+/**
+ * Las ediciones archivadas, de la más reciente a la más antigua.
+ *
+ * Es la lista de `/ediciones`: cada entrada es el resumen de una foto
+ * congelada, ordenada por `windowFrom` descendente para que la edición activa
+ * más reciente sea la primera tarjeta. Lee en cada llamada, sin caché TTL, como
+ * `getPointHistory()`: el archivo cambia solo cuando se cierra una edición, pero
+ * un lector no puede quedarse con una lista vieja. Con la base de datos caída
+ * devuelve `{ status: "degraded", data: null }`.
+ */
+export async function listEditionSnapshots(): Promise<PublicRead<EditionSnapshotSummary[]>> {
+  return readFromDatabase("public/ediciones", () =>
+    db.editionSnapshot.findMany({
+      orderBy: { windowFrom: "desc" },
+      select: {
+        id: true,
+        name: true,
+        windowFrom: true,
+        windowTo: true,
+        capturedAt: true,
+      },
+    }),
+  );
+}
+
+/**
+ * Una edición archivada con su clasificación congelada, o `null` si no existe.
+ *
+ * Es la ficha de `/ediciones/[id]`: el resumen más las filas parseadas con
+ * `parseSnapshotRows()`. Devuelve `null` —dentro de `PublicRead`, así que
+ * `{ status: "ok", data: null }`— cuando no hay ninguna edición con ese `id`;
+ * la página lo traduce a `notFound()`. Es a propósito que el "no existe" no se
+ * mezcle con el "no lo hemos podido leer": este último es `status: "degraded"`.
+ *
+ * Lee en cada llamada, sin caché TTL, como `getPointHistory()`.
+ */
+export async function getEditionSnapshot(
+  id: string,
+): Promise<PublicRead<EditionSnapshotDetail | null>> {
+  return readFromDatabase("public/ediciones/detalle", async () => {
+    const snapshot = await db.editionSnapshot.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        windowFrom: true,
+        windowTo: true,
+        capturedAt: true,
+        rows: true,
+      },
+    });
+
+    if (snapshot === null) {
+      return null;
+    }
+
+    return {
+      id: snapshot.id,
+      name: snapshot.name,
+      windowFrom: snapshot.windowFrom,
+      windowTo: snapshot.windowTo,
+      capturedAt: snapshot.capturedAt,
+      rows: parseSnapshotRows(snapshot.rows),
+    };
+  });
 }

@@ -82,6 +82,11 @@ export type Aoe4WorldLadderQuery = {
   perPage?: number;
 };
 
+export type Aoe4WorldLeaderboardQuery = {
+  /** Temporada pedida; sin él se consulta la temporada actual. */
+  season?: number;
+};
+
 export type Aoe4WorldClient = {
   /** `GET /api/v0/players/:profile_id` */
   getPlayer(profileId: number, options?: Aoe4WorldRequestOptions): Promise<Aoe4WorldPlayer>;
@@ -102,10 +107,14 @@ export type Aoe4WorldClient = {
     gameId: number,
     options?: Aoe4WorldRequestOptions,
   ): Promise<Aoe4WorldGame>;
-  /** `GET /api/v0/leaderboards/:leaderboard` (hasta 50 ids) */
+  /**
+   * `GET /api/v0/leaderboards/:leaderboard` (hasta 50 ids).
+   * Con `query.season` se pide una temporada concreta en lugar de la actual.
+   */
   getLeaderboard(
     leaderboard: string,
     profileIds: number[],
+    query?: Aoe4WorldLeaderboardQuery,
     options?: Aoe4WorldRequestOptions,
   ): Promise<Aoe4WorldLeaderboard>;
   /**
@@ -299,7 +308,7 @@ export function createAoe4WorldClient(
       return game;
     },
 
-    async getLeaderboard(leaderboard, profileIds, options) {
+    async getLeaderboard(leaderboard, profileIds, query, options) {
       if (profileIds.length > LEADERBOARD_MAX_PROFILE_IDS) {
         throw new Aoe4WorldError(
           `/leaderboards acepta como máximo ${LEADERBOARD_MAX_PROFILE_IDS} profile_id por llamada (recibidos: ${profileIds.length}).`,
@@ -313,6 +322,10 @@ export function createAoe4WorldClient(
 
       if (profileIds.length > 0) {
         params.set("profile_id", profileIds.join(","));
+      }
+
+      if (query?.season !== undefined) {
+        params.set("season", String(query.season));
       }
 
       const payload = await http.fetchJson(

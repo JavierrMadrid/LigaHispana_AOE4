@@ -123,14 +123,20 @@ y habla con AoE4World. La detección de directo tiene su **propio reloj** de 10 
 El incremental ya no pide el histórico jugador a jugador. El cursor es **global**
 (`Setting["sync.gamesCursor"]`, por `updated_at`) y cada pasada hace:
 
-1. **Ladder y reconciliación global**: la ladder sella el perfil; la reconciliación resuelve las
-   partidas pendientes.
-2. **Masivo**: todos los aprobados en lotes estables de 50, `order=updated_at`, desde el cursor.
-3. **Relleno**: hasta `AOE4WORLD_SYNC_BACKFILL_MAX_PLAYERS` jugadores, **primero** los que tienen
+1. **Ladder**: instantánea de elo, división, racha y Twitch de todos los aprobados en lotes de
+   50; sella el perfil.
+2. **Elo de la temporada anterior**: solo los aprobados **sin elo actual**, en lotes de 50, como
+   mucho un intento por jugador cada `PREVIOUS_SEASON_RETRY_TTL_MS` (24 h), con re-consulta
+   inmediata al cambiar de temporada (la rating de una season pasada es historia congelada,
+   medido). Sirve para mostrar en la portada el elo de la season ranked anterior cuando no hay
+   elo actual (issue #297).
+3. **Reconciliación global**: resuelve las partidas pendientes.
+4. **Masivo**: todos los aprobados en lotes estables de 50, `order=updated_at`, desde el cursor.
+5. **Relleno**: hasta `AOE4WORLD_SYNC_BACKFILL_MAX_PLAYERS` jugadores, **primero** los que tienen
    `windowComplete=false` y **detrás** las ventanas completas cuyo último recorrido venció (F2b),
    desde `max(window.from, registeredAt)`, `BULK` páginas cada uno.
-4. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
-5. **Cursor y resto**: objetos (crear los premios del día que falten, reconciliar la victoria
+6. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
+7. **Cursor y resto**: objetos (crear los premios del día que falten, reconciliar la victoria
    más temprana de los existentes y marcar las partidas del portador, ver
    [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
    hay algo que recalcular, ver **Salto del recálculo**), alertas, historial, Discord
@@ -151,6 +157,7 @@ El incremental ya no pide el histórico jugador a jugador. El cursor es **global
 |---|---|
 | Masivo | `ceil(N/50)` lotes; hasta `BULK_MAX_PAGES` páginas por lote |
 | Ladder | `ceil(N/50)` lotes |
+| Elo de la season anterior | Solo aprobados **sin elo actual**, en lotes de 50; como mucho 1 intento por jugador cada 24 h (`PREVIOUS_SEASON_RETRY_TTL_MS`), con re-consulta inmediata al cambiar de temporada |
 | Perfil | Solo los ausentes de la ladder o con `profileCheckedAt` caducado (TTL 1 h); 0 en el caso estable |
 | Relleno | Hasta `BACKFILL_MAX_PLAYERS × min(BACKFILL_PAGES_PER_PLAYER, SYNC_MAX_PAGES)` mientras haya ventanas pendientes o completas con el sello vencido (F2b) |
 | Detalle | 0–2 para reconciliar partidas sin resolver |
@@ -799,11 +806,14 @@ puntuales no están ahí porque son contenido de cada evento (ver
   fijar el fin.
 - **Una edición terminada se puede reemplazar desde `Fechas`.** Pasado `window.to`, el torneo ya no
   reparte puntos y `Fechas` vuelve a admitir el inicio y el fin. Mover el inicio empieza una edición
-  nueva y **exige confirmación** (`confirmNewEdition` con `"true"`): recalcula la clasificación y la
-  edición anterior deja de mostrarse en la web, aunque sus partidas y sus historiales siguen guardados.
-  Mover solo el fin no pide confirmación. Con el inicio nuevo en el futuro la edición vuelve a estar
-  sin empezar, así que `Puntuación` vuelve a dejar editar las reglas. La confirmación existe para que
-  un envío con la fecha de inicio cambiada sin querer no reemplace el torneo.
+  nueva y **exige confirmación** (`confirmNewEdition` con `"true"`): recalcula la clasificación.
+  La clasificación final de la edición anterior **queda archivada automáticamente** al empezar la
+  nueva —en las dos vías, el panel y `npm run db:window`— y se puede consultar en `/ediciones`; sus
+  partidas y sus historiales siguen guardados como antes. Si la captura falla, la operación se
+  rechaza y no se escribe la ventana nueva. Mover solo el fin no pide confirmación. Con el inicio
+  nuevo en el futuro la edición vuelve a estar sin empezar, así que `Puntuación` vuelve a dejar
+  editar las reglas. La confirmación existe para que un envío con la fecha de inicio cambiada sin
+  querer no reemplace el torneo.
 - **Al empezar una edición nueva, los participantes quedan `INACTIVE`.** En la misma transacción que
   escribe la ventana, `writeScoringRuleset()` desactiva a todos los `APPROVED` y `PENDING` y anota
   `PLAYERS_DEACTIVATED` en `/admin/acciones` con los dos recuentos y la ventana nueva
@@ -1833,14 +1843,13 @@ los dos de su ciclo de vida.
   evento que se perdió entero se cierra sin anunciar su comienzo.
 - **Como mucho un aviso por evento y pasada**, en orden de inicio del evento.
 - El texto del recordatorio y del inicio lleva el nombre, la ventana en hora de Madrid, el
-  multiplicador, la descripción si la hay y, si el evento lo pide, que solo cobran quienes estén
-  en el servidor de Discord. El del fin cierra con el nombre y la ventana, sin repetir lo que ya
-  no es accionable.
+  multiplicador y la descripción si la hay. El del fin cierra con el nombre y la ventana, sin
+  repetir lo que ya no es accionable.
 - Se menciona al rol de participante (`DISCORD_PARTICIPANT_ROLE_ID`) con
   `allowed_mentions` restringido a ese rol: no se pinguea a todo el mundo. **Sin ese rol no se
   manda nada** y el aviso queda pendiente; el motivo va en `announceError`.
-- **El aviso de comienzo del torneo incluye un resumen de los eventos** (nombre, ventana,
-  multiplicador y requisito de Discord). Si no cabe en un mensaje de 2000 caracteres, el aviso
+- **El aviso de comienzo del torneo incluye un resumen de los eventos** (nombre, ventana y
+  multiplicador). Si no cabe en un mensaje de 2000 caracteres, el aviso
   de inicio sale entero y el resumen en un segundo mensaje; la marca del comienzo se pone solo
   cuando han salido los dos. Sin eventos, el mensaje de inicio no cambia. Los dos mensajes salen
   con `allowed_mentions` vacío (`suppressMentions`): el nombre de un evento lo escribe el panel y

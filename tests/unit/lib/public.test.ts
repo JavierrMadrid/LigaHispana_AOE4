@@ -8,6 +8,7 @@ import {
   earnedObjectives,
   isCacheablePublicRead,
   objectiveLookup,
+  participantFigures,
   participantObjective,
   presentParticipantObjectives,
   presentStandings,
@@ -583,8 +584,20 @@ describe("earnedEventBonus", () => {
   });
 });
 
-/** Una fila sintética de `PlayerScore` para probar la proyección de la clasificación. */
-function standingSource(breakdown: unknown, total: number): StandingSource {
+/**
+ * Una fila sintética de `PlayerScore` para probar la proyección de la clasificación.
+ *
+ * `player` cambia solo las columnas de la ficha que mira cada test; el resto se
+ * queda en el jugador sin clasificar de siempre (`elo: null`, sin rango), que es el
+ * caso de partida. Las dos columnas de la temporada ranked anterior van a `null`
+ * por defecto porque eso es lo que lee la web de casi todas las filas: el worker
+ * todavía no ha pasado por ese jugador.
+ */
+function standingSource(
+  breakdown: unknown,
+  total: number,
+  player: Partial<StandingSource["player"]> = {},
+): StandingSource {
   return {
     rank: 1,
     total,
@@ -606,8 +619,11 @@ function standingSource(breakdown: unknown, total: number): StandingSource {
       kickChannel: null,
       kickIsLive: false,
       elo: null,
+      previousElo: null,
+      previousSeason: null,
       rankLevel: null,
       avatarUrl: null,
+      ...player,
     },
   };
 }
@@ -663,6 +679,102 @@ describe("presentStandings: bono de eventos", () => {
 
     expect(row.points).toBe(730);
     expect(row.eventBonus).toEqual({ total: 0, awards: [] });
+  });
+});
+
+/**
+ * El elo de la temporada ranked anterior en la fila publicada (issue #297).
+ *
+ * La clasificación de la portada pinta el elo de la temporada anterior cuando el
+ * jugador todavía no tiene elo de la actual, así que las dos columnas
+ * (`Player.previousElo` y `Player.previousSeason`) tienen que llegar a la fila
+ * publicada. Aquí se comprueba la parte pura —la proyección de
+ * `presentStandings()`—, y es un passthrough como `elo` y `rankLevel`: esta capa
+ * **no** decide cuándo se pinta el valor, solo lo publica, así que con elo actual
+ * y sin él los dos campos salen igual.
+ *
+ * Lo que **no** se puede probar aquí es que la consulta pida las columnas
+ * (`STANDING_SELECT` no se exporta y no hay base de datos en un test puro) ni que
+ * `Player.previousSeasonCheckedAt` —estado interno del worker, que gobierna el
+ * reintento— se quede fuera de la lectura: lo único comprobable en esta capa es
+ * que no se publique en la fila de salida.
+ */
+describe("presentStandings: elo de la temporada anterior", () => {
+  /** El caso de la issue: sin elo de la temporada actual y con el de la anterior. */
+  const SIN_ELO_ACTUAL = { elo: null, previousElo: 2056, previousSeason: 14 };
+
+  it("proyecta `previousElo` y `previousSeason` cuando el jugador no tiene elo actual", () => {
+    const [row] = presentStandings(
+      [standingSource({ objectives: { points: 0, earned: [] } }, 0, SIN_ELO_ACTUAL)],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row.elo).toBeNull();
+    expect(row.previousElo).toBe(2056);
+    expect(row.previousSeason).toBe(14);
+  });
+
+  it("con elo actual los dos campos se proyectan igual: si se pintan o no lo decide la UI", () => {
+    const [row] = presentStandings(
+      [
+        standingSource({ objectives: { points: 0, earned: [] } }, 0, {
+          elo: 1180,
+          previousElo: 2056,
+          previousSeason: 14,
+        }),
+      ],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row.elo).toBe(1180);
+    expect(row.previousElo).toBe(2056);
+    expect(row.previousSeason).toBe(14);
+  });
+
+  it("sin datos de la temporada anterior publica `null` en los dos campos, no `undefined`", () => {
+    // Un jugador por el que el worker todavía no ha pasado: la UI tiene que poder
+    // distinguir "no hay dato" (`null`) de un campo que se ha quedado sin copiar.
+    const [row] = presentStandings(
+      [standingSource({ objectives: { points: 0, earned: [] } }, 70)],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row.previousElo).toBeNull();
+    expect(row.previousSeason).toBeNull();
+  });
+
+  it("los dos campos van por su lado: una temporada sin elo no inventa el elo", () => {
+    const [row] = presentStandings(
+      [
+        standingSource({ objectives: { points: 0, earned: [] } }, 70, {
+          previousElo: null,
+          previousSeason: 14,
+        }),
+      ],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row.previousElo).toBeNull();
+    expect(row.previousSeason).toBe(14);
+  });
+
+  it("no publica `previousSeasonCheckedAt`: es estado interno del worker, no de la vista", () => {
+    const [row] = presentStandings(
+      [standingSource({ objectives: { points: 0, earned: [] } }, 0, SIN_ELO_ACTUAL)],
+      DEFAULT_RULESET,
+      new Set(),
+      new Map(),
+    );
+
+    expect(row).not.toHaveProperty("previousSeasonCheckedAt");
   });
 });
 
@@ -737,6 +849,82 @@ describe("presentParticipantObjectives: bono de eventos", () => {
     const data = presentParticipantObjectives(IDENTIDAD, { mapPool: [], options: [] });
 
     expect(data.eventBonus).toEqual({ total: 0, awards: [] });
+  });
+
+  it("Puntos totales suma el maestro parcial y no el precio de lo que aún no se cobra", () => {
+    const eventBonus = earnedEventBonus(DESGLOSE_CON_BONO, [EVENTO_X3]);
+    const maestro = (
+      id: string,
+      value: number,
+      beneficiario: { points: number; count: number } | null,
+    ): ObjectiveOption => ({
+      id,
+      group: "civilizacion",
+      kind: "achievement",
+      label: id,
+      description: "1 punto por victoria hasta 5",
+      metric: "victorias",
+      points: 5,
+      pointsPerUnit: 1,
+      parent: "maestro",
+      holder: null,
+      ranking:
+        value === 0
+          ? []
+          : [
+              {
+                profileId: 7,
+                name: "Siete",
+                avatarUrl: null,
+                profileUrl: null,
+                value,
+                matches: value + 2,
+                eligible: true,
+              },
+            ],
+      beneficiaries:
+        beneficiario === null
+          ? []
+          : [
+              {
+                profileId: 7,
+                name: "Siete",
+                avatarUrl: null,
+                profileUrl: null,
+                points: beneficiario.points,
+                count: beneficiario.count,
+              },
+            ],
+      target: { unit: "victorias", value: 5 },
+    });
+    const data = presentParticipantObjectives(
+      IDENTIDAD,
+      {
+        mapPool: [],
+        options: [
+          opcionCobrada("victorias", 6, 3),
+          maestro("maestro-french", 2, { points: 2, count: 2 }),
+          maestro("maestro-german", 0, null),
+        ],
+      },
+      eventBonus,
+    );
+    const figures = participantFigures(data.options, data.eventBonus);
+    const cobrado = data.options.reduce((total, option) => total + option.earnedPoints, 0);
+
+    expect(data.options.find((option) => option.id === "maestro-french")).toMatchObject({
+      achieved: false,
+      points: 2,
+      earnedPoints: 2,
+    });
+    expect(data.options.find((option) => option.id === "maestro-german")).toMatchObject({
+      achieved: false,
+      points: 1,
+      earnedPoints: 0,
+    });
+    expect(cobrado).toBe(8);
+    expect(figures.points).toBe(cobrado + data.eventBonus.total);
+    expect(figures.points).toBe(20);
   });
 });
 
@@ -884,6 +1072,46 @@ describe("participantObjective", () => {
     expect(completo.achieved).toBe(true);
     expect(completo.points).toBe(5);
     expect(completo.pointsPerUnit).toBe(1);
+  });
+
+  it("en una competición solo hay puntos cobrados si el jugador la posee", () => {
+    const holder = {
+      profileId: 7,
+      name: "Siete",
+      avatarUrl: null,
+      profileUrl: null,
+      value: 12,
+      matches: 20,
+      eligible: true,
+    };
+    const base = {
+      id: "rey-1v1",
+      group: "formato" as const,
+      kind: "competition" as const,
+      metric: "victorias" as const,
+      points: 90,
+      target: null,
+    };
+
+    const poseida = participantObjective(
+      opcion({ ...base, holder, ranking: [holder] }),
+      7,
+    );
+    expect(poseida.achieved).toBe(true);
+    expect(poseida.points).toBe(90);
+    expect(poseida.earnedPoints).toBe(90);
+
+    const ajena = participantObjective(
+      opcion({
+        ...base,
+        holder: { ...holder, profileId: 8, name: "Ocho" },
+        ranking: [{ ...holder, profileId: 8, name: "Ocho" }],
+      }),
+      7,
+    );
+    expect(ajena.achieved).toBe(false);
+    expect(ajena.points).toBe(90);
+    expect(ajena.earnedPoints).toBe(0);
   });
 
   it("un objetivo normal no publica `pointsPerUnit`", () => {

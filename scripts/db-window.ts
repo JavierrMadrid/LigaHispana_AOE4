@@ -3,6 +3,11 @@ import "./load-env.mjs";
 import { Prisma } from "@/generated/prisma/client";
 import { readDivisionCutoffs } from "@/lib/alerts/settings";
 import { db } from "@/lib/db";
+import {
+  captureEditionSnapshot,
+  editionSnapshotToCapture,
+  type EditionArchive,
+} from "@/lib/edition-snapshots";
 import { isRecord } from "@/lib/json";
 import {
   parseWindow,
@@ -13,6 +18,7 @@ import {
 import {
   DEFAULT_RULESET,
   SCORING_RULESET_KEY,
+  publishedRulesetWindow,
   readRuleset,
   recomputeScores,
 } from "@/lib/scoring";
@@ -36,7 +42,7 @@ import {
  * sigue siendo la vía de puesta en marcha y de las operaciones que quieren ver el
  * impacto antes de escribir; es una orden explícita, como `db:cron` y `db:security`.
  *
- * Dos decisiones que no son obvias:
+ * Tres decisiones que no son obvias:
  *
  * - **Solo se toca la clave `window`.** El documento de `scoring.ruleset` se lee y
  *   se devuelve con el resto intacto, aunque no exista: escribir el ruleset entero
@@ -45,6 +51,11 @@ import {
  * - **Recalcula al terminar.** Mover la ventana cambia qué partidas cuentan, así que
  *   `PlayerScore` queda desfasada si no se rehace. Se muestra el antes y el después
  *   para que el cambio no sea a ciegas.
+ * - **Archiva la edición saliente al empezar otra.** Si la ventana activa ya terminó
+ *   y el inicio cambia, la clasificación final de la edición anterior queda archivada
+ *   automáticamente antes de escribir (se consulta en `/ediciones`): el recálculo
+ *   borra sus filas de `PlayerScore` y sin la captura se perdería. Si el archivo
+ *   falla, el script sale con 1 sin haber escrito nada.
  */
 
 /** Argumentos que llegan por consola, ya sin el prefijo `--`. */
@@ -126,29 +137,48 @@ Ventana de fechas del torneo.
 
   npm run db:window -- --check
       No escribe nada. Sale con 1 si la ventana activa no cuadra.
+
+  Al empezar una edicion nueva por esta via (la ventana activa terminada y el
+  inicio cambiado), la clasificacion final de la edicion anterior queda archivada
+  automaticamente y se puede consultar en /ediciones.
 `.trim();
 
 function formatWindow(window: ScoringWindow): string {
   return `${window.from} -> ${window.to ?? "abierta"}`;
 }
 
-/** Escribe la ventana en el documento, dejando el resto del ruleset intacto. */
-async function writeWindow(window: ScoringWindow): Promise<void> {
-  const actual = await db.setting.findUnique({ where: { key: SCORING_RULESET_KEY } });
+/**
+ * Escribe la ventana en el documento, dejando el resto del ruleset intacto.
+ *
+ * Si trae `archive`, la captura de la edicion saliente va en la misma transaccion
+ * que el `upsert`: o quedan escritos los dos (el archivo y la ventana nueva), o no
+ * queda ninguno.
+ */
+async function writeWindow(
+  window: ScoringWindow,
+  archive: EditionArchive | null,
+): Promise<void> {
+  await db.$transaction(async (tx) => {
+    if (archive !== null) {
+      await captureEditionSnapshot(archive, tx);
+    }
 
-  // El cast es el mismo que ya usa `ensureRuleset`: lo que viene es el JSON que
-  // había en la base y lo único que se cambia es `window`, que `parseWindow` acaba
-  // de validar. `Prisma.InputJsonObject` no admite `unknown`, y el valor de la
-  // columna es `Json`, así que el tipo se ajusta en el borde y no antes.
-  const value = {
-    ...(isRecord(actual?.value) ? actual.value : {}),
-    window: { from: window.from, to: window.to },
-  } as Prisma.InputJsonObject;
+    const actual = await tx.setting.findUnique({ where: { key: SCORING_RULESET_KEY } });
 
-  await db.setting.upsert({
-    where: { key: SCORING_RULESET_KEY },
-    create: { key: SCORING_RULESET_KEY, value },
-    update: { value },
+    // El cast es el mismo que ya usa `ensureRuleset`: lo que viene es el JSON que
+    // había en la base y lo único que se cambia es `window`, que `parseWindow` acaba
+    // de validar. `Prisma.InputJsonObject` no admite `unknown`, y el valor de la
+    // columna es `Json`, así que el tipo se ajusta en el borde y no antes.
+    const value = {
+      ...(isRecord(actual?.value) ? actual.value : {}),
+      window: { from: window.from, to: window.to },
+    } as Prisma.InputJsonObject;
+
+    await tx.setting.upsert({
+      where: { key: SCORING_RULESET_KEY },
+      create: { key: SCORING_RULESET_KEY, value },
+      update: { value },
+    });
   });
 }
 
@@ -334,7 +364,26 @@ async function main(): Promise<void> {
     return;
   }
 
-  await writeWindow(validada.window);
+  // Al empezar una edicion nueva por esta via —la ventana activa terminada y el
+  // inicio cambiado— la clasificacion final de la anterior se archiva en la misma
+  // transaccion que el upsert de la ventana nueva: o quedan las dos escritas, o no
+  // queda ninguna. El recalculo de abajo borra las filas de `PlayerScore` y sin la
+  // captura se perderia. Solo se archiva si la ventana saliente estaba publicada en
+  // Setting: la de prueba de `DEFAULT_RULESET` no es una edicion real y no debe
+  // crear un archivo fantasma. Con `--dry-run` no se llega hasta aqui.
+  const archivo = editionSnapshotToCapture(
+    publishedRulesetWindow(stored?.value),
+    validada.window.from,
+    new Date(),
+  );
+
+  await writeWindow(validada.window, archivo);
+
+  if (archivo !== null) {
+    console.log("");
+    console.log("La clasificacion final de la edicion anterior queda archivada: se consulta en /ediciones.");
+  }
+
   console.log("");
   console.log(`Publicada en Setting["${SCORING_RULESET_KEY}"].window.`);
   console.log("");
