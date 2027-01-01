@@ -33,6 +33,7 @@ import {
 import {
   MANUAL_GRANT_KINDS,
   OBJECT_CATALOG,
+  returnWouldDuplicateKind,
   sameKindBlocked,
   sameTargetBlocked,
 } from "@/lib/objects";
@@ -286,7 +287,7 @@ function OpenAwardCard({
 
       if (
         sameTargetBlocked(blockers.throws, target.playerId, now) ||
-        sameKindBlocked(blockers.applications, award.kind, target.playerId, now)
+        sameKindBlocked(blockers.applications, award.kind, target.playerId)
       ) {
         blockedNames.push(target.name);
       } else {
@@ -316,8 +317,19 @@ function OpenAwardCard({
       ? "border-loss/40 text-loss"
       : "border-line-strong text-muted";
 
-  const canThrowForm = canThrowNow && holder !== null && available.length > 0;
-  const canThrowBlocked = canThrowNow && holder !== null && available.length === 0;
+  const returnBlocked =
+    canThrowNow &&
+    holder !== null &&
+    returnWouldDuplicateKind(
+      blockers.applications,
+      award.kind,
+      holder.playerId,
+      award.disadvantageActive,
+    );
+  const canThrowForm =
+    canThrowNow && holder !== null && available.length > 0 && !returnBlocked;
+  const canThrowBlocked =
+    canThrowNow && holder !== null && (available.length === 0 || returnBlocked);
   const canFulfillForm = award.canFulfill && matchOptions.length > 0;
 
   return (
@@ -410,7 +422,9 @@ function OpenAwardCard({
                 className="text-xs text-muted"
                 title={blockedNames.length > 0 ? blockedNames.join(", ") : undefined}
               >
-                Sin destinos disponibles.
+                {returnBlocked
+                  ? "El portador ya tiene una desventaja activa de este tipo."
+                  : "Sin destinos disponibles."}
               </p>
             ) : null}
 
