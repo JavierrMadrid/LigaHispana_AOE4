@@ -518,6 +518,23 @@ model Player {
   // `rank_level` literal de AoE4World ("gold_2"), no la división resuelta: la
   // tabla puede querer pintar el tier y la división se deriva en el DAL.
   rankLevel        String?
+  // Elo de la temporada ranked **anterior** (issue #297): la clasificación de la
+  // portada lo pinta cuando el jugador no tiene elo actual. Al empezar una
+  // temporada nueva la API devuelve el rating vacío y, si no se persistiera el
+  // de antes, ese elo se perdería de la BD. Es el `rating` de `rm_solo`
+  // obtenido en el último intento de consulta de la temporada anterior; la API
+  // expresa "sin datos" con nulos (medido contra la API real: una season sin
+  // datos devuelve 200 con la entrada presente y `rating` null), así que puede
+  // quedar `null` tras un intento.
+  previousElo      Int?
+  // Season **objetivo** de ese último intento. Va en pareja con `previousElo`
+  // a propósito: nunca se pinta un rating de una season etiquetado como otra.
+  previousSeason   Int?
+  // Instante de ese último intento; gobierna el reintento con TTL, mismo
+  // patrón de caché con sello que `profileCheckedAt`/`historyCheckedAt`/
+  // `discordCheckedAt`. `null` en las tres = "aún no consultado" (patrón de
+  // null = sin comprobar del schema, como `historyPublic`/`discordInGuild`).
+  previousSeasonCheckedAt DateTime?
   // Racha **firmada**: positiva = victorias seguidas, negativa = derrotas
   // seguidas, null = sin ladder. No guardarla en valor absoluto: el signo es
   // la información.

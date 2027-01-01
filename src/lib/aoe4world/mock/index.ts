@@ -338,17 +338,21 @@ function autocompletePayload(params: URLSearchParams): unknown {
  * el elo, la división, la racha, el avatar y el directo de Twitch que el worker
  * guarda en `Player`, así que las fixtures de `mock/players.ts` tienen que
  * poblarlos todos si la tabla quiere verlos.
+ *
+ * `rating` va por parámetro porque una season distinta de la actual se responde
+ * con la entrada presente y el rating a `null` (ver `leaderboardPayload`).
  */
 function leaderboardEntry(
   player: MockTournamentPlayer,
   stats: MockCareerStats,
   rank: number,
+  rating: number | null,
 ): unknown {
   return {
     profile_id: player.profileId,
     name: player.name,
     country: player.country,
-    rating: player.rating,
+    rating,
     rank,
     rank_level: player.rankLevel,
     streak: player.streak,
@@ -367,12 +371,30 @@ function leaderboardEntry(
   };
 }
 
-/** `GET /leaderboards/:leaderboard?profile_id=1,2,3` (ids separados por comas). */
+/** Season que el mock considera la actual; cualquier otra se responde sin datos. */
+const MOCK_CURRENT_SEASON = 14;
+
+/**
+ * `GET /leaderboards/:leaderboard?profile_id=1,2,3` (ids separados por comas).
+ *
+ * Lee el query param `season` como la API real (medido): con la season actual o
+ * sin parámetro devuelve la ladder de hoy; con una season **distinta** de la
+ * actual devuelve 200 con las entradas presentes y el `rating` a `null` —una
+ * season sin datos no es un 404— conservando la identidad de la entrada
+ * (nombre, país, avatar), que es lo que permite al worker sellar el intento con
+ * `previousElo: null` sin confundir a quién apunta. Un `season` no numérico se
+ * ignora, como si no se hubiera mandato. El mock no modela el TTL del reintento:
+ * eso es estado de `Player`, no de la API.
+ */
 function leaderboardPayload(key: string, params: URLSearchParams): unknown {
   const requested = (params.get("profile_id") ?? "")
     .split(",")
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isInteger(value) && value > 0);
+
+  const seasonRaw = params.get("season");
+  const season = seasonRaw === null ? MOCK_CURRENT_SEASON : Number(seasonRaw);
+  const hasData = !Number.isInteger(season) || season === MOCK_CURRENT_SEASON;
 
   const entries = requested
     .flatMap((profileId) => {
@@ -380,12 +402,14 @@ function leaderboardPayload(key: string, params: URLSearchParams): unknown {
       return player === undefined ? [] : [{ player, stats: mockCareerStats(profileId) }];
     })
     .sort((a, b) => b.player.rating - a.player.rating)
-    .map((entry, index) => leaderboardEntry(entry.player, entry.stats, index + 1));
+    .map((entry, index) =>
+      leaderboardEntry(entry.player, entry.stats, index + 1, hasData ? entry.player.rating : null),
+    );
 
   return {
     key,
     name: key,
-    season: 14,
+    season: hasData ? MOCK_CURRENT_SEASON : season,
     players: entries,
     total_count: entries.length,
   };

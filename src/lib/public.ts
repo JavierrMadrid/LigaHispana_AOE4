@@ -426,6 +426,24 @@ export type StandingRow = {
   /** Derrotas (`PlayerScore.matches - wins`). */
   losses: number;
   elo: number | null;
+  /**
+   * Elo de la temporada ranked anterior (`Player.previousElo`), persistido por
+   * el worker antes de que la API empiece a devolver el rating vacío de la
+   * temporada nueva (issue #297). `null` si el worker aún no ha pasado por el
+   * jugador o el último intento no trajo dato.
+   *
+   * Se proyecta tal cual, también cuando ya hay elo actual: pintar uno u otro
+   * (el pintado atenuado, por ejemplo) es decisión de la UI, no de esta capa.
+   */
+  previousElo: number | null;
+  /**
+   * Season **objetivo** del último intento que guardó `previousElo`
+   * (`Player.previousSeason`): va en pareja a propósito para no pintar un
+   * rating etiquetado como otra season. `null` si no hay dato. El sello
+   * `previousSeasonCheckedAt`, que gobierna el reintento del worker, es estado
+   * interno y no se lee ni se publica desde esta capa.
+   */
+  previousSeason: number | null;
   /** Derivada de `rankLevel`; `null` si no está clasificado. */
   division: DivisionId | null;
   rankLevel: string | null;
@@ -971,6 +989,11 @@ const STANDING_SELECT = {
       kickChannel: true,
       kickIsLive: true,
       elo: true,
+      // Temporada ranked anterior (issue #297): se publica en la fila tal cual
+      // y si se pinta con elo actual o no lo decide la UI. El sello
+      // `previousSeasonCheckedAt` es estado interno del worker: no se lee aquí.
+      previousElo: true,
+      previousSeason: true,
       rankLevel: true,
       avatarUrl: true,
     },
@@ -1202,6 +1225,8 @@ export function presentStandings(
       wins: row.wins,
       losses: row.matches - row.wins,
       elo: row.player.elo,
+      previousElo: row.player.previousElo,
+      previousSeason: row.player.previousSeason,
       division: divisionFromRankLevel(row.player.rankLevel),
       rankLevel: row.player.rankLevel,
       streak: row.streak,
