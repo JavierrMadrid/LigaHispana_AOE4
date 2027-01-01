@@ -207,6 +207,9 @@ export default async function StandingsPage({
             <Link href="/objetivos" target="_blank" rel="noopener noreferrer">
               Objetivos
             </Link>
+            <Link href="/ediciones">
+              Ediciones pasadas
+            </Link>
           </nav>
         </div>
       </section>

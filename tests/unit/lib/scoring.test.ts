@@ -21,6 +21,7 @@ import {
   countsAsRanked,
   lockedRulesetChanges,
   mergeRuleset,
+  publishedRulesetWindow,
   rankApprovedPlayers,
   ruleLabel,
   type AggregatedRow,
@@ -106,6 +107,56 @@ describe("reglas v4 (constantes del motor)", () => {
     for (const [id, points] of Object.entries(OBJECTIVE_POINTS)) {
       expect(points, `puntos del objetivo ${id}`).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("publishedRulesetWindow: la ventana que de verdad está publicada", () => {
+  const GUARDADO = {
+    version: RULESET_VERSION,
+    window: { from: "2026-11-01T00:00:00.000Z", to: "2026-12-01T00:00:00.000Z" },
+  };
+
+  it("devuelve la ventana explícita del documento guardado", () => {
+    expect(publishedRulesetWindow(GUARDADO)).toEqual(GUARDADO.window);
+  });
+
+  it("acepta una ventana abierta por la derecha", () => {
+    expect(
+      publishedRulesetWindow({
+        ...GUARDADO,
+        window: { from: "2026-11-01T00:00:00.000Z", to: null },
+      }),
+    ).toEqual({ from: "2026-11-01T00:00:00.000Z", to: null });
+  });
+
+  it("sin documento guardado no hay ventana publicada", () => {
+    expect(publishedRulesetWindow(null)).toBeNull();
+    expect(publishedRulesetWindow(undefined)).toBeNull();
+    expect(publishedRulesetWindow("no es un documento")).toBeNull();
+    expect(publishedRulesetWindow({})).toBeNull();
+  });
+
+  it("un documento sin window no publica la ventana de prueba", () => {
+    expect(publishedRulesetWindow({ version: RULESET_VERSION })).toBeNull();
+  });
+
+  it("una versión desconocida no publica la ventana de prueba", () => {
+    expect(publishedRulesetWindow({ ...GUARDADO, version: 99 })).toBeNull();
+  });
+
+  it("una ventana inválida no cuenta como publicada", () => {
+    expect(
+      publishedRulesetWindow({ ...GUARDADO, window: { from: "no es una fecha", to: null } }),
+    ).toBeNull();
+    expect(
+      publishedRulesetWindow({
+        ...GUARDADO,
+        window: { from: "2026-12-01T00:00:00.000Z", to: "2026-11-01T00:00:00.000Z" },
+      }),
+    ).toBeNull();
+    expect(
+      publishedRulesetWindow({ ...GUARDADO, window: { from: "2026-11-01T00:00:00.000Z" } }),
+    ).toBeNull();
   });
 });
 

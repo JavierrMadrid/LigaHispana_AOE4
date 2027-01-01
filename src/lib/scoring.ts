@@ -485,6 +485,75 @@ function reportWarnings(warnings: readonly string[]): void {
 }
 
 /**
+ * La ventana publicada explícitamente en un documento de `Setting["scoring.ruleset"]`,
+ * o `null` si no hay documento o la ventana no salió de él.
+ *
+ * `readRuleset()` cae a `DEFAULT_RULESET` cuando no hay fila (o cuando el documento
+ * no trae una ventana válida). Esa ventana de prueba **no** es una edición que se
+ * haya publicado: quien vaya a archivar la edición saliente tiene que preguntar por
+ * esta función para no crear una edición fantasma en una base recién creada o sin
+ * `window`. Es pura para poder probar sus casos sin base de datos.
+ */
+export function publishedRulesetWindow(value: unknown): ScoringWindow | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const version = positiveInt(value.version);
+
+  if (version !== RULESET_VERSION && version !== LEGACY_RULESET_VERSION) {
+    return null;
+  }
+
+  if (value.window === undefined) {
+    return null;
+  }
+
+  const parsed = parseWindow(value.window, DEFAULT_RULESET.window);
+
+  if (parsed.warnings.length > 0) {
+    return null;
+  }
+
+  return parsed.window;
+}
+
+/** Lo que devuelve `readRulesetWithSource()`: el ruleset activo y de dónde salió la ventana. */
+export type RulesetRead = {
+  ruleset: ScoringRuleset;
+  /**
+   * Ventana publicada explícitamente en `Setting["scoring.ruleset"]`, o `null` si
+   * `ruleset.window` es la ventana de prueba de `DEFAULT_RULESET`.
+   */
+  publishedWindow: ScoringWindow | null;
+};
+
+/**
+ * Ruleset activo, leyendo `Setting` si existe, y la ventana que estaba publicada.
+ *
+ * Si nadie ha publicado aún `scoring.ruleset`, devuelve los valores por defecto
+ * sin escribir nada: leer no debería modificar la base. Quien sí lo publica es
+ * `recomputeScores`, que ya está escribiendo.
+ */
+export async function readRulesetWithSource(
+  client: RulesetClient = db,
+): Promise<RulesetRead> {
+  const setting = await client.setting.findUnique({ where: { key: SCORING_RULESET_KEY } });
+
+  if (setting === null) {
+    return { ruleset: defaultRuleset(), publishedWindow: null };
+  }
+
+  const merged = mergeRuleset(setting.value);
+  reportWarnings(merged.warnings);
+
+  return {
+    ruleset: merged.ruleset,
+    publishedWindow: publishedRulesetWindow(setting.value),
+  };
+}
+
+/**
  * Ruleset activo, leyendo `Setting` si existe.
  *
  * Si nadie ha publicado aún `scoring.ruleset`, devuelve los valores por defecto
@@ -492,16 +561,7 @@ function reportWarnings(warnings: readonly string[]): void {
  * `recomputeScores`, que ya está escribiendo.
  */
 export async function readRuleset(client: RulesetClient = db): Promise<ScoringRuleset> {
-  const setting = await client.setting.findUnique({ where: { key: SCORING_RULESET_KEY } });
-
-  if (setting === null) {
-    return defaultRuleset();
-  }
-
-  const merged = mergeRuleset(setting.value);
-  reportWarnings(merged.warnings);
-
-  return merged.ruleset;
+  return (await readRulesetWithSource(client)).ruleset;
 }
 
 /** Como `readRuleset`, pero publica el ruleset por defecto si no existe. */
@@ -602,6 +662,14 @@ export type WriteScoringRulesetOptions = {
    * cruzarla con el `CONFIG_CHANGED` de al lado.
    */
   deactivatePlayersForNewEdition?: Date;
+  /**
+   * Trabajo extra que corre **dentro de la misma transacción** que el `upsert` del
+   * ruleset, antes de escribirlo. Lo usa `saveTournamentWindow()` para capturar el
+   * archivo de la edición saliente con la misma `tx`: o quedan los dos escritos
+   * (archivo y ventana nueva), o no queda ninguno. Si lanza, la transacción se
+   * revierte y el error propaga a quien llama.
+   */
+  inTransaction?: (tx: Prisma.TransactionClient) => Promise<void>;
 };
 
 /**
@@ -631,11 +699,12 @@ const SCORING_FIELDS: ReadonlySet<string> = new Set([
  *    documento que el motor va a descartar con un aviso no se publica. Quien llama
  *    suele haber fusionado ya para poder enseñar el motivo en el formulario; esto es
  *    la garantía de que no se puede persistir un documento inválido.
- * 2. **El `upsert`, el rastro de `AdminAction` y —si se pide— la desactivación de la
- *    edición nueva van en la misma transacción**: o se ve el cambio de reglas y sus
- *    líneas en el historial, o no se ve ninguna. Es el mismo criterio de
- *    `createPlayer`/`updatePlayer`, y el `AdminAction` es el único sitio donde queda
- *    quién movió las reglas del torneo.
+ * 2. **El `upsert`, el rastro de `AdminAction`, el trabajo extra que pida
+ *    `options.inTransaction` (el archivo de la edición saliente) y —si se pide— la
+ *    desactivación de la edición nueva van en la misma transacción**: o se ve el
+ *    cambio de reglas y sus líneas en el historial, o no se ve ninguna. Es el mismo
+ *    criterio de `createPlayer`/`updatePlayer`, y el `AdminAction` es el único sitio
+ *    donde queda quién movió las reglas del torneo.
  * 3. **El recálculo va después y fuera de la transacción**, como en revertir o
  *    restaurar una partida: `recomputeScores()` es el motor entero, con su cerrojo y
  *    su plazo, y meterlo dentro obligaría a mantener el cerrojo de la clasificación
@@ -677,6 +746,10 @@ export async function writeScoringRuleset(
   let playersDeactivated = 0;
 
   await db.$transaction(async (tx) => {
+    if (options?.inTransaction !== undefined) {
+      await options.inTransaction(tx);
+    }
+
     await tx.setting.upsert({
       where: { key: SCORING_RULESET_KEY },
       create: { key: SCORING_RULESET_KEY, value },
