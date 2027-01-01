@@ -46,6 +46,7 @@ El modo de objetos es un **ajuste de edición**, no del ruleset de puntos: vive 
 | Al apagarlo | Efecto inmediato: `disableObjectsMode()` cierra los premios abiertos (incluidos los ganados sin lanzar) con `exitedAt` = ahora y desbloquea **todas** las partidas marcadas (`excludedByAwardId` = `null`); si había partidas bloqueadas, se recalcula la clasificación. No se congela ni se reanuda nada |
 | Al encenderlo | **Sin efectos retroactivos**: empieza limpio, sin premios ni bloqueos anteriores. Un objeto que ya estaba cerrado no se reabre |
 | Mientras está apagado | El worker no crea premios (`syncDailyObjectAwards()` devuelve vacío) ni marca partidas (`applyObjectBlocks()` devuelve 0); lanzar, cumplir y el alta manual responden con error. El panel enseña un aviso y no ofrece esos formularios; el histórico se sigue viendo |
+| Con la edición terminada | `window.to` ya pasado (`editionEnded()`): **no se pueden lanzar objetos**. `throwObject()` rechaza el lanzamiento y el comando `/lanzar-objeto` contesta con el motivo; el panel enseña un aviso y oculta el formulario de lanzamiento. Los objetos abiertos se conservan, sin corrección de datos, y el cumplimiento manual sigue disponible |
 | Histórico | Se conserva: apagar no borra premios, lanzamientos ni partidas; solo levanta la exclusión |
 
 La comprobación vive en [`src/lib/object-awards.ts`](../src/lib/object-awards.ts), no
@@ -151,6 +152,10 @@ no existe: un premio histórico con esos ids solo se puede cerrar a mano.
   puede lanzar tanto un objeto ganado sin lanzar (sin desventaja activa) como uno que
   ya tenga desventaja activa. El panel conserva el mismo lanzamiento como **respaldo**
   (portador sin Discord, privados cerrados, correcciones).
+- **Solo con la edición en curso.** Si la edición ya ha terminado (`editionEnded()` con
+  `window.to`), `throwObject()` rechaza el lanzamiento con el motivo en español, el
+  comando contesta que no se pueden lanzar objetos y el panel oculta el formulario. No
+  se cierran ni borran los objetos pendientes de la edición terminada.
 - Cada **lanzamiento** se juega una sola vez: la tirada no se repite. O el objeto viaja al
   objetivo —que puede volver a lanzarlo— o se devuelve y se pierde.
 - **Probabilidad de devolución** (`returnProbability()`), con el puesto en la
@@ -210,7 +215,7 @@ en [`src/lib/objects.ts`](../src/lib/objects.ts).
 | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen en una **desventaja activa** (`heldSince` informado y `exitedAt` a `null`); un premio ganado sin lanzar no marca ninguna. Con el modo apagado devuelve 0 | Worker, en cada pasada |
 | `autoFulfillObjectAwards()` | Cierra solo el premio con **desventaja activa** cuya primera partida posterior cumple la desventaja, con los hechos del resumen; un premio ganado sin lanzar no se revisa. Con el modo apagado no lee nada | Worker, en cada pasada, después de `applyObjectBlocks()` |
 | `disableObjectsMode()` | Cierra los premios abiertos (incluidos los ganados sin lanzar) y desbloquea todas las partidas marcadas: el efecto de apagar el modo | `saveEditionConfig`, fuera de la transacción |
-| `throwObject()` | Valida el lanzamiento, anota `ObjectThrow` y mueve la ventana si no se devuelve (marcando antes solo la ventana activa del lanzador, si la tenía). Si se devuelve, el objeto se pierde y `heldSince` se fija en `now` si el lanzador no tenía desventaja activa. Con el modo apagado lanza un error | Comando `/lanzar-objeto` y `throwObjectAction()` del panel |
+| `throwObject()` | Valida el lanzamiento, anota `ObjectThrow` y mueve la ventana si no se devuelve (marcando antes solo la ventana activa del lanzador, si la tenía). Si se devuelve, el objeto se pierde y `heldSince` se fija en `now` si el lanzador no tenía desventaja activa. Con el modo apagado o la edición terminada lanza un error | Comando `/lanzar-objeto` y `throwObjectAction()` del panel |
 | `readObjectThrowBlockers()` | Los lanzamientos del objeto, las desventajas activas del mismo tipo y los objetos del mismo tipo recibidos hoy: la lectura que comparten el lanzamiento, el autocompletado y el panel | `throwObject()`, el comando y `readObjectThrowBlockersForAdmin()` |
 | `readObjectThrowBlockersForAdmin()` | Los bloqueos de cada premio abierto con la misma lectura que `readObjectThrowBlockers()`, sin la ventana de 14 días del historial | Panel (lectura de la página) |
 | `fulfillObject()` | Da la desventaja **activa** por cumplida sobre una partida y desbloquea esa y las posteriores; rechaza un premio ganado sin lanzar (`heldSince = null`). Con el modo apagado lanza un error | `autoFulfillObjectAwards()` y, como respaldo, el panel vía `fulfillObjectAction()` |

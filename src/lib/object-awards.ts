@@ -32,7 +32,7 @@ import {
 } from "@/lib/objects";
 import { penaltyVerdict, scanPenaltyMatches } from "@/lib/object-penalties";
 import { readObjectFacts } from "@/lib/aoe4world/summary-objects";
-import { countsAsRanked, rankedMatchSql } from "@/lib/ranked-match";
+import { countsAsRanked, editionEnded, rankedMatchSql } from "@/lib/ranked-match";
 import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
 
 /**
@@ -1007,7 +1007,9 @@ export type ThrowObjectResult = {
 /**
  * Lanza un objeto a otro jugador.
  *
- * Valida, en este orden: que el premio exista, que tenga portador y siga abierto, que el
+ * Valida, en este orden: que el modo de objetos esté encendido, que la edición no haya
+ * terminado (`editionEnded(ruleset.window, now)`: acabada la edición no se lanzan
+ * objetos), que el premio exista, que tenga portador y siga abierto, que el
  * objetivo no sea el portador, que el objeto no se haya **perdido** en un lanzamiento
  * anterior (se devolvió), que ese objetivo no haya recibido ya el objeto hoy (regla Y) y
  * que el objetivo no tenga ya una desventaja activa de ese tipo (issue 225: un objeto
@@ -1038,6 +1040,12 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
 
   if (!(await isObjectsModeEnabled(client))) {
     throw new Error("El modo de objetos está desactivado en esta edición.");
+  }
+
+  const ruleset = await readRuleset(client);
+
+  if (editionEnded(ruleset.window, now)) {
+    throw new Error("La edición ya ha terminado: no se pueden lanzar objetos.");
   }
 
   const award = await client.objectAward.findUnique({ where: { id: awardId } });
@@ -1092,7 +1100,6 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
     throw new Error(block.text);
   }
 
-  const ruleset = await readRuleset(client);
   const [throwerScore, targetScore, totalPlayers] = await Promise.all([
     client.playerScore.findUnique({
       where: { playerId_ruleSetVersion: { playerId: award.holderId, ruleSetVersion: ruleset.version } },

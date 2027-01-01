@@ -16,6 +16,7 @@ import {
   draftConfirmationText,
   draftFailureText,
   draftResultText,
+  editionEndedText,
   missingObjectText,
   missingTargetText,
   noLosableAwardsText,
@@ -44,7 +45,8 @@ import {
 } from "@/lib/object-awards";
 import { diagnoseThrowBlock } from "@/lib/objects";
 import { invalidatePublicCache } from "@/lib/public";
-import { recomputeScores } from "@/lib/scoring";
+import { editionEnded } from "@/lib/ranked-match";
+import { readRuleset, recomputeScores } from "@/lib/scoring";
 
 /**
  * El comando `/lanzar-objeto` y sus botones, con base de datos y red (issue 284).
@@ -281,6 +283,12 @@ export async function handleObjectAutocomplete(input: {
   }
 
   try {
+    const ruleset = await readRuleset();
+
+    if (editionEnded(ruleset.window, new Date())) {
+      return [];
+    }
+
     const player = await readCommandPlayer(input.userId);
 
     if (player === null || player.status !== "APPROVED") {
@@ -370,6 +378,20 @@ export async function handleObjectCommand(input: {
 }): Promise<ObjectCommandReply> {
   if (input.userId === null) {
     return { text: unknownPlayerText() };
+  }
+
+  const now = new Date();
+
+  try {
+    const ruleset = await readRuleset();
+
+    if (editionEnded(ruleset.window, now)) {
+      return { text: editionEndedText() };
+    }
+  } catch (error) {
+    logDatabaseFailure("discord-objects/edicion", error);
+
+    return { text: "No se ha podido comprobar la edición. Inténtalo de nuevo en unos minutos." };
   }
 
   const awardId = input.options[OBJECT_OPTION] ?? "";
@@ -465,8 +487,6 @@ export async function handleObjectCommand(input: {
   if (target === null || target.status !== "APPROVED" || target.id === player.id) {
     return { text: targetUnavailableText() };
   }
-
-  const now = new Date();
 
   // Los bloqueos del receptor se comprueban antes de crear el borrador: si no puede
   // recibir el objeto, el usuario se entera en el acto con el motivo exacto en vez

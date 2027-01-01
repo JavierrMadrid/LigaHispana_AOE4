@@ -628,7 +628,9 @@ export default async function RulesPage() {
                 en Discord; la organización puede hacerlo desde el panel como respaldo.
                 El lanzamiento es{" "}
                 <strong className="font-semibold text-foreground">definitivo</strong> y
-                cada lanzamiento es una tirada única: no se repite.
+                cada lanzamiento es una tirada única: no se repite. Solo se puede lanzar
+                mientras la edición está en curso: una vez terminada, los objetos
+                pendientes se conservan pero no se pueden lanzar.
               </p>
               <p>
                 La tirada puede devolverlo. La probabilidad depende de los puestos en
