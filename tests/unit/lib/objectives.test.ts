@@ -1093,9 +1093,10 @@ describe("apmRunStreak", () => {
 });
 
 describe("matchAchievements", () => {
-  /** Una fila con los siete campos que mira la función, todo a `null`. */
+  /** Una fila con los ocho campos que mira la función; solo `apm` viene informado. */
   function row(overrides: Partial<Parameters<typeof matchAchievements>[0]> = {}) {
     return {
+      apm: 120,
       durationSeconds: null,
       feudalAgeSeconds: null,
       castleAgeSeconds: null,
@@ -1108,7 +1109,31 @@ describe("matchAchievements", () => {
   }
 
   it("una partida sin summary no cumple ninguna hazaña", () => {
-    expect(matchAchievements(row())).toEqual({
+    expect(matchAchievements(row({ apm: null }))).toEqual({
+      fastFeudal: false,
+      fastCastle: false,
+      fastImperial: false,
+      defender: false,
+    });
+  });
+
+  it("con `apm` nulo no cumple ninguna hazaña aunque tenga contadores y edades", () => {
+    // Un resumen vacío antiguo pudo guardar ceros y edades; sin `apm` no hay resumen
+    // y no puede conceder `defensor-del-pueblo` ni las llegadas rápidas.
+    expect(
+      matchAchievements(
+        row({
+          apm: null,
+          durationSeconds: 1200,
+          feudalAgeSeconds: 100,
+          castleAgeSeconds: 300,
+          imperialAgeSeconds: 900,
+          villagersLost: 0,
+          gildedVillagersLost: 0,
+          mountedVillagersLost: 0,
+        }),
+      ),
+    ).toEqual({
       fastFeudal: false,
       fastCastle: false,
       fastImperial: false,

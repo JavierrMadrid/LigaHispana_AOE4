@@ -11,6 +11,7 @@ import {
   TARGET_OPTION,
   awardChoices,
   awardUnavailableText,
+  commandThrowBlockText,
   draftCancelledText,
   draftConfirmationComponents,
   draftConfirmationText,
@@ -43,7 +44,7 @@ import {
   throwObject,
   type ObjectThrowBlockers,
 } from "@/lib/object-awards";
-import { diagnoseThrowBlock } from "@/lib/objects";
+import { filterLosableAwardsByActiveKind } from "@/lib/objects";
 import { invalidatePublicCache } from "@/lib/public";
 import { editionEnded } from "@/lib/ranked-match";
 import { readRuleset, recomputeScores } from "@/lib/scoring";
@@ -240,7 +241,10 @@ type LosableAward = {
  *
  * Un objeto devuelto en un lanzamiento anterior ya no se puede relanzar
  * (`objectLost()`), así que no puede salir en el desplegable: ofrecerlo sería
- * prometer algo que la confirmación rechaza.
+ * prometer algo que la confirmación rechaza. Tampoco sale un objeto sin estrenar de
+ * un tipo del que el portador ya tiene una desventaja activa (`throwObject()` lo
+ * rechazaría por la regla de una desventaja activa por tipo, issue 318); la
+ * desventaja activa cuenta aunque su objeto se haya perdido.
  */
 async function readLosableAwards(holderId: string): Promise<LosableAward[]> {
   const rows = await db.objectAward.findMany({
@@ -251,11 +255,12 @@ async function readLosableAwards(holderId: string): Promise<LosableAward[]> {
       kind: true,
       penaltyId: true,
       day: true,
+      heldSince: true,
       throws: { where: { returned: true }, select: { id: true }, take: 1 },
     },
   });
 
-  return rows
+  return filterLosableAwardsByActiveKind(rows)
     .filter((row) => row.throws.length === 0)
     .map((row) => ({
       awardId: row.id,
@@ -440,6 +445,7 @@ export async function handleObjectCommand(input: {
     kind: ObjectKind;
     penaltyId: string;
     holderId: string | null;
+    heldSince: Date | null;
     exitedAt: Date | null;
     throws: { id: string }[];
   } | null;
@@ -452,6 +458,7 @@ export async function handleObjectCommand(input: {
         kind: true,
         penaltyId: true,
         holderId: true,
+        heldSince: true,
         exitedAt: true,
         throws: { where: { returned: true }, select: { id: true }, take: 1 },
       },
@@ -501,17 +508,19 @@ export async function handleObjectCommand(input: {
     return { text: "No se ha podido comprobar el lanzamiento. Inténtalo de nuevo en unos minutos." };
   }
 
-  const block = diagnoseThrowBlock({
+  const rejection = commandThrowBlockText({
     kind: award.kind,
     throws: blockers.throws,
     applications: blockers.applications,
     toId: target.id,
     day: now,
     targetName: target.name,
+    throwerId: player.id,
+    currentAwardActive: award.heldSince !== null,
   });
 
-  if (block !== null) {
-    return { text: block.text };
+  if (rejection !== null) {
+    return { text: rejection };
   }
 
   const token = crypto.randomUUID();
