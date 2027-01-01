@@ -553,3 +553,26 @@ export function orderByObjectiveProgress<T extends ObjectiveClosenessInput>(
 ): T[] {
   return [...items].sort((a, b) => objectiveCloseness(b) - objectiveCloseness(a));
 }
+
+/**
+ * Cuántos objetivos lidera el participante: los que tiene en el primer puesto,
+ * incluidos los hijos de familia, y las competiciones que ya posee.
+ *
+ * Mira el catálogo entero, no solo los objetivos individuales sin conseguir: una
+ * competición poseída suele tener además `position === 1`, y se cuenta una sola
+ * vez. Los empates a métrica que dejan en segundo puesto no cuentan.
+ *
+ * Es puro y estructural: basta con el tipo, si está poseído y el puesto.
+ */
+export function countLeadingObjectives(
+  options: readonly {
+    kind: ObjectiveKind;
+    achieved: boolean;
+    position: number | null;
+  }[],
+): number {
+  return options.filter(
+    (option) =>
+      option.position === 1 || (option.kind === "competition" && option.achieved),
+  ).length;
+}

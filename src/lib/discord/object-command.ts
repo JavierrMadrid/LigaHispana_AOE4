@@ -3,6 +3,8 @@ import {
   diagnoseThrowBlock,
   OBJECT_CATALOG,
   objectPenaltyText,
+  returnDuplicateKindText,
+  returnWouldDuplicateKind,
   type KindApplication,
   type ObjectThrowBlockReason,
   type ObjectThrowRecord,
@@ -357,8 +359,6 @@ function targetBlockSuffix(reason: ObjectThrowBlockReason): string {
       return "ya le lanzaste este objeto hoy";
     case "same-kind-active":
       return "ya tiene una desventaja activa de este tipo";
-    case "same-kind-received-today":
-      return "ya recibió uno de este tipo hoy";
   }
 }
 
@@ -367,11 +367,10 @@ function targetBlockSuffix(reason: ObjectThrowBlockReason): string {
  * reglas que ya existen, y los bloqueados **anotados** con el motivo.
  *
  * Se descarta el propio portador. Quien ya recibió **este** objeto hoy, quien ya
- * tiene una **desventaja activa** de este tipo o recibió hoy uno de este tipo
- * (`sameKindBlocked()`, issue 225) sigue apareciendo en el desplegable con un sufijo
- * que explica el bloqueo; un objeto ganado sin lanzar del mismo tipo no bloquea. Al
- * elegirlo, el comando responde el motivo exacto sin crear borrador. Es el mismo
- * criterio que aplica `throwObject()` al confirmar.
+ * tiene una **desventaja activa** de este tipo (`sameKindBlocked()`, issue 318) sigue
+ * apareciendo en el desplegable con un sufijo que explica el bloqueo; un objeto
+ * ganado sin lanzar del mismo tipo no bloquea. Al elegirlo, el comando responde el motivo exacto sin crear
+ * borrador. Es el mismo criterio que aplica `throwObject()` al confirmar.
  *
  * `blockers` puede ser `null` cuando todavía no se sabe qué objeto se va a lanzar
  * (la opción `objetivo` enfocada antes de elegir el objeto): entonces solo se
@@ -447,6 +446,52 @@ function targetChoiceName(
   return `${clippedBase}${suffix}`;
 }
 
+/**
+ * Motivo por el que el comando rechaza un lanzamiento antes de crear el borrador,
+ * o `null` si puede seguir.
+ *
+ * Reúne las dos reglas que `throwObject()` volverá a comprobar al confirmar: el
+ * bloqueo del receptor (`diagnoseThrowBlock()`, regla Y y desventaja activa del
+ * mismo tipo) y el rechazo por devolución que duplicaría el tipo del lanzador
+ * (`returnWouldDuplicateKind()`). El texto es el mismo que saldría al confirmar.
+ */
+export function commandThrowBlockText(input: {
+  kind: ObjectKind;
+  throws: readonly ObjectThrowRecord[];
+  applications: readonly KindApplication[];
+  toId: string;
+  day: Date;
+  targetName: string | null;
+  throwerId: string;
+  currentAwardActive: boolean;
+}): string | null {
+  const block = diagnoseThrowBlock({
+    kind: input.kind,
+    throws: input.throws,
+    applications: input.applications,
+    toId: input.toId,
+    day: input.day,
+    targetName: input.targetName,
+  });
+
+  if (block !== null) {
+    return block.text;
+  }
+
+  if (
+    returnWouldDuplicateKind(
+      input.applications,
+      input.kind,
+      input.throwerId,
+      input.currentAwardActive,
+    )
+  ) {
+    return returnDuplicateKindText(input.kind);
+  }
+
+  return null;
+}
+
 /** Puesto ascendente, los sin puesto al final, y después nombre e id. */
 function compareTargets(a: TargetChoiceInput, b: TargetChoiceInput): number {
   const rankA = a.rank ?? Number.MAX_SAFE_INTEGER;
@@ -506,6 +551,14 @@ export function unknownPlayerText(): string {
   return (
     "No encuentro tu cuenta de Discord entre los participantes del torneo. " +
     "Vincula tu cuenta desde la inscripción o habla con la organización."
+  );
+}
+
+/** Texto efímero cuando el comando se usa con la edición ya terminada. */
+export function editionEndedText(): string {
+  return (
+    "La edición ya ha terminado: no se pueden lanzar objetos. " +
+    "Los objetos pendientes quedan como estaban."
   );
 }
 

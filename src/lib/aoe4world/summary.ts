@@ -155,6 +155,18 @@ export const SUMMARY_RETRY_DELAY_MS = SUMMARY_RETRY_DELAY_HOURS * 3_600_000;
 export const SUMMARY_RETRY_WINDOW_HOURS = 24;
 
 /**
+ * Versión del criterio con el que `parseGameSummary()` traduce el payload a las
+ * métricas guardadas (`apm`, edades, aldeanos perdidos y `winReason`).
+ *
+ * Se guarda en `Match.summaryMetricsVersion`. `null` en la base es una fila
+ * anterior a esta versión. Hay que subirla cuando cambie el parser o
+ * `VILLAGER_PBGIDS` (por ejemplo, al añadir un `pbgid` de aldeano): la cola del
+ * worker vuelve a pedir los resúmenes recientes con versión antigua y
+ * `npm run backfill:summary-metrics` recalcula el histórico.
+ */
+export const SUMMARY_METRICS_VERSION = 2;
+
+/**
  * Margen desde `finishedAt` en el que un 404 del summary **no** es concluyente.
  *
  * AoE4World marca la partida como `processed` antes de publicar su summary: en
@@ -325,10 +337,11 @@ export type GameSummaryMetrics = {
   /**
    * Acciones por minuto del jugador. **Es la marca de "hubo summary"**: el resto
    * de campos puede faltar legítimamente (no se llegó al feudal, no se perdió
-   * ningún aldeano), así que el motor decide "esta partida tiene summary" por
-   * `apm !== null` y no por "alguna columna tiene valor".
+   * ningún aldeano). `parseGameSummary()` devuelve `null` si el payload no trae
+   * `apm`, así que aquí siempre es un número; en `Match` la columna sigue siendo
+   * nullable porque puede no haber resumen.
    */
-  apm: number | null;
+  apm: number;
   feudalAgeSeconds: number | null;
   castleAgeSeconds: number | null;
   imperialAgeSeconds: number | null;
@@ -361,6 +374,15 @@ export function parseGameSummary(value: unknown, profileId: number): GameSummary
     return null;
   }
 
+  const apm = readInteger(entry.apm);
+
+  // Un 200 sin `apm` no es un resumen concluyente: AoE4World lo puede completar
+  // más tarde. Devolver `null` lo convierte en fallo reintentable en
+  // `fetchGameSummary()` y evita guardar métricas en cero de un resumen vacío.
+  if (apm === null) {
+    return null;
+  }
+
   const actions = isRecord(entry.actions) ? entry.actions : null;
 
   // `buildOrder` ausente deja los tres recuentos a `null` (no a cero): una partida
@@ -382,7 +404,7 @@ export function parseGameSummary(value: unknown, profileId: number): GameSummary
   }
 
   return {
-    apm: readInteger(entry.apm),
+    apm,
     feudalAgeSeconds: earliestSeconds(actions?.feudalAge),
     castleAgeSeconds: earliestSeconds(actions?.castleAge),
     imperialAgeSeconds: earliestSeconds(actions?.imperialAge),
@@ -435,8 +457,8 @@ export type SummaryFetchOptions = {
  *   404 de una partida recién terminada puede ser "todavía no hay summary" y se
  *   reintenta; pasado el margen de publicación, se apunta como "no tiene summary".
  * - `failure`: no se ha podido saber (timeout, 5xx, red, una respuesta que no se
- *   entiende). **No se escriben métricas**, pero sí el intento: la partida vuelve a
- *   la cola pasada la hora.
+ *   entiende o un 200 sin `apm`). **No se escriben métricas**, pero sí el intento: la
+ *   partida vuelve a la cola pasada la hora.
  *
  * `throttled` distingue el 429 del resto de fallos: no es un bache, es la API
  * pidiendo que paremos, así que el worker **corta la pasada** en vez de seguir con
@@ -597,6 +619,183 @@ export async function fetchGameSummary(
 }
 
 /* -------------------------------------------------------------------------- */
+/* Qué columnas se escriben según el desenlace                                 */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Campos de métricas de un summary legible. Es la parte que comparten el worker y
+ * el backfill: la versión del criterio se escribe siempre con las métricas, nunca
+ * por separado.
+ */
+export type SummaryMetricFields = {
+  apm: number;
+  feudalAgeSeconds: number | null;
+  castleAgeSeconds: number | null;
+  imperialAgeSeconds: number | null;
+  villagersLost: number | null;
+  gildedVillagersLost: number | null;
+  mountedVillagersLost: number | null;
+  winReason: string | null;
+  summaryMetricsVersion: number;
+};
+
+/** Las métricas y `winReason` del summary, con la versión actual del criterio. */
+export function summaryMetricFields(metrics: GameSummaryMetrics): SummaryMetricFields {
+  return {
+    apm: metrics.apm,
+    feudalAgeSeconds: metrics.feudalAgeSeconds,
+    castleAgeSeconds: metrics.castleAgeSeconds,
+    imperialAgeSeconds: metrics.imperialAgeSeconds,
+    villagersLost: metrics.villagersLost,
+    gildedVillagersLost: metrics.gildedVillagersLost,
+    mountedVillagersLost: metrics.mountedVillagersLost,
+    winReason: metrics.winReason,
+    summaryMetricsVersion: SUMMARY_METRICS_VERSION,
+  };
+}
+
+/** Todo lo que escribe el worker cuando el summary se ha leído. */
+export type SummaryMetricsWrite = SummaryMetricFields & {
+  summaryAnomalies: SummaryAnomalies | null;
+  summaryObjectFacts: ObjectFacts | null;
+  summaryCheckedAt: Date;
+  summaryLastAttemptAt: Date;
+};
+
+/**
+ * Columnas de un summary legible: métricas, motivo, evidencias y las dos marcas de
+ * control. El `null` de las evidencias es un valor del modelo; quien escribe en
+ * Prisma lo traduce a `DbNull` para limpiar la columna JSON.
+ */
+export function summaryMetricsData(
+  metrics: GameSummaryMetrics,
+  anomalies: SummaryAnomalies | null,
+  objectFacts: ObjectFacts | null,
+  attemptedAt: Date,
+): SummaryMetricsWrite {
+  return {
+    ...summaryMetricFields(metrics),
+    summaryAnomalies: anomalies,
+    summaryObjectFacts: objectFacts,
+    summaryCheckedAt: attemptedAt,
+    summaryLastAttemptAt: attemptedAt,
+  };
+}
+
+/** Campos de métricas que se limpian cuando el 404 concluyente dice que no hay summary. */
+export type SummaryClearedFields = {
+  apm: null;
+  feudalAgeSeconds: null;
+  castleAgeSeconds: null;
+  imperialAgeSeconds: null;
+  villagersLost: null;
+  gildedVillagersLost: null;
+  mountedVillagersLost: null;
+  winReason: null;
+  summaryMetricsVersion: null;
+  summaryAnomalies: null;
+  summaryObjectFacts: null;
+};
+
+/**
+ * Deja las columnas de métricas y evidencias a `null` para que un resumen vacío o
+ * antiguo no siga pareciendo válido ni vuelva a entrar en la cola. No toca las
+ * marcas de control: las escribe quien llama.
+ */
+export function summaryClearedMetricFields(): SummaryClearedFields {
+  return {
+    apm: null,
+    feudalAgeSeconds: null,
+    castleAgeSeconds: null,
+    imperialAgeSeconds: null,
+    villagersLost: null,
+    gildedVillagersLost: null,
+    mountedVillagersLost: null,
+    winReason: null,
+    summaryMetricsVersion: null,
+    summaryAnomalies: null,
+    summaryObjectFacts: null,
+  };
+}
+
+/** Lo que escribe el worker cuando un 404 concluyente confirma que no hay summary. */
+export type SummaryMissingWrite = SummaryClearedFields & {
+  summaryCheckedAt: Date;
+  summaryLastAttemptAt: Date;
+};
+
+/**
+ * Un 404 concluyente escribe las dos marcas y limpia cualquier métrica o evidencia
+ * obsoleta. Sin la limpieza, un resumen vacío antiguo (`apm` nulo con ceros o
+ * `winReason`) o unas métricas de versión antigua seguirían cumpliendo la condición
+ * de la cola y se volverían a pedir en cada pasada para siempre.
+ */
+export function summaryMissingData(attemptedAt: Date): SummaryMissingWrite {
+  return {
+    ...summaryClearedMetricFields(),
+    summaryCheckedAt: attemptedAt,
+    summaryLastAttemptAt: attemptedAt,
+  };
+}
+
+/** Lo que escribe el worker cuando el intento no dejó respuesta concluyente. */
+export type SummaryAttemptWrite = {
+  summaryLastAttemptAt: Date;
+};
+
+export function summaryAttemptData(attemptedAt: Date): SummaryAttemptWrite {
+  return { summaryLastAttemptAt: attemptedAt };
+}
+
+export type SummaryWriteData = SummaryMetricsWrite | SummaryMissingWrite | SummaryAttemptWrite;
+
+export type SummaryWriteDecision =
+  | { kind: "summary"; data: SummaryMetricsWrite }
+  | { kind: "missing"; data: SummaryMissingWrite }
+  | { kind: "missing-pending"; data: SummaryAttemptWrite }
+  | { kind: "failure"; data: SummaryAttemptWrite; reason: string; throttled: boolean };
+
+/**
+ * Decide **qué columnas** escribe el worker para un desenlace del resumen, sin base
+ * de datos ni temporizadores. La decisión es la regla completa:
+ *
+ * - un summary legible escribe métricas, motivo, evidencias, versión y las dos
+ *   marcas;
+ * - un 404 concluyente escribe las dos marcas y limpia las métricas obsoletas;
+ * - un 404 de una partida reciente solo apunta el intento;
+ * - un fallo (incluido un 200 sin `apm`) solo apunta el intento, nunca
+ *   `summaryCheckedAt` ni métricas.
+ */
+export function summaryWriteDecision(
+  outcome: SummaryOutcome,
+  attemptedAt: Date,
+  finishedAt: Date,
+  options: { graceMs?: number } = {},
+): SummaryWriteDecision {
+  if (outcome.kind === "failure") {
+    return {
+      kind: "failure",
+      data: summaryAttemptData(attemptedAt),
+      reason: outcome.reason,
+      throttled: outcome.throttled,
+    };
+  }
+
+  if (outcome.kind === "summary") {
+    return {
+      kind: "summary",
+      data: summaryMetricsData(outcome.metrics, outcome.anomalies, outcome.objectFacts, attemptedAt),
+    };
+  }
+
+  if (isSummaryMissingConclusive(finishedAt, attemptedAt, options.graceMs)) {
+    return { kind: "missing", data: summaryMissingData(attemptedAt) };
+  }
+
+  return { kind: "missing-pending", data: summaryAttemptData(attemptedAt) };
+}
+
+/* -------------------------------------------------------------------------- */
 /* Qué partidas toca pedir                                                     */
 /* -------------------------------------------------------------------------- */
 
@@ -613,6 +812,12 @@ export type SummaryBackfillCandidate = {
   summaryCheckedAt: Date | null;
   /** Última vez que se pidió, con cualquier desenlace; `null` = nunca. */
   summaryLastAttemptAt: Date | null;
+  /**
+   * `true` si las métricas guardadas son de una versión anterior del parser, o si
+   * es un resumen vacío antiguo (`apm` nulo con ceros, `winReason` o evidencias):
+   * la fila vuelve a la cola aunque `summaryCheckedAt` esté informado.
+   */
+  metricsOutdated: boolean;
   /**
    * ¿Su jugador **porta ahora un objeto pendiente** y esta partida empezó después de
    * que le llegara? Los summaries de esas partidas van primero: son las únicas que
@@ -661,9 +866,11 @@ export type SummaryBackfillPlanOptions = {
  * ## Cuándo se reintenta
  *
  * Lo concluyente (`summaryCheckedAt !== null`: hubo summary o el sitio dijo que no
- * lo tiene) **nunca** vuelve a la cola. Lo demás se reintenta si han pasado
- * `retryDelayMs` desde su último intento (`summaryLastAttemptAt`); una partida
- * nunca intentada entra siempre.
+ * lo tiene) **nunca** vuelve a la cola salvo que sus métricas sean de una versión
+ * antigua (`metricsOutdated`, incluidos los resúmenes vacíos antiguos): entonces se
+ * vuelve a pedir para recalcularlas o limpiarlas. Lo demás se reintenta si han
+ * pasado `retryDelayMs` desde su último intento (`summaryLastAttemptAt`); una
+ * partida nunca intentada entra siempre.
  *
  * El margen se mide sobre el **intento** y no sobre la respuesta concluyente: un
  * fallo ya dejó su `summaryLastAttemptAt` escrito, así que su partida no vuelve a
@@ -685,8 +892,10 @@ export function planSummaryBackfill(
 
   return [...candidates]
     .filter((candidate) => {
-      // Una respuesta concluyente saca la partida de la cola para siempre.
-      if (candidate.summaryCheckedAt !== null) {
+      // Una respuesta concluyente saca la partida de la cola para siempre, salvo
+      // que las métricas guardadas sean de una versión antigua o de un resumen
+      // vacío antiguo: entonces hay que recalcularlas o limpiarlas.
+      if (candidate.summaryCheckedAt !== null && !candidate.metricsOutdated) {
         return false;
       }
 

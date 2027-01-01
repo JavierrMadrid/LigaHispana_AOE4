@@ -518,6 +518,23 @@ model Player {
   // `rank_level` literal de AoE4World ("gold_2"), no la división resuelta: la
   // tabla puede querer pintar el tier y la división se deriva en el DAL.
   rankLevel        String?
+  // Elo de la temporada ranked **anterior** (issue #297): la clasificación de la
+  // portada lo pinta cuando el jugador no tiene elo actual. Al empezar una
+  // temporada nueva la API devuelve el rating vacío y, si no se persistiera el
+  // de antes, ese elo se perdería de la BD. Es el `rating` de `rm_solo`
+  // obtenido en el último intento de consulta de la temporada anterior; la API
+  // expresa "sin datos" con nulos (medido contra la API real: una season sin
+  // datos devuelve 200 con la entrada presente y `rating` null), así que puede
+  // quedar `null` tras un intento.
+  previousElo      Int?
+  // Season **objetivo** de ese último intento. Va en pareja con `previousElo`
+  // a propósito: nunca se pinta un rating de una season etiquetado como otra.
+  previousSeason   Int?
+  // Instante de ese último intento; gobierna el reintento con TTL, mismo
+  // patrón de caché con sello que `profileCheckedAt`/`historyCheckedAt`/
+  // `discordCheckedAt`. `null` en las tres = "aún no consultado" (patrón de
+  // null = sin comprobar del schema, como `historyPublic`/`discordInGuild`).
+  previousSeasonCheckedAt DateTime?
   // Racha **firmada**: positiva = victorias seguidas, negativa = derrotas
   // seguidas, null = sin ladder. No guardarla en valor absoluto: el signo es
   // la información.
@@ -682,10 +699,18 @@ model Match {
   // puede añadir valores sin avisar. `null` = no hay summary o el payload no traía el
   // campo; **no** significa "sin motivo".
   winReason              String?
+  // Versión del criterio de lectura de las métricas (`SUMMARY_METRICS_VERSION` en
+  // `src/lib/aoe4world/summary.ts`). `null` = fila guardada antes de versionar. El
+  // worker vuelve a pedir el resumen si `apm` no es nulo y la versión es antigua, y
+  // también reencola los resúmenes vacíos antiguos (`apm` nulo con ceros o
+  // `winReason`); se sube al cambiar `VILLAGER_PBGIDS` o cualquier otro criterio de
+  // lectura.
+  summaryMetricsVersion  Int?
   // Cuándo se pidió el summary por última vez. `null` = nunca. Se escribe también
   // cuando la respuesta es un 404 ("esta partida no lo tiene"), que es una respuesta
-  // concluyente: así no se vuelve a preguntar por ella. Un fallo de red, un 5xx o un
-  // 200 ilegible **no** la tocan, así que la partida vuelve a la cola más tarde.
+  // concluyente: así no se vuelve a preguntar por ella. Un fallo de red, un 5xx, un
+  // 200 ilegible o un 200 sin `apm` **no** la tocan, así que la partida vuelve a la
+  // cola más tarde. Un 404 concluyente limpia las métricas obsoletas que hubiera.
   summaryCheckedAt       DateTime?
   // Cuándo se pidió el summary por última vez, con **cualquier** desenlace (200, 404,
   // fallo, 429). `null` = nunca se intentó. Es distinto de `summaryCheckedAt`: esa
@@ -1772,5 +1797,26 @@ model Post {
 
   // El listado público: publicadas y por fecha descendente.
   @@index([publishedAt])
+}
+
+/// Foto congelada de la **clasificación final** de una edición.
+///
+/// Se escribe **automáticamente al empezar una edición nueva**: al cerrarse la
+/// ventana anterior, el motor archiva aquí su clasificación para que no se pierda
+/// al recalcular sobre la edición nueva. Se lee en `/ediciones`.
+///
+/// `windowFrom` es la identidad de la edición archivada (el `window.from` de la
+/// ventana que se cierra) y va `@unique` para que un upsert posterior actualice la
+/// fila en vez de duplicarla. `rows` guarda un array congelado de filas
+/// `{ rank, profileId, name, points, wins, matches }` como documento Json, con el
+/// patrón de `PlayerScore.breakdown` / `AdminAction.details`: es una foto, sin
+/// relaciones con otros modelos, y sobrevive al borrado de los jugadores.
+model EditionSnapshot {
+  id String @id @default(cuid())
+  windowFrom DateTime @unique
+  name String
+  windowTo DateTime
+  capturedAt DateTime @default(now())
+  rows Json
 }
 

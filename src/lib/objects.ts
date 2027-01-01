@@ -388,7 +388,7 @@ export type PickDailyAwardsOptions = {
   /**
    * Triples (tipo, día UTC, jugador) que **ya existen** en la base: no se vuelven a
    * proponer. Es el complemento de `@@unique([kind, day, winnerId])`: la función es
-   * la mitad pura de un alta que no debe reescribir el histórico. El `day` se
+   * la mitad pura de un alta que no debe duplicar premios ya existentes. El `day` se
    * normaliza a medianoche UTC antes de comparar.
    */
   taken?: Iterable<{ kind: ObjectKind; day: Date; winnerId: string }>;
@@ -456,11 +456,22 @@ export function pickDailyAwards(
     }));
 }
 
-/** Si `candidate` va antes que `current`: primero `startedAt`, después `gameId`. */
-function earlierThan(candidate: AwardMatch, current: AwardMatch): boolean {
+/** Campos que ordenan las candidatas: `startedAt`, `gameId` y `playerId`. */
+type AwardMatchOrder = Pick<AwardMatch, "startedAt" | "gameId" | "playerId">;
+
+/** Compara dos partidas con el mismo orden que la consulta de candidatas. */
+function compareAwardMatches(candidate: AwardMatchOrder, current: AwardMatchOrder): number {
   const difference = candidate.startedAt.getTime() - current.startedAt.getTime();
 
-  return difference === 0 ? candidate.gameId < current.gameId : difference < 0;
+  return difference !== 0
+    ? difference
+    : compareStrings(candidate.gameId, current.gameId) ||
+        compareStrings(candidate.playerId, current.playerId);
+}
+
+/** Si `candidate` va antes que `current`: primero `startedAt`, después `gameId` y `playerId`. */
+function earlierThan(candidate: AwardMatchOrder, current: AwardMatchOrder): boolean {
+  return compareAwardMatches(candidate, current) < 0;
 }
 
 /** Comparación de código, para que el orden no dependa del entorno. */
@@ -471,6 +482,154 @@ function compareStrings(a: string, b: string): number {
 /** Clave de (tipo, día, jugador) para el mapa y para el conjunto de ya otorgados. */
 function awardKey(kind: ObjectKind, day: Date, winnerId: string): string {
   return `${kind}:${day.toISOString()}:${winnerId}`;
+}
+
+/** Un jugador y día UTC con alguna victoria pendiente de resumen. */
+export type PendingAwardDay = {
+  /** `Player.id`. */
+  playerId: string;
+  /** Cualquier instante de ese día UTC: se normaliza a medianoche. */
+  day: Date;
+};
+
+/**
+ * Quita las candidatas de los jugadores y días UTC que todavía tienen alguna
+ * victoria pendiente de resumen.
+ *
+ * `Match.winReason` solo existe cuando se ha guardado el resumen de la partida, y
+ * los resúmenes se piden de más nuevos a más viejos y con presupuesto por pasada.
+ * Si se crea el premio con la primera victoria cuyo resumen ya está, una anterior
+ * puede llegar después y el premio se quedaría apuntando a la partida equivocada.
+ * Por eso el premio de ese jugador y día espera a que no queden victorias con el
+ * resumen pendiente de revisar (o a que pase la ventana de revisión). Después se
+ * elige la más temprana con `pickDailyAwards()` y no hay nada que corregir.
+ */
+export function removePendingAwardDays(
+  matches: readonly AwardMatch[],
+  pending: Iterable<PendingAwardDay>,
+): AwardMatch[] {
+  const pendingKeys = new Set<string>();
+
+  for (const item of pending) {
+    pendingKeys.add(`${item.playerId}:${objectDay(item.day).getTime()}`);
+  }
+
+  return matches.filter(
+    (match) => !pendingKeys.has(`${match.playerId}:${objectDay(match.startedAt).getTime()}`),
+  );
+}
+
+/** Datos de la partida que otorga un premio existente y que ordenan la comparación. */
+export type AwardWinnerMatch = Pick<AwardMatch, "gameId" | "playerId" | "startedAt">;
+
+/** Un premio que ya existe, con la partida a la que apunta ahora mismo. */
+export type ExistingAwardWinner = {
+  /** `ObjectAward.id`. */
+  id: string;
+  kind: ObjectKind;
+  day: Date;
+  winnerId: string;
+  /** `Match.id` actual de `ObjectAward.winnerMatchId`. */
+  winnerMatchId: string;
+  /**
+   * Metadatos de la partida actual, si se conocen. Se cargan aparte porque
+   * `winnerMatchId` no tiene clave foránea y la partida actual puede no ser una
+   * candidata automática (por ejemplo, un alta manual por rendición).
+   */
+  winnerMatch?: AwardWinnerMatch | null;
+};
+
+/** Una corrección de `winnerMatchId` sobre un premio existente. */
+export type AwardWinnerCorrection = {
+  /** `ObjectAward.id` de la fila que se actualiza. */
+  awardId: string;
+  kind: ObjectKind;
+  day: Date;
+  winnerId: string;
+  /** `Match.id` de la victoria más temprana conocida para ese (tipo, día, jugador). */
+  winnerMatchId: string;
+  /** `Match.id` que tenía el premio antes de corregirlo. */
+  previousWinnerMatchId: string;
+};
+
+/**
+ * Corrige `winnerMatchId` de los premios existentes cuando aparece una victoria
+ * **estrictamente anterior** para el mismo `(kind, day UTC, winnerId)`.
+ *
+ * `Match.winReason` solo existe cuando se ha guardado el resumen de la partida y los
+ * resúmenes se piden de más nuevos a más viejos: el premio puede nacer apuntando a
+ * una victoria posterior. Cuando el resumen de una anterior llega en otra pasada,
+ * esta función propone el cambio solo si la candidata más temprana va antes que la
+ * partida actual del premio por `(startedAt, gameId, playerId)`. No toca portador,
+ * desventaja ni lanzamientos, y no corrige un alta manual si no hay una candidata
+ * estrictamente anterior o si su partida actual ya va antes. Si no se conoce la
+ * partida actual, se es conservador y no se cambia.
+ *
+ * La salida va ordenada de forma determinista por día, catálogo, jugador y premio.
+ */
+export function reconcileAwardWinners(
+  matches: readonly AwardMatch[],
+  awards: readonly ExistingAwardWinner[],
+): AwardWinnerCorrection[] {
+  const candidateById = new Map<string, AwardWinnerMatch>();
+  const earliestByKey = new Map<string, AwardMatch>();
+
+  for (const match of matches) {
+    candidateById.set(match.id, {
+      gameId: match.gameId,
+      playerId: match.playerId,
+      startedAt: match.startedAt,
+    });
+
+    const kind = objectKindForWinReason(match.winReason);
+
+    if (kind === null) {
+      continue;
+    }
+
+    const day = objectDay(match.startedAt);
+    const key = awardKey(kind, day, match.playerId);
+    const current = earliestByKey.get(key);
+
+    if (current === undefined || earlierThan(match, current)) {
+      earliestByKey.set(key, match);
+    }
+  }
+
+  const corrections: AwardWinnerCorrection[] = [];
+
+  for (const award of awards) {
+    const day = objectDay(award.day);
+    const earliest = earliestByKey.get(awardKey(award.kind, day, award.winnerId));
+
+    if (earliest === undefined) {
+      continue;
+    }
+
+    const current =
+      award.winnerMatch ?? candidateById.get(award.winnerMatchId) ?? null;
+
+    if (current === null || !earlierThan(earliest, current)) {
+      continue;
+    }
+
+    corrections.push({
+      awardId: award.id,
+      kind: award.kind,
+      day,
+      winnerId: award.winnerId,
+      winnerMatchId: earliest.id,
+      previousWinnerMatchId: award.winnerMatchId,
+    });
+  }
+
+  return corrections.sort(
+    (a, b) =>
+      a.day.getTime() - b.day.getTime() ||
+      OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind) ||
+      compareStrings(a.winnerId, b.winnerId) ||
+      compareStrings(a.awardId, b.awardId),
+  );
 }
 
 /** Datos de un lanzamiento que hacen falta para la probabilidad de devolución. */
@@ -722,11 +881,11 @@ export function sameTargetBlocked(
 }
 
 /**
- * Un objeto en poder de alguien o que le llegó ese día.
+ * Un objeto aplicado a alguien o que aún tiene en su poder.
  *
  * No es el `ObjectAward` ni el `ObjectThrow`, sino lo que la regla de "un objeto de
  * cada tipo" necesita: el tipo, a quién afecta, cuándo y si es una desventaja activa
- * o un lanzamiento aceptado.
+ * o un lanzamiento ya resuelto.
  */
 export type KindApplication = {
   kind: ObjectKind;
@@ -734,12 +893,12 @@ export type KindApplication = {
   holderId: string;
   /**
    * Cuándo le llegó: el `heldSince` del premio con desventaja activa, su `day` como
-   * respaldo, o el `at` del lanzamiento aceptado.
+   * respaldo, o el `at` del lanzamiento aceptado o devuelto.
    */
   at: Date;
   /**
    * `true` si es un premio abierto en ese portador; `false` si fue un lanzamiento
-   * aceptado.
+   * aceptado o devuelto.
    */
   pending: boolean;
   /**
@@ -751,36 +910,78 @@ export type KindApplication = {
 };
 
 /**
- * La regla de **una desventaja activa del mismo tipo y un objeto recibido del mismo
- * tipo como mucho una vez por día UTC** (issue 225).
+ * La regla de **una desventaja activa del mismo tipo a la vez** (issue 318): en
+ * cualquier momento dado una persona no puede tener aplicado como desventaja más de
+ * un objeto del mismo tipo, aunque la desventaja sea distinta.
  *
  * Un participante puede tener a la vez un objeto ganado sin lanzar de un tipo y
  * recibir la desventaja de otro objeto del mismo tipo: el objeto que guarda para
- * lanzar ya no bloquea. Solo bloquea que el objetivo tenga ya una **desventaja
- * activa** de ese tipo (un premio abierto con `heldSince` informado, aunque sea de
- * otro día) o que hoy (día UTC) ya le haya llegado uno del mismo tipo mediante un
- * lanzamiento aceptado, aunque ya lo haya cumplido.
- *
- * Cuenta el premio abierto con desventaja activa (`pending` y `disadvantageActive`) y
- * el lanzamiento aceptado (`pending` a `false`); **no** cuentan los objetos ganados sin
- * lanzar ni los lanzamientos devueltos, porque nunca llegaron al objetivo.
+ * lanzar no se ha aplicado y no bloquea. Bloquea solo una **desventaja activa** de ese
+ * tipo (`pending` y `disadvantageActive`); los objetos ya cumplidos o de otro tipo no
+ * bloquean.
  */
 export function sameKindBlocked(
   applications: readonly KindApplication[],
   kind: ObjectKind,
   toId: string,
-  day: Date,
 ): boolean {
-  const targetDay = objectDay(day).getTime();
-
   return applications.some(
     (item) =>
       item.kind === kind &&
       item.holderId === toId &&
-      (item.pending
-        ? item.disadvantageActive
-        : objectDay(item.at).getTime() === targetDay),
+      item.pending &&
+      item.disadvantageActive,
   );
+}
+
+/**
+ * Quita de los premios lanzables los que el portador no puede lanzar por la regla
+ * de una desventaja activa por tipo (issue 318).
+ *
+ * `awards` son todos los premios abiertos del portador, también los perdidos: una
+ * desventaja activa cuenta aunque su objeto ya no se pueda relanzar. Solo se ocultan
+ * los premios **sin estrenar** (`heldSince = null`) de un tipo que el portador ya
+ * tiene como desventaja activa; un premio activo sigue pudiendo relanzarse, y los de
+ * otro tipo no se tocan.
+ */
+export function filterLosableAwardsByActiveKind<
+  T extends { kind: ObjectKind; heldSince: Date | null },
+>(awards: readonly T[]): T[] {
+  const activeKinds = new Set<ObjectKind>();
+
+  for (const award of awards) {
+    if (award.heldSince !== null) {
+      activeKinds.add(award.kind);
+    }
+  }
+
+  return awards.filter(
+    (award) => award.heldSince !== null || !activeKinds.has(award.kind),
+  );
+}
+
+/**
+ * ¿Una devolución aplicaría una segunda desventaja del mismo tipo al lanzador?
+ *
+ * Si el objeto que se lanza ya estaba activo en el lanzador, una devolución conserva
+ * esa misma ventana y no aplica nada nuevo. Si se lanza un objeto sin lanzar y el
+ * lanzador ya tiene una desventaja activa de ese tipo, una devolución le aplicaría una
+ * segunda desventaja del mismo tipo: el lanzamiento se rechaza antes de la tirada.
+ */
+export function returnWouldDuplicateKind(
+  applications: readonly KindApplication[],
+  kind: ObjectKind,
+  throwerId: string,
+  currentAwardActive: boolean,
+): boolean {
+  return !currentAwardActive && sameKindBlocked(applications, kind, throwerId);
+}
+
+/** Texto del rechazo de un lanzamiento por la devolución que duplicaría el tipo. */
+export function returnDuplicateKindText(kind: ObjectKind): string {
+  const name = OBJECT_CATALOG[kind].name;
+
+  return `No puedes lanzar «${name}»: ya tienes aplicado un objeto de ese tipo y una devolución te aplicaría una segunda desventaja.`;
 }
 
 /**
@@ -789,13 +990,8 @@ export function sameKindBlocked(
  * - `same-object-today`: ya recibió **este mismo** objeto hoy (regla Y).
  * - `same-kind-active`: ya tiene una **desventaja activa** de este tipo, aunque sea de
  *   otro día. Un objeto ganado sin lanzar del mismo tipo no bloquea.
- * - `same-kind-received-today`: ya recibió un objeto de este tipo hoy mediante un
- *   lanzamiento aceptado, aunque ya lo haya cumplido.
  */
-export type ObjectThrowBlockReason =
-  | "same-object-today"
-  | "same-kind-active"
-  | "same-kind-received-today";
+export type ObjectThrowBlockReason = "same-object-today" | "same-kind-active";
 
 /** Diagnóstico de un bloqueo: motivo estable y texto en español listo para enseñar. */
 export type ObjectThrowBlock = {
@@ -831,27 +1027,12 @@ export function diagnoseThrowBlock(
     };
   }
 
-  if (!sameKindBlocked(input.applications, input.kind, input.toId, input.day)) {
+  if (!sameKindBlocked(input.applications, input.kind, input.toId)) {
     return null;
   }
 
-  const hasActive = input.applications.some(
-    (item) =>
-      item.kind === input.kind &&
-      item.holderId === input.toId &&
-      item.pending &&
-      item.disadvantageActive,
-  );
-
-  if (hasActive) {
-    return {
-      reason: "same-kind-active",
-      text: `No puedes lanzarle «${name}» a ${target}: ya tiene una desventaja activa de ese tipo.`,
-    };
-  }
-
   return {
-    reason: "same-kind-received-today",
-    text: `No puedes lanzarle «${name}» a ${target}: ya recibió un objeto de ese tipo hoy.`,
+    reason: "same-kind-active",
+    text: `No puedes lanzarle «${name}» a ${target}: ya tiene una desventaja activa de ese tipo.`,
   };
 }

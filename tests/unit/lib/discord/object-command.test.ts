@@ -9,11 +9,13 @@ import {
   TARGET_OPTION,
   awardChoices,
   awardUnavailableText,
+  commandThrowBlockText,
   draftCancelledText,
   draftConfirmationComponents,
   draftConfirmationText,
   draftFailureText,
   draftResultText,
+  editionEndedText,
   holderNoticeText,
   missingObjectText,
   missingTargetText,
@@ -152,6 +154,49 @@ describe("resolveObjectDraftClick", () => {
         expiresAt: new Date(AHORA.getTime() + 1),
       }),
     ).toBe("confirm");
+  });
+});
+
+describe("commandThrowBlockText", () => {
+  const aplicado = (holderId: string) => ({
+    kind: "MONEDA" as const,
+    holderId,
+    at: new Date("2026-12-08T10:00:00.000Z"),
+    pending: true,
+    disadvantageActive: true,
+  });
+
+  const base = {
+    kind: "MONEDA" as const,
+    throws: [],
+    applications: [aplicado("lanzador")],
+    toId: "objetivo",
+    day: AHORA,
+    targetName: "Objetivo",
+    throwerId: "lanzador",
+    currentAwardActive: false,
+  };
+
+  it("rechaza lanzar un objeto sin estrenar si una devolución duplicaría la desventaja del lanzador", () => {
+    expect(commandThrowBlockText(base)).toBe(
+      "No puedes lanzar «Moneda del Rey falsificada»: ya tienes aplicado un objeto de ese tipo y una devolución te aplicaría una segunda desventaja.",
+    );
+  });
+
+  it("deja pasar el lanzamiento si el objeto ya estaba activo o no hay desventaja activa del mismo tipo en el lanzador", () => {
+    expect(commandThrowBlockText({ ...base, currentAwardActive: true })).toBeNull();
+    expect(commandThrowBlockText({ ...base, applications: [] })).toBeNull();
+  });
+
+  it("prioriza el bloqueo del objetivo sobre el del lanzador", () => {
+    expect(
+      commandThrowBlockText({
+        ...base,
+        applications: [aplicado("lanzador"), aplicado("objetivo")],
+      }),
+    ).toBe(
+      "No puedes lanzarle «Moneda del Rey falsificada» a Objetivo: ya tiene una desventaja activa de ese tipo.",
+    );
   });
 });
 
@@ -386,7 +431,7 @@ describe("targetChoices", () => {
   });
 
   it("anota a quien ya tiene una desventaja activa del mismo tipo", () => {
-    // Issue 225: dos desventajas activas del mismo tipo no, ni recibidos hoy.
+    // Issue 318: como mucho una desventaja activa del mismo tipo por persona.
     const aplicaciones = {
       ...sinBloqueos,
       applications: [
@@ -435,7 +480,7 @@ describe("targetChoices", () => {
     expect(opciones.find((choice) => choice.value === "p4")?.name).toBe("Beta · #2");
   });
 
-  it("anota a quien recibió hoy otro objeto del mismo tipo", () => {
+  it("no anota a quien ya cumplió otro objeto del mismo tipo", () => {
     const recibidoHoy = {
       ...sinBloqueos,
       applications: [
@@ -456,17 +501,8 @@ describe("targetChoices", () => {
     });
 
     expect(opciones.find((choice) => choice.value === "p1")?.name).toBe(
-      "Sin puesto · sin clasificar — no puede: ya recibió uno de este tipo hoy",
+      "Sin puesto · sin clasificar",
     );
-    // Buscar por el motivo también encuentra al bloqueado.
-    expect(
-      targetChoices({
-        holderId: "p9",
-        candidates: jugadores,
-        query: "recibio",
-        blockers: recibidoHoy,
-      }).map((choice) => choice.value),
-    ).toEqual(["p1"]);
   });
 
   it("sin objeto elegido no aplica bloqueos, pero sigue quitando al portador", () => {
@@ -680,8 +716,17 @@ describe("textos", () => {
     expect(noticeKindToResend({ recorded: null, lastThrow: { returned: false } })).toBe("TARGET");
   });
 
+  it("con la edición terminada dice que no se pueden lanzar objetos", () => {
+    const texto = editionEndedText();
+
+    expect(texto).toContain("La edición ya ha terminado");
+    expect(texto).toContain("no se pueden lanzar objetos");
+    expect(texto).toContain("quedan como estaban");
+  });
+
   it("los textos de estado son claros y no hablan de ids", () => {
     for (const texto of [
+      editionEndedText(),
       noLosableAwardsText(),
       staleDraftText(),
       draftCancelledText(),

@@ -628,7 +628,9 @@ export default async function RulesPage() {
                 en Discord; la organización puede hacerlo desde el panel como respaldo.
                 El lanzamiento es{" "}
                 <strong className="font-semibold text-foreground">definitivo</strong> y
-                cada lanzamiento es una tirada única: no se repite.
+                cada lanzamiento es una tirada única: no se repite. Solo se puede lanzar
+                mientras la edición está en curso: una vez terminada, los objetos
+                pendientes se conservan pero no se pueden lanzar.
               </p>
               <p>
                 La tirada puede devolverlo. La probabilidad depende de los puestos en
@@ -671,8 +673,11 @@ export default async function RulesPage() {
               </p>
               <p>
                 Un mismo objetivo no puede recibir el mismo objeto dos veces el mismo
-                día UTC, ni tener dos desventajas activas del mismo tipo, ni recibir uno
-                del mismo tipo ese día.
+                día UTC, ni puede tener a la vez más de una desventaja activa del mismo
+                tipo, aunque la desventaja sea distinta. Un objeto propio sin lanzar no
+                impide recibir una desventaja del mismo tipo; si una devolución
+                aplicaría una segunda desventaja de ese tipo al lanzador, el lanzamiento
+                se rechaza.
               </p>
             </div>
 

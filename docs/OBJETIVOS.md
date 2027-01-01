@@ -43,7 +43,7 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
 |---|---|---|---|
 | Bienhadado | 100 | racha | La racha de victorias seguidas más larga. |
 | Loco por ganar | 25 | partidas | Quien más partidas clasificatorias ha jugado. Sin mínimo. |
-| Masterizando `<civ>` (×25) | 75 | victorias | Quien más victorias tiene con esa civilización. Sin mínimo. |
+| Dominador `<civ>` (×25) | 75 | victorias | Quien más victorias tiene con esa civilización. Sin mínimo. |
 | Rey del 1v1 / 2v2 / 3v3 / 4v4 | 90 | victorias | Quien más victorias tiene en ese formato. |
 
 - El `id` de `masterizando-*` es el de AoE4World de la civilización (`masterizando-japanese`), que es
@@ -95,8 +95,8 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
 - **`ansioso`, los tres `avance-relampago-*` y `defensor-del-pueblo`** salen del **resumen de partida**
   (APM, tiempos de edad y pérdidas), que vive en el sitio de AoE4World —no en su API— y el worker pide
   aparte y guarda en `Match`. Una partida
-  **sin resumen** no cumple ninguna hazaña y **corta** la racha de `ansioso`: un umbral sobre un dato que
-  no existe no se puede afirmar. `ansioso` publica su racha actual (métrica `racha-partidas`, la de
+  **sin resumen** (`apm` nulo) no cumple ninguna hazaña, aunque guarde ceros y edades de un resumen vacío
+  antiguo, y **corta** la racha de `ansioso`: un umbral sobre un dato que no existe no se puede afirmar. `ansioso` publica su racha actual (métrica `racha-partidas`, la de
   partidas seguidas por APM) y los tres `avance-relampago-*` y `defensor-del-pueblo` el recuento de
   partidas que consiguen la hazaña (métrica `partidas`): ese recuento es su valor de ranking, con umbral 1.
   La cabeza `avance-relampago` no mira partidas, sino cuántos de esos tres subobjetivos están completos
@@ -161,7 +161,7 @@ el jugador no haya ganado ninguna, el precio de la próxima victoria (1 · punto
 máximo nunca se lee como si estuviera en su haber.
 
 Los 25 `masterizando-<civ>` no forman familia —no tienen cabeza que los agrupe—, pero en `/objetivos`
-se leen igual: la misma superficie con el titular «Masterizando» y su frase como encabezado, la línea
+se leen igual: la misma superficie con el titular «Dominación» y su frase como encabezado, la línea
 `Cada civilización · 25 competiciones` y un riel con el mismo filtro de banderas y la misma
 navegación, con cada ficha abriendo la clasificación de esa civilización.
 
@@ -272,3 +272,14 @@ poseen, no se cobran y no aparecen en `/objetivos`; su bono se suma aparte en
 nominal ni en los desempates. En la clasificación y en la ficha del jugador se publica como bloque aparte
 del de objetivos, y la ficha cuadra su total sumando los objetivos cobrados y el bono. La regla está en
 [`PUNTUACION.md`](./PUNTUACION.md#eventos-puntuales).
+
+## Las cifras de la ficha de un participante
+
+«Puntos totales» de la cabecera suma `earnedPoints` de **todos** los objetivos, incluidos los
+parciales por unidad (un `maestro-<civ>` con 1–4 victorias suma lo cobrado, aunque todavía no esté
+conseguido), más `eventBonus.total`. Así coincide con el total de la clasificación (volátiles más
+permanentes). «Objetivos en posesión» sigue contando solo los `achieved`.
+
+«Objetivos que lideras», en el resumen de la ficha, cuenta los objetivos del catálogo entero que el
+jugador tiene en el puesto 1 —también los hijos de familia— y las competiciones que posee, no solo los
+objetivos individuales que aún no ha conseguido.

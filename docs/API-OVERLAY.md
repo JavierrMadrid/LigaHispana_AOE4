@@ -118,7 +118,7 @@ El origen es independiente del rol: un objeto `ganado` puede ser `lanzable` (sin
 
 - Solo se publica lo **activo** (`exitedAt` a `null`) y lo que está en manos del jugador
   (`holderId`): un objeto que ya lanzó no le queda a él.
-- Salen **todos** los objetos activos, una entrada por premio, sin tope ni deduplicación: un jugador puede llevar varios lanzables del mismo tipo si tiene premios ganados de días distintos, y un objeto lanzable y una desventaja activa pueden convivir del mismo tipo. Las desventajas activas no se acumulan: las reglas impiden recibir una desventaja del mismo tipo si ya hay una activa. La web y el overlay agrupan los lanzables del mismo tipo **y la misma desventaja** en un solo icono con contador `×N`; los del mismo tipo con desventajas distintas salen separados; el contrato no cambia. Salen en el orden del catálogo (reliquia, moneda, monumento); dentro de cada tipo, primero la desventaja y después el lanzable, y los empates conservan el orden de entrada (los premios se leen por día ascendente). `[]` si no tiene ninguno o si el modo de objetos está apagado (al apagarlo se cierran los pendientes).
+- Salen **todos** los objetos activos, una entrada por premio, sin tope ni deduplicación: un jugador puede llevar varios lanzables del mismo tipo si tiene premios ganados de días distintos, y un objeto lanzable y una desventaja activa pueden convivir del mismo tipo. Las desventajas activas no se acumulan: las reglas impiden tener a la vez más de una desventaja activa del mismo tipo, aunque la desventaja sea distinta. La web y el overlay agrupan los lanzables del mismo tipo **y la misma desventaja** en un solo icono con contador `×N`; los del mismo tipo con desventajas distintas salen separados; el contrato no cambia. Salen en el orden del catálogo (reliquia, moneda, monumento); dentro de cada tipo, primero la desventaja y después el lanzable, y los empates conservan el orden de entrada (los premios se leen por día ascendente). `[]` si no tiene ninguno o si el modo de objetos está apagado (al apagarlo se cierran los pendientes).
 - No se publica el **id** de la desventaja ni ningún otro campo del premio: solo el texto.
 - La consulta es **una** para la fila pedida y sus vecinos.
 
@@ -452,11 +452,11 @@ npm run score                    # siembra el feed (idempotente)
 npm run verify:overlay-api       # comprueba la API contra DATABASE_URL, solo lectura
 ```
 
-- `SCORING_CACHE_VERSION = 5` fuerza el recálculo en el primer pase tras el despliegue; el salto de
-  la v5 es por las familias de hazañas (`avance-relampago` y `tira-y-afloja`, catálogo de 122
-  objetivos); el de la v4, por el catálogo de 120 objetivos (la prueba de concepto de subobjetivos,
-  familia `maestro`). Sin un salto, el worker podría saltarse la pasada y un cambio que dependa del
-  motor no llegaría hasta la siguiente partida.
+- `SCORING_CACHE_VERSION = 10` fuerza el recálculo en el primer pase tras el despliegue; el salto de
+  la v10 es por el renombrado del nombre visible de los `masterizando-*` (ahora «Dominador <civ>»)
+  junto con el bump de `OBJECTIVES_SNAPSHOT_VERSION` a 10. Sin un salto, el worker podría saltarse
+  el recálculo en los pases ociosos: el snapshot v10 no se reescribiría hasta la siguiente partida
+  y un cambio que dependa del motor no llegaría hasta entonces.
 - Las dos tablas se leen **solo** por el DAL: la Data API no las expone.
 - `verify:overlay-api` es de solo lectura y compara lo que devuelven los lectores de
   [`src/lib/overlay-api.ts`](../src/lib/overlay-api.ts) con lo que hay en la base.

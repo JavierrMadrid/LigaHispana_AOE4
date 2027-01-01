@@ -24,6 +24,10 @@ import {
   objectPenaltyText,
   pickDailyAwards,
   pickPenalty,
+  reconcileAwardWinners,
+  removePendingAwardDays,
+  returnDuplicateKindText,
+  returnWouldDuplicateKind,
   throwReturnProbability,
   type AwardMatch,
   type KindApplication,
@@ -31,8 +35,9 @@ import {
   type ObjectThrowRecord,
 } from "@/lib/objects";
 import { penaltyVerdict, scanPenaltyMatches } from "@/lib/object-penalties";
+import { getAoe4WorldConfig } from "@/lib/aoe4world/env";
 import { readObjectFacts } from "@/lib/aoe4world/summary-objects";
-import { countsAsRanked, rankedMatchSql } from "@/lib/ranked-match";
+import { countsAsRanked, editionEnded, rankedMatchSql } from "@/lib/ranked-match";
 import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
 
 /**
@@ -68,7 +73,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * | Operación | Qué hace |
  * |---|---|
  * | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`: la puerta de todo lo demás |
- * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo, día UTC y jugador) con el portador y la desventaja sorteados, sin desventaja activa |
+ * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo, día UTC y jugador) con el portador y la desventaja sorteados, sin desventaja activa; espera si el jugador y día tienen victorias con el resumen pendiente y reconcilia `winnerMatchId` si aparece una victoria anterior |
  * | `revokeObjectAwardsFromStreamExcluded()` | Borra los premios que nunca se lanzaron si su partida ganadora quedó excluida por falta de directo, y marca para revisión manual los que ya se lanzaron |
  * | `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de Reliquia o Monumento sobre una partida ganada por `Surrender`, sin desventaja activa |
  * | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen dentro de una desventaja activa |
@@ -124,6 +129,8 @@ export type ObjectAwardsOptions = {
 export type SyncDailyObjectAwardsResult = {
   /** Premios creados de verdad (los que ya existían no cuentan). */
   created: number;
+  /** Premios existentes corregidos para apuntar a su victoria más temprana. */
+  updated: number;
   /** Las filas creadas, ya con el portador y la desventaja. */
   awards: Prisma.ObjectAwardModel[];
 };
@@ -162,6 +169,12 @@ export type SyncDailyObjectAwardsOptions = ObjectAwardsOptions & {
   now?: Date;
   /** Tirada en `[0, 1)` para `pickPenalty()`. Por defecto, `Math.random`. */
   random?: () => number;
+  /**
+   * Ventana de revisión de resúmenes en horas; una victoria sin resumen concluyente
+   * solo retiene el premio mientras siga dentro de ella. Por defecto, la config de
+   * AoE4World (`AOE4WORLD_SUMMARY_REVIEW_WINDOW_HOURS`).
+   */
+  summaryReviewWindowHours?: number;
 };
 
 /** Una fila candidata tal y como la devuelve la consulta cruda. */
@@ -209,6 +222,48 @@ function awardCandidatesQuery(
   `;
 }
 
+/** Un jugador y día UTC que retienen su premio por una victoria sin resumen. */
+type AwardPendingRow = {
+  playerId: string;
+  dayMs: number;
+};
+
+/**
+ * Los jugadores y días UTC que tienen alguna victoria con el resumen todavía
+ * pendiente de revisar.
+ *
+ * Solo cuentan las victorias que el worker de resúmenes puede seguir intentando:
+ * `summaryCheckedAt` a `null` y partida terminada dentro de la ventana de revisión.
+ * Pasada esa ventana la victoria ya no se va a reintentar, así que deja de retener
+ * el premio y se elige con las candidatas conocidas. Una respuesta 404 concluyente
+ * también escribe `summaryCheckedAt`, así que no retiene. El jugador con el
+ * historial cerrado (`historyPublic = false`) no publica summaries y tampoco retiene,
+ * igual que en `summaryCandidateQuery()` de `sync-summaries.ts`.
+ */
+function pendingAwardDaysQuery(
+  ruleset: ScoringRuleset,
+  cutoffs: LadderCutoffsTable | null,
+  now: Date,
+  reviewWindowHours: number,
+): Prisma.Sql {
+  const review = now.getTime() - reviewWindowHours * 3_600_000;
+  const reviewTimestamp = new Date(review).toISOString().replace("T", " ").replace("Z", "");
+
+  return Prisma.sql`
+    select distinct p."id" as "playerId",
+           (extract(epoch from date_trunc('day', m."startedAt")) * 1000)::double precision as "dayMs"
+    from "Match" m
+    join "Player" p on p."id" = m."playerId"
+    where p."status" = 'APPROVED'
+      and m."result" = 'WIN'
+      and m."summaryCheckedAt" is null
+      and m."finishedAt" is not null
+      and m."finishedAt" >= ${reviewTimestamp}::timestamp
+      and p."historyPublic" is distinct from false
+      and ${rankedMatchSql(Prisma.sql`m`, Prisma.sql`p`, ruleset.modes, ruleset.window, cutoffs)}
+  `;
+}
+
 /**
  * Crea los premios de objeto que faltan: uno por tipo, día UTC y jugador.
  *
@@ -222,13 +277,22 @@ function awardCandidatesQuery(
  * edición y crea los premios que falten de partidas ya jugadas sin tocar los que ya
  * existen.
  *
- * El premio se crea en cuanto el worker ve la primera victoria del día de ese
- * jugador con el motivo correspondiente. Si una partida **anterior** de ese jugador
- * y ese día llega después, no reescribe el premio: el índice único lo impide y el
- * POC asume que la primera que se ve es la primera que cuenta.
+ * `winReason` solo existe cuando se ha guardado el resumen de la partida y los
+ * resúmenes se piden de más nuevos a más viejos, así que la primera victoria con
+ * resumen conocido puede no ser la más temprana. El premio de un jugador y día UTC
+ * **espera** mientras alguna de sus victorias tenga el resumen pendiente de revisar
+ * (`pendingAwardDaysQuery()`): cuando los resúmenes están resueltos o pasa la ventana
+ * de revisión, `pickDailyAwards()` elige la victoria más temprana entre todas las
+ * candidatas conocidas. Además, si un premio ya creado apunta a una victoria posterior
+ * porque su resumen llegó tarde, `reconcileAwardWinners()` corrige solo su
+ * `winnerMatchId` a la más temprana (sin tocar portador, desventaja ni lanzamientos).
+ * Las lecturas de candidatas, pendientes y premios existentes van en una sola
+ * transacción `RepeatableRead`: un resumen no puede confirmarse entre ellas y dejar el
+ * premio elegido con una foto incoherente.
  *
- * Devuelve solo las filas creadas en esta pasada. Un fallo de lectura o de
- * escritura se propaga: el worker lo recoge y sigue con la pasada.
+ * Devuelve cuántos premios se han creado y reconciliado, y las filas creadas. Un
+ * fallo de lectura o de escritura se propaga: el worker lo recoge y sigue con la
+ * pasada.
  */
 export async function syncDailyObjectAwards(
   options: SyncDailyObjectAwardsOptions = {},
@@ -240,20 +304,42 @@ export async function syncDailyObjectAwards(
   // El modo apagado no crea premios: se comprueba antes de leer el ruleset y las
   // partidas, así que una edición sin objetos no gasta la consulta cruda.
   if (!(await isObjectsModeEnabled(client))) {
-    return { created: 0, awards: [] };
+    return { created: 0, updated: 0, awards: [] };
   }
 
   const ruleset = options.ruleset ?? (await readRuleset(client));
 
   if (ruleset.modes.length === 0) {
-    return { created: 0, awards: [] };
+    return { created: 0, updated: 0, awards: [] };
   }
 
   const cutoffs = await readDivisionCutoffs(client);
-  const rows = await client.$queryRaw<AwardCandidateRow[]>(awardCandidatesQuery(ruleset, cutoffs));
-  const taken = await client.objectAward.findMany({
-    select: { kind: true, day: true, winnerId: true },
-  });
+  const reviewWindowHours =
+    options.summaryReviewWindowHours ?? getAoe4WorldConfig().summaryReviewWindowHours;
+  const { rows, pendingRows, existing, winnerMatches } = await client.$transaction(
+    async (tx) => {
+      const rows = await tx.$queryRaw<AwardCandidateRow[]>(
+        awardCandidatesQuery(ruleset, cutoffs),
+      );
+      const pendingRows = await tx.$queryRaw<AwardPendingRow[]>(
+        pendingAwardDaysQuery(ruleset, cutoffs, now, reviewWindowHours),
+      );
+      const existing = await tx.objectAward.findMany({
+        select: { id: true, kind: true, day: true, winnerId: true, winnerMatchId: true },
+      });
+      const winnerMatchIds = [...new Set(existing.map((award) => award.winnerMatchId))];
+      const winnerMatches =
+        winnerMatchIds.length === 0
+          ? []
+          : await tx.match.findMany({
+              where: { id: { in: winnerMatchIds } },
+              select: { id: true, gameId: true, playerId: true, startedAt: true },
+            });
+
+      return { rows, pendingRows, existing, winnerMatches };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
 
   const candidates: AwardMatch[] = rows
     .filter((row) => row.startedAtMs <= now.getTime())
@@ -265,28 +351,56 @@ export async function syncDailyObjectAwards(
       winReason: row.winReason,
       durationSeconds: row.durationSeconds,
     }));
+  const pending = pendingRows.map((row) => ({
+    playerId: row.playerId,
+    day: new Date(row.dayMs),
+  }));
+  const planned = pickDailyAwards(removePendingAwardDays(candidates, pending), {
+    taken: existing,
+  });
+  const winnerMatchesById = new Map(
+    winnerMatches.map((match) => [
+      match.id,
+      {
+        gameId: match.gameId,
+        playerId: match.playerId,
+        startedAt: match.startedAt,
+      },
+    ]),
+  );
+  const corrections = reconcileAwardWinners(
+    candidates,
+    existing.map((award) => ({
+      ...award,
+      winnerMatch: winnerMatchesById.get(award.winnerMatchId) ?? null,
+    })),
+  );
 
-  const planned = pickDailyAwards(candidates, { taken });
+  const awards =
+    planned.length === 0
+      ? []
+      : await client.objectAward.createManyAndReturn({
+          data: planned.map((award) => ({
+            kind: award.kind,
+            day: award.day,
+            penaltyId: pickPenalty(award.kind, random).id,
+            winnerId: award.winnerId,
+            winnerMatchId: award.winnerMatchId,
+            holderId: award.winnerId,
+            // Ganar no aplica la desventaja: queda en su mano para lanzarlo.
+            heldSince: null,
+          })),
+          skipDuplicates: true,
+        });
 
-  if (planned.length === 0) {
-    return { created: 0, awards: [] };
+  for (const correction of corrections) {
+    await client.objectAward.update({
+      where: { id: correction.awardId },
+      data: { winnerMatchId: correction.winnerMatchId },
+    });
   }
 
-  const awards = await client.objectAward.createManyAndReturn({
-    data: planned.map((award) => ({
-      kind: award.kind,
-      day: award.day,
-      penaltyId: pickPenalty(award.kind, random).id,
-      winnerId: award.winnerId,
-      winnerMatchId: award.winnerMatchId,
-      holderId: award.winnerId,
-      // Ganar no aplica la desventaja: queda en su mano para lanzarlo.
-      heldSince: null,
-    })),
-    skipDuplicates: true,
-  });
-
-  return { created: awards.length, awards };
+  return { created: awards.length, updated: corrections.length, awards };
 }
 
 /** Lo que ha cambiado una pasada de revocación por falta de directo. */
@@ -767,7 +881,7 @@ type OpenWindow = {
  * otro objeto.
  */
 function blockWindowUpdate(
-  client: ObjectAwardsClient,
+  client: Pick<PrismaClient, "match">,
   award: OpenWindow,
 ): Prisma.PrismaPromise<Prisma.BatchPayload> {
   return client.match.updateMany({
@@ -890,28 +1004,33 @@ export type ObjectThrowBlockers = {
   /** Todos los lanzamientos del objeto, para `objectLost()` y la regla Y. */
   throws: ObjectThrowRow[];
   /**
-   * Desventajas activas del mismo tipo que ya tiene abiertas o lanzamientos aceptados
-   * hoy. Un objeto ganado sin lanzar no entra: no bloquea recibir una desventaja del
-   * mismo tipo.
+   * Desventajas activas del mismo tipo que ya tiene abiertas. Un objeto ganado sin
+   * lanzar no entra: no bloquea recibir una desventaja del mismo tipo.
    */
   applications: KindApplication[];
 };
 
 /**
- * Todo lo que bloquea a un destino para **este** objeto, en dos consultas.
+ * Todo lo que bloquea a un destino o al lanzador para **este** objeto, en dos
+ * consultas.
  *
  * Es la lectura que comparten `throwObject()` y el autocompletado del comando: la
  * definición de "quién puede recibirlo" tiene que ser una sola, o el desplegable
  * ofrecería nombres que el lanzamiento rechaza. No decide nada: devuelve los datos y
  * las reglas puras (`diagnoseThrowBlock()`, que apoya en `sameTargetBlocked()` y
  * `sameKindBlocked()`) son las que filtran y explican el motivo.
+ *
+ * La regla del mismo tipo es de **una desventaja activa a la vez** (issue 318):
+ * solo bloquea una desventaja activa del mismo tipo en el objetivo o, si se lanza un
+ * objeto sin estrenar, en el lanzador al que una devolución se la aplicaría.
  */
 export async function readObjectThrowBlockers(
-  client: ObjectAwardsClient,
+  client: Pick<PrismaClient, "objectAward" | "objectThrow">,
   award: { id: string; kind: ObjectKind },
   now: Date,
 ): Promise<ObjectThrowBlockers> {
-  const [throws, openSameKind, receivedToday] = await Promise.all([
+  void now;
+  const [throws, openSameKind] = await Promise.all([
     client.objectThrow.findMany({
       where: { awardId: award.id },
       select: { fromId: true, toId: true, at: true, returned: true },
@@ -919,10 +1038,6 @@ export async function readObjectThrowBlockers(
     client.objectAward.findMany({
       where: { kind: award.kind, exitedAt: null, holderId: { not: null } },
       select: { kind: true, holderId: true, heldSince: true, day: true },
-    }),
-    client.objectThrow.findMany({
-      where: { returned: false, at: { gte: objectDay(now) }, award: { kind: award.kind } },
-      select: { toId: true, at: true, award: { select: { kind: true } } },
     }),
   ]);
 
@@ -948,13 +1063,6 @@ export async function readObjectThrowBlockers(
               },
             ],
       ),
-      ...receivedToday.map((item) => ({
-        kind: item.award.kind,
-        holderId: item.toId,
-        at: item.at,
-        pending: false,
-        disadvantageActive: false,
-      })),
     ],
   };
 }
@@ -964,8 +1072,8 @@ export async function readObjectThrowBlockers(
  * la misma `readObjectThrowBlockers()` que el backend y el bot.
  *
  * No se puede reutilizar la lista de `listObjectAwardsForAdmin()`: solo trae los
- * últimos 14 días y una desventaja activa o un lanzamiento aceptado hoy sobre un
- * premio anterior sigue bloqueando el destino.
+ * últimos 14 días y una desventaja activa sobre un premio anterior sigue bloqueando el
+ * destino.
  */
 export async function readObjectThrowBlockersForAdmin(
   options: ObjectAwardsOptions & {
@@ -1005,16 +1113,36 @@ export type ThrowObjectResult = {
 };
 
 /**
+ * Toma un cerrojo consultivo de transacción en Postgres para serializar los
+ * lanzamientos que afectan al mismo premio o al mismo `(tipo, jugador)`.
+ *
+ * `hashtext()` convierte la clave en el `int4` que espera
+ * `pg_advisory_xact_lock()`. El `::text` no es cosmético: la función devuelve `void`
+ * y Prisma no sabe deserializar ese tipo. Se toma dentro de la transacción, así que
+ * se libera sola al confirmar o deshacer.
+ */
+async function lockObjectThrow(
+  client: Pick<PrismaClient, "$queryRaw">,
+  key: string,
+): Promise<void> {
+  await client.$queryRaw`select pg_advisory_xact_lock(hashtext(${`object-throw:${key}`}))::text`;
+}
+
+/**
  * Lanza un objeto a otro jugador.
  *
- * Valida, en este orden: que el premio exista, que tenga portador y siga abierto, que el
+ * Valida, en este orden: que el modo de objetos esté encendido, que la edición no haya
+ * terminado (`editionEnded(ruleset.window, now)`: acabada la edición no se lanzan
+ * objetos), que el premio exista, que tenga portador y siga abierto, que el
  * objetivo no sea el portador, que el objeto no se haya **perdido** en un lanzamiento
  * anterior (se devolvió), que ese objetivo no haya recibido ya el objeto hoy (regla Y) y
- * que el objetivo no tenga ya una desventaja activa de ese tipo (issue 225: un objeto
- * ganado sin lanzar del mismo tipo no bloquea; sí una desventaja activa o un objeto
- * del mismo tipo recibido hoy). Se puede lanzar tanto un objeto ganado sin lanzar (`heldSince = null`) como uno
- * con desventaja activa. Los errores son `Error` con el texto en español que el panel
- * enseñará tal cual.
+ * que el objetivo no tenga ya una desventaja activa de ese tipo (issue 318: un objeto
+ * ganado sin lanzar del mismo tipo no bloquea; sí una desventaja activa, aunque la
+ * desventaja sea distinta). Si el objeto se lanza sin desventaja activa, también se
+ * rechaza cuando una devolución aplicaría una segunda desventaja del mismo tipo al
+ * lanzador. Se puede lanzar tanto un objeto ganado sin lanzar (`heldSince = null`)
+ * como uno con desventaja activa. Los errores son `Error` con el texto en español que
+ * el panel enseñará tal cual.
  *
  * La probabilidad sale del puesto de los dos en `PlayerScore` del ruleset vigente.
  * Si falta la fila de alguno (un alta recién aprobada, un recálculo a medias) se
@@ -1029,6 +1157,13 @@ export type ThrowObjectResult = {
  * anota el lanzamiento con `returned = true` y, si el lanzador no tenía desventaja
  * activa (`heldSince = null`), se sella `heldSince = now` para que empiece a contar en
  * ese instante; si ya tenía una, se conserva. No se puede relanzar nunca (issue 224).
+ *
+ * Las comprobaciones y las escrituras van en la misma transacción interactiva, con
+ * cerrojos consultivos de Postgres (`pg_advisory_xact_lock`) por premio y por
+ * `(tipo, jugador)` de los dos afectados, tomados en orden determinista. Así dos
+ * lanzamientos simultáneos del mismo tipo no pueden pasar los dos la comprobación
+ * de desventaja activa y dejar dos desventajas activas en la misma persona: el
+ * segundo espera al primero y vuelve a leer el estado ya confirmado.
  */
 export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObjectResult> {
   const client = options.client ?? db;
@@ -1038,6 +1173,12 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
 
   if (!(await isObjectsModeEnabled(client))) {
     throw new Error("El modo de objetos está desactivado en esta edición.");
+  }
+
+  const ruleset = await readRuleset(client);
+
+  if (editionEnded(ruleset.window, now)) {
+    throw new Error("La edición ya ha terminado: no se pueden lanzar objetos.");
   }
 
   const award = await client.objectAward.findUnique({ where: { id: awardId } });
@@ -1067,110 +1208,150 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
     throw new Error("El jugador de destino no existe.");
   }
 
-  const { throws, applications } = await readObjectThrowBlockers(client, award, now);
 
-  if (objectLost(throws)) {
-    throw new Error(
-      "El objeto se perdió al devolverse el lanzamiento: la desventaja sigue pendiente y ya no se puede volver a lanzar.",
-    );
-  }
+  return client.$transaction(async (tx) => {
+    // Primero el premio: fija el portador actual aunque otro lanzamiento del mismo
+    // objeto haya podido moverlo entre la lectura previa y la transacción.
+    await lockObjectThrow(tx, `award:${awardId}`);
 
-  // Regla Y y regla del mismo tipo (issue 225): ni dos desventajas activas del
-  // mismo tipo sobre el mismo jugador, ni dos objetos del mismo tipo que le hayan
-  // llegado el mismo día UTC. Un objeto ganado sin lanzar no bloquea. El diagnóstico
-  // distingue el motivo para que el bot lo explique.
-  const block = diagnoseThrowBlock({
-    kind: award.kind,
-    throws,
-    applications,
-    toId,
-    day: now,
-    targetName: target.name,
-  });
+    const current = await tx.objectAward.findUnique({ where: { id: awardId } });
 
-  if (block !== null) {
-    throw new Error(block.text);
-  }
+    if (current === null) {
+      throw new Error("El objeto no existe.");
+    }
 
-  const ruleset = await readRuleset(client);
-  const [throwerScore, targetScore, totalPlayers] = await Promise.all([
-    client.playerScore.findUnique({
-      where: { playerId_ruleSetVersion: { playerId: award.holderId, ruleSetVersion: ruleset.version } },
-      select: { rank: true },
-    }),
-    client.playerScore.findUnique({
-      where: { playerId_ruleSetVersion: { playerId: toId, ruleSetVersion: ruleset.version } },
-      select: { rank: true },
-    }),
-    client.playerScore.count({ where: { ruleSetVersion: ruleset.version } }),
-  ]);
+    const holderId = current.holderId;
 
-  const probability = throwReturnProbability({
-    throwerRank: throwerScore?.rank ?? null,
-    targetRank: targetScore?.rank ?? null,
-    totalPlayers,
-  });
-  const roll = random();
-  const returned = roll < probability;
-  const holderId = award.holderId;
+    if (holderId === null) {
+      throw new Error("El objeto no tiene portador.");
+    }
 
-  if (returned) {
-    const throwCreate = () =>
-      client.objectThrow.create({
+    if (current.exitedAt !== null) {
+      throw new Error("El objeto ya no está pendiente.");
+    }
+
+    if (toId === holderId) {
+      throw new Error("El objeto no se puede lanzar a quien ya lo tiene.");
+    }
+
+    // El lanzador puede recibir una devolución y el objetivo el objeto: los dos
+    // entran en el cerrojo del tipo, en orden fijo para no cruzarse con otro
+    // lanzamiento que toque a los mismos jugadores.
+    const kindLocks = [
+      `kind:${current.kind}:${holderId}`,
+      `kind:${current.kind}:${toId}`,
+    ].sort();
+
+    for (const key of kindLocks) {
+      await lockObjectThrow(tx, key);
+    }
+
+    const { throws, applications } = await readObjectThrowBlockers(tx, current, now);
+
+    if (objectLost(throws)) {
+      throw new Error(
+        "El objeto se perdió al devolverse el lanzamiento: la desventaja sigue pendiente y ya no se puede volver a lanzar.",
+      );
+    }
+
+    // Regla Y y regla del mismo tipo (issue 318): como mucho una desventaja activa
+    // de cada tipo por persona. Un objeto ganado sin lanzar no bloquea. El
+    // diagnóstico distingue el motivo para que el bot lo explique.
+    const block = diagnoseThrowBlock({
+      kind: current.kind,
+      throws,
+      applications,
+      toId,
+      day: now,
+      targetName: target.name,
+    });
+
+    if (block !== null) {
+      throw new Error(block.text);
+    }
+
+    if (
+      returnWouldDuplicateKind(
+        applications,
+        current.kind,
+        holderId,
+        current.heldSince !== null,
+      )
+    ) {
+      throw new Error(returnDuplicateKindText(current.kind));
+    }
+
+    const [throwerScore, targetScore, totalPlayers] = await Promise.all([
+      tx.playerScore.findUnique({
+        where: { playerId_ruleSetVersion: { playerId: holderId, ruleSetVersion: ruleset.version } },
+        select: { rank: true },
+      }),
+      tx.playerScore.findUnique({
+        where: { playerId_ruleSetVersion: { playerId: toId, ruleSetVersion: ruleset.version } },
+        select: { rank: true },
+      }),
+      tx.playerScore.count({ where: { ruleSetVersion: ruleset.version } }),
+    ]);
+
+    const probability = throwReturnProbability({
+      throwerRank: throwerScore?.rank ?? null,
+      targetRank: targetScore?.rank ?? null,
+      totalPlayers,
+    });
+    const roll = random();
+    const returned = roll < probability;
+
+    if (returned) {
+      // Ganado sin lanzar: la devolución le impone la desventaja desde ahora; si ya
+      // tenía desventaja activa, conserva su heldSince y la ventana no se toca.
+      await tx.objectThrow.create({
         data: { awardId, fromId: holderId, toId, at: now, roll, returned: true },
       });
 
-    if (award.heldSince === null) {
-      // Ganado sin lanzar: la devolución le impone la desventaja desde ahora.
-      await client.$transaction([
-        throwCreate(),
-        client.objectAward.update({
+      if (current.heldSince === null) {
+        await tx.objectAward.update({
           where: { id: awardId },
           data: { heldSince: now },
-        }),
-      ]);
+        });
+      }
     } else {
-      // Ya tenía desventaja activa: conserva su heldSince y la ventana no se toca.
-      await throwCreate();
-    }
-  } else {
-    const createThrow = () =>
-      client.objectThrow.create({
-        data: { awardId, fromId: holderId, toId, at: now, roll, returned: false },
-      });
-    const moveWindow = () =>
-      client.objectAward.update({
-        where: { id: awardId },
-        // La fila guarda **una** ventana, así que la anterior no se puede cerrar
-        // aquí sin cerrar también la nueva: su rastro queda en las partidas ya
-        // marcadas y en el `ObjectThrow` que acaba de crearse, y `exitedAt` vuelve
-        // a `null` para que el objetivo quede con la desventaja activa. Con
-        // `exitedAt = now` la ventana nueva nacería vacía.
-        data: { exitedAt: null, holderId: toId, heldSince: now },
-      });
+      const createThrow = () =>
+        tx.objectThrow.create({
+          data: { awardId, fromId: holderId, toId, at: now, roll, returned: false },
+        });
+      const moveWindow = () =>
+        tx.objectAward.update({
+          where: { id: awardId },
+          // La fila guarda **una** ventana, así que la anterior no se puede cerrar
+          // aquí sin cerrar también la nueva: su rastro queda en las partidas ya
+          // marcadas y en el `ObjectThrow` que acaba de crearse, y `exitedAt` vuelve
+          // a `null` para que el objetivo quede con la desventaja activa. Con
+          // `exitedAt = now` la ventana nueva nacería vacía.
+          data: { exitedAt: null, holderId: toId, heldSince: now },
+        });
 
-    if (award.heldSince === null) {
-      // El lanzador era el ganador sin lanzar: no tenía ventana que marcar.
-      await client.$transaction([createThrow(), moveWindow()]);
-    } else {
-      await client.$transaction([
-        blockWindowUpdate(client, {
-          id: award.id,
+      if (current.heldSince === null) {
+        // El lanzador era el ganador sin lanzar: no tenía ventana que marcar.
+        await createThrow();
+        await moveWindow();
+      } else {
+        await blockWindowUpdate(tx, {
+          id: current.id,
           holderId,
-          heldSince: award.heldSince,
-        }),
-        createThrow(),
-        moveWindow(),
-      ]);
+          heldSince: current.heldSince,
+        });
+        await createThrow();
+        await moveWindow();
+      }
     }
-  }
 
-  return {
-    returned,
-    probability,
-    roll,
-    holderId: returned ? award.holderId : toId,
-  };
+    return {
+      returned,
+      probability,
+      roll,
+      holderId: returned ? holderId : toId,
+    };
+  });
 }
 
 export type FulfillObjectOptions = ObjectAwardsOptions & {

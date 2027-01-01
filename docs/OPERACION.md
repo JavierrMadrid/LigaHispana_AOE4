@@ -123,15 +123,22 @@ y habla con AoE4World. La detección de directo tiene su **propio reloj** de 10 
 El incremental ya no pide el histórico jugador a jugador. El cursor es **global**
 (`Setting["sync.gamesCursor"]`, por `updated_at`) y cada pasada hace:
 
-1. **Ladder y reconciliación global**: la ladder sella el perfil; la reconciliación resuelve las
-   partidas pendientes.
-2. **Masivo**: todos los aprobados en lotes estables de 50, `order=updated_at`, desde el cursor.
-3. **Relleno**: hasta `AOE4WORLD_SYNC_BACKFILL_MAX_PLAYERS` jugadores, **primero** los que tienen
+1. **Ladder**: instantánea de elo, división, racha y Twitch de todos los aprobados en lotes de
+   50; sella el perfil.
+2. **Elo de la temporada anterior**: solo los aprobados **sin elo actual**, en lotes de 50, como
+   mucho un intento por jugador cada `PREVIOUS_SEASON_RETRY_TTL_MS` (24 h), con re-consulta
+   inmediata al cambiar de temporada (la rating de una season pasada es historia congelada,
+   medido). Sirve para mostrar en la portada el elo de la season ranked anterior cuando no hay
+   elo actual (issue #297).
+3. **Reconciliación global**: resuelve las partidas pendientes.
+4. **Masivo**: todos los aprobados en lotes estables de 50, `order=updated_at`, desde el cursor.
+5. **Relleno**: hasta `AOE4WORLD_SYNC_BACKFILL_MAX_PLAYERS` jugadores, **primero** los que tienen
    `windowComplete=false` y **detrás** las ventanas completas cuyo último recorrido venció (F2b),
    desde `max(window.from, registeredAt)`, `BULK` páginas cada uno.
-4. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
-5. **Cursor y resto**: objetos (crear los premios del día que falten y marcar las partidas del
-   portador, ver [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
+6. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
+7. **Cursor y resto**: objetos (crear los premios del día que falten, reconciliar la victoria
+   más temprana de los existentes y marcar las partidas del portador, ver
+   [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
    hay algo que recalcular, ver **Salto del recálculo**), alertas, historial, Discord
    y streams.
 
@@ -150,6 +157,7 @@ El incremental ya no pide el histórico jugador a jugador. El cursor es **global
 |---|---|
 | Masivo | `ceil(N/50)` lotes; hasta `BULK_MAX_PAGES` páginas por lote |
 | Ladder | `ceil(N/50)` lotes |
+| Elo de la season anterior | Solo aprobados **sin elo actual**, en lotes de 50; como mucho 1 intento por jugador cada 24 h (`PREVIOUS_SEASON_RETRY_TTL_MS`), con re-consulta inmediata al cambiar de temporada |
 | Perfil | Solo los ausentes de la ladder o con `profileCheckedAt` caducado (TTL 1 h); 0 en el caso estable |
 | Relleno | Hasta `BACKFILL_MAX_PLAYERS × min(BACKFILL_PAGES_PER_PLAYER, SYNC_MAX_PAGES)` mientras haya ventanas pendientes o completas con el sello vencido (F2b) |
 | Detalle | 0–2 para reconciliar partidas sin resolver |
@@ -270,8 +278,8 @@ cualquiera se cumple:
   `npm run db:window`), los cortes de división (`npm run alerts:cutoffs`), los eventos puntuales y las
   actuaciones que anulan o revierten partidas. El pool de mapas es la excepción y se detecta por
   `mapPool.status === "updated"`.
-- **Los objetos van justo antes de esta decisión**: `syncDailyObjectAwards()` y
-  `applyObjectBlocks()`, cada uno con su `try`/`catch`. Un fallo se apunta en `objectsError` y no
+- **Los objetos van justo antes de esta decisión**: `syncDailyObjectAwards()` (que crea premios
+  o reconcilia su victoria más temprana) y `applyObjectBlocks()`, cada uno con su `try`/`catch`. Un fallo se apunta en `objectsError` y no
   mueve `lastSuccessAt`; si crean un premio o marcan partidas, fuerzan el recálculo en esta misma
   pasada. Con el modo de objetos apagado (`edition.config.objectsEnabled`, ver
   [`OBJETOS.md`](./OBJETOS.md#modo-configurable)) los dos pasos no hacen nada.
@@ -798,11 +806,14 @@ puntuales no están ahí porque son contenido de cada evento (ver
   fijar el fin.
 - **Una edición terminada se puede reemplazar desde `Fechas`.** Pasado `window.to`, el torneo ya no
   reparte puntos y `Fechas` vuelve a admitir el inicio y el fin. Mover el inicio empieza una edición
-  nueva y **exige confirmación** (`confirmNewEdition` con `"true"`): recalcula la clasificación y la
-  edición anterior deja de mostrarse en la web, aunque sus partidas y sus historiales siguen guardados.
-  Mover solo el fin no pide confirmación. Con el inicio nuevo en el futuro la edición vuelve a estar
-  sin empezar, así que `Puntuación` vuelve a dejar editar las reglas. La confirmación existe para que
-  un envío con la fecha de inicio cambiada sin querer no reemplace el torneo.
+  nueva y **exige confirmación** (`confirmNewEdition` con `"true"`): recalcula la clasificación.
+  La clasificación final de la edición anterior **queda archivada automáticamente** al empezar la
+  nueva —en las dos vías, el panel y `npm run db:window`— y se puede consultar en `/ediciones`; sus
+  partidas y sus historiales siguen guardados como antes. Si la captura falla, la operación se
+  rechaza y no se escribe la ventana nueva. Mover solo el fin no pide confirmación. Con el inicio
+  nuevo en el futuro la edición vuelve a estar sin empezar, así que `Puntuación` vuelve a dejar
+  editar las reglas. La confirmación existe para que un envío con la fecha de inicio cambiada sin
+  querer no reemplace el torneo.
 - **Al empezar una edición nueva, los participantes quedan `INACTIVE`.** En la misma transacción que
   escribe la ventana, `writeScoringRuleset()` desactiva a todos los `APPROVED` y `PENDING` y anota
   `PLAYERS_DEACTIVATED` en `/admin/acciones` con los dos recuentos y la ventana nueva
@@ -1319,7 +1330,7 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
 | Paso | Cuándo | Qué hace |
 |---|---|---|
 | `revokeObjectAwardsFromStreamExcluded()` | Cada pasada, con la evidencia de directo y **antes** de crear premios | Elimina los premios de partidas excluidas por falta de directo (`Match.streamExcludedAt`) que nunca se lanzaron y deja para revisión manual los que ya se lanzaron. Solo se ejecuta con `edition.streamingRequired`; con el modo de objetos apagado no hace nada |
-| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea los premios que falten por tipo, día UTC y jugador (sin desventaja activa: `heldSince = null`) y sortea la desventaja. Recorre toda la ventana de la edición: reparte retroactivamente los premios que falten sin tocar los existentes |
+| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea los premios que falten por tipo, día UTC y jugador (sin desventaja activa: `heldSince = null`) y sortea la desventaja. Recorre toda la ventana de la edición: reparte retroactivamente los premios que falten y retrasa el de un jugador y día mientras alguna de sus victorias tenga el resumen pendiente de revisar |
 | `applyObjectBlocks()` | Acto seguido | Marca `Match.excludedByAwardId` en las partidas de la ventana con desventaja activa (`heldSince` informado y `exitedAt` a `null`); un premio ganado sin lanzar no marca nada |
 | `autoFulfillObjectAwards()` | Acto seguido, antes de decidir el recálculo | Cierra el premio con desventaja activa cuya primera partida posterior cumple la desventaja con los hechos del resumen; un ganado sin lanzar no se revisa |
 | Privados del premio | Tras el aviso a `#objetos` | Manda al portador el objeto, la desventaja y el comando, y deja su estado en `ObjectNotice` |
@@ -1443,8 +1454,7 @@ conserva el mismo lanzamiento como respaldo.
   todos los premios lanzables del portador, hasta el máximo de 25 opciones de Discord.
   La opción `objetivo`
   **no oculta** a los bloqueados: los deja al final con el motivo
-  (`— no puede: ya tiene una desventaja activa de este tipo`, `— ya recibió uno de este tipo hoy` o
-  `— ya le lanzaste este objeto hoy`).
+  (`— no puede: ya tiene una desventaja activa de este tipo` o `— ya le lanzaste este objeto hoy`).
 - **Bloqueo antes del borrador.** Al ejecutar el comando se comprueban los bloqueos del
   receptor con `readObjectThrowBlockers()` y `diagnoseThrowBlock()`; si está bloqueado,
   el bot contesta en el acto con el motivo exacto (texto efímero) sin crear
@@ -1521,8 +1531,7 @@ Lo que no se puede automatizar, porque es la interacción real con Discord:
 10. Pulsar el botón desde **otra cuenta** (reenviando el privado): dice que no es suyo.
 11. Con un objeto **perdido** (devuelto antes), comprobar que no aparece en el
     autocompletado; forzando el valor, la confirmación contesta el motivo.
-12. Con un objetivo **bloqueado** (ya tiene una desventaja activa de ese tipo o recibió
-    hoy uno del mismo tipo, o ya recibió este objeto hoy), elegirlo en `objetivo`: el bot responde en el
+12. Con un objetivo **bloqueado** (ya tiene una desventaja activa de ese tipo o ya recibió este objeto hoy), elegirlo en `objetivo`: el bot responde en el
     acto con el motivo exacto y no aparece el borrador ni los botones.
 13. Lanzar el mismo objeto desde el **panel** (respaldo) y comprobar que llegan los
     mismos dos privados que por el comando y que `ObjectNotice` queda igual.
@@ -1547,7 +1556,7 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
 | Reintento | Un fallo se reintenta pasada **1 h** (`AOE4WORLD_SUMMARY_RETRY_DELAY_MS`) |
 | Gracia del 404 | **2 h** (`SUMMARY_MISSING_GRACE_MS`, constante y no variable de entorno): un 404 de una partida más reciente se trata como fallo y se reintenta; pasada esa edad es concluyente |
 | Ventana de revisión | **24 h** (`AOE4WORLD_SUMMARY_REVIEW_WINDOW_HOURS`): pasada esa edad sin respuesta concluyente, la partida deja de pedirse y se avisa de que quedó **sin revisar** |
-| Columnas | Las siete métricas del resumen (`apm` … `mountedVillagersLost`), `winReason`, `summaryAnomalies`, `summaryObjectFacts` y las dos marcas de control (ver [`MODELO-DATOS.md`](./MODELO-DATOS.md)) |
+| Columnas | Las siete métricas del resumen (`apm` … `mountedVillagersLost`), `winReason`, `summaryMetricsVersion`, `summaryAnomalies`, `summaryObjectFacts` y las dos marcas de control (ver [`MODELO-DATOS.md`](./MODELO-DATOS.md)) |
 
 - **Qué partidas**: exactamente las que puntúan (el mismo `rankedMatchSql()` que la clasificación) y de
   un jugador que no tenga el historial cerrado. El filtro `historyPublic is distinct from false` deja
@@ -1559,16 +1568,20 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   cerrar la desventaja, y mientras siga activa sus victorias no cobran los puntos de victoria. Solo
   **reordena**: el presupuesto y la ventana de revisión siguen siendo los mismos.
 - **Dos marcas, dos significados**: `summaryCheckedAt` es una respuesta **concluyente** (200 o 404
-  pasado el margen de publicación) y saca la partida de la cola para siempre; `summaryLastAttemptAt` es
-  **cualquier intento** (200, 404, fallo o 429) y es lo que sostiene el reintento de una hora y la
-  detección de lo no revisado. `null` en la primera = nunca se resolvió; `null` en la segunda = nunca se
-  intentó.
+  pasado el margen de publicación) y saca la partida de la cola para siempre, salvo que sus métricas
+  sean de una versión anterior del parser (`summaryMetricsVersion` nulo o antiguo) o de un resumen
+  vacío antiguo (`apm` nulo con ceros, `winReason` o evidencias): entonces se vuelve a pedir para
+  recalcularlas o limpiarlas. `summaryLastAttemptAt` es **cualquier intento** (200, 404, fallo o 429) y
+  es lo que sostiene el reintento de una hora y la detección de lo no revisado. `null` en la primera =
+  nunca se resolvió; `null` en la segunda = nunca se intentó. Un 404 normal (`apm` y todos los campos de
+  métricas y evidencias a nulo) no vuelve a la cola.
 - **Un `404` solo es concluyente pasada la gracia**: si la partida terminó hace menos de 2 h
   (`SUMMARY_MISSING_GRACE_MS`), un 404 se trata como un fallo reintentable: se apunta solo
   `summaryLastAttemptAt` y se vuelve a pedir pasada la hora. Pasadas las 2 h, el 404 se apunta en las dos
-  marcas y no se vuelve a preguntar. Un fallo de red, un `5xx` o un `200` ilegible **no escriben
-  métricas** —solo `summaryLastAttemptAt`—, así que la partida vuelve a la cola pasada la hora: no saber
-  no es "no hay".
+  marcas, limpia las métricas obsoletas que hubiera y no se vuelve a preguntar. Un fallo de red, un `5xx`,
+  un `200` ilegible o un `200` **sin `apm`** (un resumen vacío que AoE4World puede completar más tarde)
+  **no escriben métricas ni `summaryCheckedAt`** —solo `summaryLastAttemptAt`—, así que la partida vuelve
+  a la cola pasada la hora: no saber no es "no hay".
 - **Un `429` corta la pasada.** No es un bache: es AoE4World pidiendo bajar el ritmo, así que se apunta
   el intento, se deja el resto de la cola para la pasada siguiente y se avisa en el rastro
   (`summariesError`). Seguir pidiendo sería la peor respuesta posible.
@@ -1578,9 +1591,18 @@ se perdieron. Eso solo lo publica el **resumen** de cada partida, una ruta del *
   caso de **perfil privado confirmado** sigue siendo `HISTORY_NOT_PUBLIC`; este es el respaldo de lo que
   no se pudo confirmar.
 - `apm` es la **marca de "hubo resumen"**, y `null` en cualquiera de las siete métricas significa "no hay
-  resumen", nunca "cero". Una partida sin resumen no cumple ninguna hazaña y **corta** la racha de
+  resumen", nunca "cero". Una partida sin resumen no cumple ninguna hazaña (`matchAchievements()` exige
+  `apm` no nulo, aunque conserve ceros y edades de un resumen vacío antiguo) y **corta** la racha de
   `ansioso` (ver [`OBJETIVOS.md`](./OBJETIVOS.md#logros-cobra-quien-cumple)). `winReason`, que se guarda
   literal y sin enum, sigue ese mismo criterio: `null` = no hay resumen o el payload no lo traía.
+- **Métricas versionadas.** `summaryMetricsVersion` guarda `SUMMARY_METRICS_VERSION`. Al cambiar un
+  criterio de lectura (por ejemplo, añadir un `pbgid` a `VILLAGER_PBGIDS`) se sube la versión: la cola
+  vuelve a pedir las partidas recientes con versión antigua y los resúmenes vacíos antiguos (respetando
+  ventana de revisión y reintento), y `npm run backfill:summary-metrics` recalcula el histórico sin tocar
+  las marcas de control (`-- --dry-run` no escribe). El script selecciona todas las partidas con versión
+  antigua y `apm` no nulo y los resúmenes vacíos antiguos; reescribe métricas, `winReason`, evidencias
+  legibles y versión con un summary válido, y en un 404 concluyente limpia las métricas obsoletas. Un
+  fallo, un 200 sin `apm` o un 404 reciente no pisan nada, y un 429 corta la ejecución.
 - **`summaryAnomalies`** guarda la evidencia compacta para las alertas (si el `buildOrder` se pudo leer,
   el primer aldeano y los dos tramos sin subida), **versionada** (`version: 2`). No sustituye a las
   métricas ni se escribe nunca sin un 200: es un resumen compacto, no el payload. Las filas antiguas
@@ -1832,14 +1854,13 @@ los dos de su ciclo de vida.
   evento que se perdió entero se cierra sin anunciar su comienzo.
 - **Como mucho un aviso por evento y pasada**, en orden de inicio del evento.
 - El texto del recordatorio y del inicio lleva el nombre, la ventana en hora de Madrid, el
-  multiplicador, la descripción si la hay y, si el evento lo pide, que solo cobran quienes estén
-  en el servidor de Discord. El del fin cierra con el nombre y la ventana, sin repetir lo que ya
-  no es accionable.
+  multiplicador y la descripción si la hay. El del fin cierra con el nombre y la ventana, sin
+  repetir lo que ya no es accionable.
 - Se menciona al rol de participante (`DISCORD_PARTICIPANT_ROLE_ID`) con
   `allowed_mentions` restringido a ese rol: no se pinguea a todo el mundo. **Sin ese rol no se
   manda nada** y el aviso queda pendiente; el motivo va en `announceError`.
-- **El aviso de comienzo del torneo incluye un resumen de los eventos** (nombre, ventana,
-  multiplicador y requisito de Discord). Si no cabe en un mensaje de 2000 caracteres, el aviso
+- **El aviso de comienzo del torneo incluye un resumen de los eventos** (nombre, ventana y
+  multiplicador). Si no cabe en un mensaje de 2000 caracteres, el aviso
   de inicio sale entero y el resumen en un segundo mensaje; la marca del comienzo se pone solo
   cuando han salido los dos. Sin eventos, el mensaje de inicio no cambia. Los dos mensajes salen
   con `allowed_mentions` vacío (`suppressMentions`): el nombre de un evento lo escribe el panel y

@@ -299,9 +299,12 @@ export type ObjectiveView = {
  * totales y un snapshot v7 conservaba el ranking con el orden viejo. La v9 tampoco
  * cambia la forma, pero invalida los snapshots anteriores porque el tope de
  * `imparable` pasa a depender de la ventana del torneo: un snapshot v8 conservaba
- * sus puntos y su descripción con el tope fijo de 14.
+ * sus puntos y su descripción con el tope fijo de 14. La v10 tampoco cambia la
+ * forma, pero invalida los snapshots anteriores porque el nombre visible de los
+ * `masterizando-*` pasa de «Masterizando <civ>» a «Dominador <civ>»: un snapshot
+ * v9 conservaría el label antiguo.
  */
-export const OBJECTIVES_SNAPSHOT_VERSION = 9;
+export const OBJECTIVES_SNAPSHOT_VERSION = 10;
 
 /**
  * La vista de objetivos tal y como se guarda: `ObjectiveView` más la marca de forma
@@ -761,7 +764,7 @@ export const OBJECTIVE_DEFINITIONS: readonly ObjectiveDefinition[] = [
     id: `masterizando-${civ.id}`,
     group: "civilizacion" as const,
     kind: "competition" as const,
-    label: `Masterizando ${civ.name}`,
+    label: `Dominador ${civ.name}`,
     description: `El jugador con más victorias con ${civ.name}. ${TIE_BREAK}`,
     metric: "victorias" as const,
     points: MASTERIZANDO_POINTS,
@@ -1440,7 +1443,8 @@ export type MatchAchievements = {
  * Pura y por fila, y por eso se prueba sola: las cuatro condiciones llevan umbral
  * y todas tienen que decir "no" cuando el dato no está, que es el caso de una
  * partida sin summary. `null` nunca cumple: un umbral sobre un dato que no existe
- * no se puede afirmar.
+ * no se puede afirmar. Todas exigen `apm !== null`: una fila con `apm` nulo no
+ * tiene summary, aunque conserve ceros de un resumen vacío antiguo.
  *
  * `defender` exige las **tres** pérdidas leídas a la vez: con una sola a `null` no
  * se puede decir que se defendiera el pueblo.
@@ -1448,6 +1452,7 @@ export type MatchAchievements = {
 export function matchAchievements(
   row: Pick<
     ObjectiveMatchRow,
+    | "apm"
     | "durationSeconds"
     | "feudalAgeSeconds"
     | "castleAgeSeconds"
@@ -1457,12 +1462,19 @@ export function matchAchievements(
     | "mountedVillagersLost"
   >,
 ): MatchAchievements {
+  const hasSummary = row.apm !== null;
+
   return {
-    fastFeudal: row.feudalAgeSeconds !== null && row.feudalAgeSeconds < FAST_FEUDAL_SECONDS,
-    fastCastle: row.castleAgeSeconds !== null && row.castleAgeSeconds < FAST_CASTLE_SECONDS,
+    fastFeudal:
+      hasSummary && row.feudalAgeSeconds !== null && row.feudalAgeSeconds < FAST_FEUDAL_SECONDS,
+    fastCastle:
+      hasSummary && row.castleAgeSeconds !== null && row.castleAgeSeconds < FAST_CASTLE_SECONDS,
     fastImperial:
-      row.imperialAgeSeconds !== null && row.imperialAgeSeconds < FAST_IMPERIAL_SECONDS,
+      hasSummary &&
+      row.imperialAgeSeconds !== null &&
+      row.imperialAgeSeconds < FAST_IMPERIAL_SECONDS,
     defender:
+      hasSummary &&
       row.durationSeconds !== null &&
       row.durationSeconds >= DEFENDER_MATCH_SECONDS &&
       row.villagersLost !== null &&

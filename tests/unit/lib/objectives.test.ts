@@ -36,7 +36,7 @@ import {
   type ObjectiveView,
   type PlayerAggregate,
 } from "@/lib/objectives";
-import { CIVILIZATION_IDS } from "@/lib/civs";
+import { CIVILIZATIONS, CIVILIZATION_IDS } from "@/lib/civs";
 import { DEFAULT_RULESET, RULESET_VERSION } from "@/lib/scoring";
 
 /** Una fila de partida con lo mínimo que leen el agregado y los objetivos. */
@@ -1093,9 +1093,10 @@ describe("apmRunStreak", () => {
 });
 
 describe("matchAchievements", () => {
-  /** Una fila con los siete campos que mira la función, todo a `null`. */
+  /** Una fila con los ocho campos que mira la función; solo `apm` viene informado. */
   function row(overrides: Partial<Parameters<typeof matchAchievements>[0]> = {}) {
     return {
+      apm: 120,
       durationSeconds: null,
       feudalAgeSeconds: null,
       castleAgeSeconds: null,
@@ -1108,7 +1109,31 @@ describe("matchAchievements", () => {
   }
 
   it("una partida sin summary no cumple ninguna hazaña", () => {
-    expect(matchAchievements(row())).toEqual({
+    expect(matchAchievements(row({ apm: null }))).toEqual({
+      fastFeudal: false,
+      fastCastle: false,
+      fastImperial: false,
+      defender: false,
+    });
+  });
+
+  it("con `apm` nulo no cumple ninguna hazaña aunque tenga contadores y edades", () => {
+    // Un resumen vacío antiguo pudo guardar ceros y edades; sin `apm` no hay resumen
+    // y no puede conceder `defensor-del-pueblo` ni las llegadas rápidas.
+    expect(
+      matchAchievements(
+        row({
+          apm: null,
+          durationSeconds: 1200,
+          feudalAgeSeconds: 100,
+          castleAgeSeconds: 300,
+          imperialAgeSeconds: 900,
+          villagersLost: 0,
+          gildedVillagersLost: 0,
+          mountedVillagersLost: 0,
+        }),
+      ),
+    ).toEqual({
       fastFeudal: false,
       fastCastle: false,
       fastImperial: false,
@@ -1221,6 +1246,60 @@ describe("catálogo de puntos", () => {
   });
 });
 
+describe("nombres visibles de las familias de civilización", () => {
+  /** Definición del catálogo por id: cada familia de civilización trae una por civ. */
+  function definition(id: string) {
+    return OBJECTIVE_DEFINITIONS.find((item) => item.id === id);
+  }
+
+  it("los 25 masterizando-<civ> se llaman «Dominador <civ>»", () => {
+    // Solo cambia el nombre visible: el id queda persistido en los puntos ya
+    // publicados, así que se sigue construyendo con el id de la civilización.
+    const dominadores = OBJECTIVE_DEFINITIONS.filter((item) =>
+      item.id.startsWith("masterizando-"),
+    );
+
+    expect(dominadores).toHaveLength(CIVILIZATIONS.length);
+    expect(dominadores).toHaveLength(25);
+
+    for (const civ of CIVILIZATIONS) {
+      const item = definition(`masterizando-${civ.id}`);
+
+      expect(item, `masterizando-${civ.id}`).toBeDefined();
+      expect(item?.label, `masterizando-${civ.id}`).toBe(`Dominador ${civ.name}`);
+    }
+  });
+
+  it("ningún label del catálogo dice «Masterizando»", () => {
+    const conNombreViejo = OBJECTIVE_DEFINITIONS.filter((item) =>
+      item.label.includes("Masterizando"),
+    );
+
+    expect(conNombreViejo.map((item) => item.id)).toEqual([]);
+  });
+
+  it("la familia maestro conserva «Maestro <civ>» y «Maestro de todas las civilizaciones»", () => {
+    expect(definition("maestro")?.label).toBe("Maestro de todas las civilizaciones");
+
+    for (const civ of CIVILIZATIONS) {
+      const item = definition(`maestro-${civ.id}`);
+
+      expect(item, `maestro-${civ.id}`).toBeDefined();
+      expect(item?.label, `maestro-${civ.id}`).toBe(`Maestro ${civ.name}`);
+    }
+  });
+
+  it("el nombre de un masterizando-<civ> no se confunde con el de su maestro-<civ>", () => {
+    for (const civ of CIVILIZATIONS) {
+      const dominador = definition(`masterizando-${civ.id}`)?.label;
+      const maestro = definition(`maestro-${civ.id}`)?.label;
+
+      expect(dominador, `masterizando-${civ.id}`).not.toBe(maestro);
+      expect(dominador?.startsWith("Maestro"), `masterizando-${civ.id}`).toBe(false);
+    }
+  });
+});
+
 describe("snapshot de la vista de objetivos", () => {
   /** Documento guardado mínimo y válido: `ObjectiveView` más la marca de forma. */
   function snapshot(overrides: Record<string, unknown> = {}) {
@@ -1267,7 +1346,10 @@ describe("snapshot de la vista de objetivos", () => {
     // racha actual en `imbatible` y `ansioso`, la v8 el orden de la cadena de
     // desempate y la v9 el tope de `imparable` dependiente de la ventana: un documento
     // viejo se rechaza y la vista se recalcula en vivo, que es lo que evita publicar
-    // un reparto o un ranking desfasados.
+    // un reparto o un ranking desfasados. La v10 tampoco cambia la forma, pero invalida
+    // la anterior porque el nombre visible de los `masterizando-*` pasa a «Dominador
+    // <civ>»: un documento v9 guardado conservaría el nombre viejo y se sirve el
+    // cómputo en vivo con el nuevo.
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 1 }), RULESET_VERSION),
     ).toBeNull();
@@ -1292,7 +1374,12 @@ describe("snapshot de la vista de objetivos", () => {
     expect(
       readObjectivesSnapshotValue(snapshot({ snapshotVersion: 8 }), RULESET_VERSION),
     ).toBeNull();
-    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(9);
+    // La v9 se guardó con el nombre viejo de los `masterizando-*`: se rechaza aunque
+    // la forma sea idéntica, para no seguir sirviendo «Masterizando …» desde la caché.
+    expect(
+      readObjectivesSnapshotValue(snapshot({ snapshotVersion: 9 }), RULESET_VERSION),
+    ).toBeNull();
+    expect(OBJECTIVES_SNAPSHOT_VERSION).toBe(10);
   });
 
   it("un snapshot de otra versión de las reglas no vale", () => {

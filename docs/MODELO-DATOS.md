@@ -31,6 +31,7 @@ publicable, y las tablas no son accesibles desde la Data API ([RLS](#rls-y-privi
 | `ObjectDraft` | Un **borrador de lanzamiento** pedido desde Discord, con su token y su caducidad. | `id`; `token` único |
 | `ObjectNotice` | El último **privado** de un objeto a un jugador y cómo acabó (enviado, sin cuenta o fallido). | `id`; único `(awardId, playerId, kind)` |
 | `Post` | Una **noticia** del torneo (issue 229): titular, cuerpo en Markdown básico y fecha de publicación. | `id`; `slug` único |
+| `EditionSnapshot` | La **clasificación final** congelada de una edición cerrada (el archivo de `/ediciones`). | `id`; `windowFrom` único |
 
 Relaciones: `Match`, `PlayerScore`, `ObjectiveEvent`, `ObjectiveLeadEvent`,
 `ObjectiveProgressEvent`, `ObjectiveProgressState` y `Alert` apuntan a `Player` con
@@ -113,6 +114,7 @@ Un participante. `status` decide quién puntúa: solo `APPROVED` entra en la cla
 | `status` | `PlayerStatus` | `PENDING` por defecto. `BANNED` lo pone una actuación de expulsión y solo se sale revirtiéndola; `INACTIVE` lo pone el cambio de edición y se sale reinscribiéndose por `/participar`. |
 | `registeredAt` | `DateTime?` | Cuándo se **inscribió** (no cuándo se aprobó). Define el corte `max(window.from, registeredAt)`. **La reinscripción desde `INACTIVE` lo reescribe** (es una inscripción nueva para la edición nueva); la de un `REJECTED` conserva la fecha del primer envío. `null` = cuenta desde el inicio de la ventana; sin *backfill*. |
 | `elo`, `rankLevel`, `streak`, `ladderGamesCount` | `Int`/`String`/`Int`/`Int?` | De la ladder (`GET /leaderboards/rm_solo`). `rankLevel` es el literal (`gold_2`), no la división resuelta. `streak` con signo. |
+| `previousElo`, `previousSeason`, `previousSeasonCheckedAt` | `Int?`/`Int?`/`DateTime?` | Elo de la temporada ranked anterior (issue #297), para pintarlo en la clasificación de la portada cuando el jugador no tiene elo actual. `previousSeason` es la season objetivo del último intento y va en pareja con `previousElo` para no etiquetar un rating con otra season; `previousSeasonCheckedAt` es el sello que gobierna el reintento con TTL. `null` en las tres = aún no consultado. |
 | `ladderLastGameAt` | `DateTime?` | `last_game_at` de la ladder. Va por delante de lo que importamos: solo sirve para la alerta `MISSING_LADDER_MATCHES`. |
 | `ladderUpdatedAt` | `DateTime?` | Última lectura de la ladder. Distingue "sin ladder" de "sin sync". |
 | `twitchIsLive`, `youtubeIsLive`, `kickIsLive` | `Boolean` | `false` = "no comprobado o no en directo". Los tres son degradables. El worker de directos es el dueño de los tres: pregunta a Helix por el canal de Twitch resuelto (`twitchChannel ?? twitchUrl`) y a YouTube/Kick por su canal. La ladder **solo** escribe `twitchIsLive` como respaldo cuando no hay credenciales de Twitch. |
@@ -164,7 +166,8 @@ puntúa lo aplica el motor, no el importador.
 | `feudalAgeSeconds`, `castleAgeSeconds`, `imperialAgeSeconds` | `Int?` | Segundos de partida en que se alcanzó cada edad; gana el **primer** instante. |
 | `villagersLost`, `gildedVillagersLost`, `mountedVillagersLost` | `Int?` | Aldeanos perdidos, por tipo. Los dorados y los montados van aparte porque `defensor-del-pueblo` los exige por separado. |
 | `winReason` | `String?` | Motivo de la victoria tal cual lo publica el resumen (`"Surrender"`, `"Conquest"`, `"Elimination"`…). Sin enum: AoE4World puede añadir valores. `null` = no hay resumen o el payload no traía el campo; **no** significa "sin motivo". |
-| `summaryCheckedAt` | `DateTime?` | Cuándo se obtuvo una respuesta **concluyente** del resumen (200 o 404 pasado el margen de publicación). `null` = nunca. Saca la partida de la cola: ya se sabe si hay resumen o no. |
+| `summaryMetricsVersion` | `Int?` | Versión del criterio de lectura de las métricas (`SUMMARY_METRICS_VERSION` en `src/lib/aoe4world/summary.ts`). `null` = fila anterior a versionar. El worker vuelve a pedir el resumen si `apm` no es nulo y la versión es antigua, y también reencola los resúmenes vacíos antiguos (`apm` nulo con ceros, `winReason` o evidencias). Se sube al cambiar el parser o `VILLAGER_PBGIDS`; `npm run backfill:summary-metrics` recalcula el histórico. |
+| `summaryCheckedAt` | `DateTime?` | Cuándo se obtuvo una respuesta **concluyente** del resumen (200 o 404 pasado el margen de publicación). `null` = nunca. Saca la partida de la cola: ya se sabe si hay resumen o no, salvo que sus métricas sean de una versión antigua o de un resumen vacío antiguo, que se vuelven a pedir. Un 404 concluyente limpia las métricas obsoletas. |
 | `summaryLastAttemptAt` | `DateTime?` | Cuándo se pidió el resumen por última vez, con **cualquier** desenlace (200, 404, fallo o 429). `null` = nunca se intentó. Sostiene el reintento de 1 h y detecta las partidas que se intentaron y nunca se resolvieron (`SUMMARY_NOT_REVIEWED`). |
 | `summaryAnomalies` | `Json?` | Evidencia compacta del resumen para las alertas. `null` = no hay resumen. Forma **versionada**: `{ version: 2, buildOrderReadable, firstVillagerSeconds, militaryNoGrowth: { fromSeconds, toSeconds }[], noResourceGain: { fromSeconds, toSeconds } \| null }`, con `null` en lo que no se pudo leer. `militaryNoGrowth` es una **lista** (todos los tramos en que la puntuación militar no sube respecto al muestreo anterior, los 10 más largos y de mayor a menor) porque la gracia inicial se descuenta después; `noResourceGain` es solo el más largo de la suma de recursos sin subida. El lector solo acepta la versión 2: la evidencia antigua (sin versión) se lee como "no hay datos" hasta rellenarla con `npm run backfill:summary-anomalies`. Ver `src/lib/aoe4world/summary-anomalies.ts`. |
 | `summaryObjectFacts` | `Json?` | Evidencia compacta del resumen para las **desventajas de objeto**. `null` = no hay resumen o no se pudo leer; nunca "cero". Forma **versionada**: `{ version: 2, townCentersBuilt, townCentersDestroyed, keepsBuilt, monasteryUnitsFinished, fishingBoatsFinished, combatUnitsFinished, relicPickups, wallsBuilt }`, cada lista de segundos desde el inicio, ordenada y **sin el segundo 0** (lo que existe en el arranque no se creó en la partida), o `null` si esa parte del payload no se pudo leer. Se guarda el resumen del `buildOrder` y de `actions`, no el payload. El lector tolera la **v1** (sin `wallsBuilt` y con depósitos en vez de recogidas): conserva las seis listas compartidas y deja los dos hechos nuevos a `null`. Ver `src/lib/aoe4world/summary-objects.ts` y [`OBJETOS.md`](./OBJETOS.md#la-forma-de-los-hechos). |
@@ -186,8 +189,9 @@ Ver [Índices](#índices).
 partir de ahí las escribe el worker con cada partida.
 
 Las **siete métricas** del resumen de partida (`apm` … `mountedVillagersLost`), el motivo de victoria
-(`winReason`), **dos columnas de control** (`summaryCheckedAt` y `summaryLastAttemptAt`) y las dos
-evidencias (`summaryAnomalies` y `summaryObjectFacts`) las escribe el worker desde una ruta del
+(`winReason`), su versión de criterio (`summaryMetricsVersion`), **dos columnas de control**
+(`summaryCheckedAt` y `summaryLastAttemptAt`) y las dos evidencias (`summaryAnomalies` y
+`summaryObjectFacts`) las escribe el worker desde una ruta del
 **sitio** de AoE4World (no de su API) que
 se pide aparte y solo importa a las partidas que puntúan; el detalle está en
 [`OPERACION.md`](./OPERACION.md#resumen-de-partida). Las métricas las leen cinco objetivos, y en todas
@@ -603,7 +607,7 @@ Claves vivas en producción, con quién las escribe:
 | `scoring.mapPool` | Pool de mapas del objetivo `por-tierra-y-agua`. | Worker (`refreshMapPool()`) o a mano (organización) |
 | `scoring.mapPoolSync` | Contabilidad del último refresco del pool (`fetchedAt`, `startedAt`, `nextRefresh`, `maps`). | Worker (`refreshMapPool()`) |
 | `scoring.lastRun` | Rastro del último recálculo: `ruleSetVersion`, `cacheVersion` (`SCORING_CACHE_VERSION`), `playersRanked` y las cifras del resultado. Lo lee el worker para decidir si puede saltarse el recálculo. | `recomputeScores()` |
-| `scoring.objectives` | Vista pública de objetivos (`ObjectiveView`) con su `snapshotVersion` (hoy 8) y la huella del contenido. La leen `/objetivos` y la ficha de participante; si falta o no valida, se recomputa en vivo. | `recomputeScores()` |
+| `scoring.objectives` | Vista pública de objetivos (`ObjectiveView`) con su `snapshotVersion` (hoy 10) y la huella del contenido. La leen `/objetivos` y la ficha de participante; si falta o no valida, se recomputa en vivo. | `recomputeScores()` |
 | `scoring.objectiveLeadHistory` | Marca de la reconstrucción del historial de liderazgos: `{ version, editionFrom }`. Si no coincide con `OBJECTIVE_LEAD_HISTORY_VERSION` o con la edición activa, el recálculo reconstruye `ObjectiveLeadEvent` desde las partidas y actualiza la marca. | `recomputeScores()`; también `npm run backfill:objective-leads` |
 | `sync.lastRun` | Rastro de la última pasada de sincronización. | Worker (`src/lib/aoe4world/sync.ts`) |
 | `sync.gamesCursor` | Cursor global de partidas: `updatedAt` (el `updated_since` de la siguiente pasada), `seededAt`, `seededFrom`, la racha de lotes truncados y el mejor `backfillPending` visto. | Worker (`src/lib/aoe4world/sync.ts`), con `writeGamesCursor()` |
@@ -690,9 +694,9 @@ cualquier base que se actualice con `db:push` las recibe. Están en la lista exp
 [`scripts/db-security.ts`](../scripts/db-security.ts), porque una tabla nueva nace con
 los permisos por defecto de Supabase (ver [RLS y privilegios](#rls-y-privilegios)).
 
-`Match.summaryObjectFacts` es una columna **nueva**: llega con el siguiente
-`npm run db:push`, es aditiva y no toca ninguna fila. Hay que aplicarla **antes** de
-desplegar el código que la usa: sin la columna, el `update` del resumen falla y el paso
+`Match.summaryObjectFacts` y `Match.summaryMetricsVersion` son columnas **nuevas**: llegan con
+el siguiente `npm run db:push`, son aditivas y no tocan ninguna fila. Hay que aplicarlas **antes** de
+desplegar el código que las usa: sin la columna, el `update` del resumen falla y el paso
 del summary no guarda nada (el motivo queda en `summariesError` y en `objectsError`).
 
 ## `ObjectThrow`
@@ -779,6 +783,31 @@ Una **noticia** del torneo (issue 229). La escribe el superadministrador desde
 
 Índice `(publishedAt)`: el listado público (publicadas y por fecha descendente).
 
+## `EditionSnapshot`
+
+La **clasificación final congelada** de una edición ya cerrada: la foto de las filas de
+`PlayerScore` que la clasificación pública mostraba en el instante del cierre, para que la web la
+muestre después de que el recálculo de la edición nueva borre las filas de la anterior
+(`PlayerScore` es una tabla viva). La escribe `captureEditionSnapshot()`
+(`src/lib/edition-snapshots.ts`) **antes** de escribir la ventana nueva, en las dos vías que
+empiezan una edición: el panel (`saveTournamentWindow`) y `npm run db:window`
+(`scripts/db-window.ts`); si la captura falla, la operación se rechaza y no se escribe nada. La
+leen las páginas públicas `/ediciones` (listado) y `/ediciones/[id]` (ficha), con
+`listEditionSnapshots()` y `getEditionSnapshot()` (`src/lib/public.ts`).
+
+| Campo | Tipo | Nota |
+|---|---|---|
+| `id` | `String` (cuid) | Clave interna; es la dirección de la ficha pública (`/ediciones/<id>`). |
+| `windowFrom` | `DateTime` único | **Identidad de la edición**: la misma cohorte `editionFrom` de `ObjectiveLeadEvent` y `ObjectiveProgressEvent`. El `upsert` de la captura es por esta columna. |
+| `name` | `String` | Nombre de la edición (`edition.config.name`), el que enseña la web. |
+| `windowTo` | `DateTime` | Fin de la ventana de la edición archivada. |
+| `capturedAt` | `DateTime` | Cuándo se congeló la foto; se reescribe si se recaptura la misma ventana. |
+| `rows` | `Json` | Documento congelado: filas `{ rank, profileId, name, points, wins, matches }` en el orden de presentación de la clasificación. La lectura es tolerante (`parseSnapshotRows()`): una fila corrupta se descarta sola. |
+
+Índice `(windowFrom)` (único): la identidad de la edición y el `upsert` de la captura. **Sin
+relaciones con `Player`**: el archivo tiene que sobrevivir a un borrado y guarda `profileId` y
+`name` como datos, no como clave foránea.
+
 ## Índices
 
 Los índices reales en producción, y la consulta que sostiene cada uno. La regla: **un índice que no
@@ -841,7 +870,7 @@ marca de revertida y la condición de equipo de las partidas por equipos) y lo r
 
 ## RLS y privilegios
 
-Postura **cerrada**, aplicada a las diecinueve tablas de `public`:
+Postura **cerrada**, aplicada a las veinte tablas de `public`:
 
 | Paso | Qué |
 |---|---|
@@ -850,7 +879,7 @@ Postura **cerrada**, aplicada a las diecinueve tablas de `public`:
 | 3 | **Ningún `grant`** a `anon` ni a `authenticated`. |
 | 4 | Comprobar con `npm run db:security -- --check`. |
 
-Estado real: RLS activa y 0 políticas en las diecinueve tablas, y sin permisos para `anon` ni
+Estado real: RLS activa y 0 políticas en las veinte tablas, y sin permisos para `anon` ni
 `authenticated`. `service_role` conserva sus permisos y su `BYPASSRLS`: es un rol de infraestructura
 de Supabase, no un cliente del torneo. Consecuencia en la Data API: **`401 permission denied`** (el
 permiso de tabla se comprueba antes que RLS). No se "arregla" concediendo `SELECT`; si algún día
@@ -861,7 +890,7 @@ hace falta servir una tabla, sería con una vista `security_invoker = true` y un
 - Antes de activar RLS, el script comprueba que el rol de `DATABASE_URL` tenga `BYPASSRLS`; si no,
   se niega a aplicar nada (la web dejaría de ver datos en silencio).
 - La lista de tablas del script es **explícita**: al añadir una tabla hay que añadirla ahí, porque
-  una tabla nueva nace con los permisos por defecto de Supabase. Las diecinueve están en esa lista;
+  una tabla nueva nace con los permisos por defecto de Supabase. Las veinte están en esa lista;
   `ObjectiveProgressEvent` y `ObjectiveProgressState` entraron con la API del overlay y se leen solo
   por el DAL, nunca por la Data API.
 

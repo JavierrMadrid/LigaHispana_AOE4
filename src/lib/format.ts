@@ -608,3 +608,32 @@ export function teamSizesFromRawJson(rawJson: unknown): number[] {
 
   return teams.filter(Array.isArray).map((team) => (team as unknown[]).length);
 }
+
+/**
+ * Qué elo se pinta en la clasificación de la portada y si viene de la temporada
+ * anterior (issue #297).
+ *
+ * Cuando la ranked en curso todavía no ha puntado a un jugador, `elo` llega a
+ * `null` aunque tenga histórico: en vez de pintar el guion de «sin dato» se
+ * recurre al elo que el worker guardó de la temporada ranked anterior
+ * (`previousElo`), y se marca con `fromPreviousSeason` para que la vista lo
+ * atenúe. **La decisión de atenuar es de la UI**, no de aquí: esta función solo
+ * resuelve cuál de los dos números manda.
+ *
+ * La discriminación es por `null`, nunca por falsedad: un elo de `0` es un
+ * número válido y manda sobre el histórico igual que cualquier otro.
+ */
+export function resolveEloDisplay(
+  elo: number | null,
+  previousElo: number | null,
+): { value: number | null; fromPreviousSeason: boolean } {
+  if (elo !== null) {
+    return { value: elo, fromPreviousSeason: false };
+  }
+
+  if (previousElo !== null) {
+    return { value: previousElo, fromPreviousSeason: true };
+  }
+
+  return { value: null, fromPreviousSeason: false };
+}

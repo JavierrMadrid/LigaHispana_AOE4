@@ -423,6 +423,50 @@ describe("leaderboard", () => {
   it("una página de ladder sin `key` se descarta", () => {
     expect(parseLadderPage({ page: 2, players: [ENTRADA] })).toBeNull();
   });
+
+  /**
+   * La `season` es lo que permite pedir el elo de una temporada pasada. Lo
+   * medido contra la API real: la temporada **actual** (15) viaja como número en
+   * la respuesta sin parámetro, y las pasadas (con `?season=13`, `?season=14`)
+   * viajan como **texto**. Las dos formas tienen que leerse igual.
+   */
+  it("`season` en texto numérico se lee como número (medido pidiendo `?season=14`)", () => {
+    expect(parseLeaderboard({ key: "rm_solo", season: "14" })?.season).toBe(14);
+  });
+
+  it("`season` como número se lee igual (la temporada actual viaja así)", () => {
+    expect(parseLeaderboard({ key: "rm_solo", season: 15 })?.season).toBe(15);
+  });
+
+  it("sin `season` queda `null`, que es un hueco de datos y no un cero", () => {
+    expect(parseLeaderboard({ key: "rm_solo" })?.season).toBeNull();
+    expect(parseLeaderboard({ key: "rm_solo", season: null })?.season).toBeNull();
+    expect(parseLeaderboard({ key: "rm_solo", season: "nope" })?.season).toBeNull();
+  });
+
+  it("una entrada con `rating: null` se lee con `rating === null` (temporada sin datos)", () => {
+    // Comportamiento medido: pedir una temporada en la que el jugador no tiene
+    // datos devuelve 200 con la entrada presente y los campos de rating a null.
+    // `null` significa "sin dato"; `0` sería un rating real y la clasificación
+    // pintaría un elo inventado.
+    const entrada = parseLeaderboard({
+      key: "rm_solo",
+      season: "13",
+      players: [{ ...ENTRADA, rating: null, rank: null, rank_level: null, streak: null }],
+    })?.players[0];
+
+    expect(entrada?.rating).toBeNull();
+    expect(entrada?.rating).not.toBe(0);
+    expect(entrada?.rank).toBeNull();
+    expect(entrada?.rankLevel).toBeNull();
+    // La entrada sigue siendo válida: se identifica por `profile_id`, así que
+    // no se pierde solo porque esa temporada no tenga rating.
+    expect(entrada?.profileId).toBe(4321);
+  });
+
+  it("la `season` de la página no se pierde al leer una ladder con paginación", () => {
+    expect(parseLadderPage({ key: "rm_solo", season: "14", players: [ENTRADA] })?.season).toBe(14);
+  });
 });
 
 describe("parseAutocomplete", () => {

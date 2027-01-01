@@ -293,10 +293,10 @@ bloqueados y solo dejan fijar el fin.
 **Cuando la edición ya ha terminado, el inicio se puede mover para empezar la siguiente.** Pasado
 `window.to` (`editionEnded()`), el torneo ya no reparte puntos y `Fechas` vuelve a admitir las dos
 fechas. Mover el inicio **empieza una edición nueva**: se exige la confirmación `confirmNewEdition`, la
-clasificación se recalcula contra la ventana nueva y la edición anterior deja de mostrarse en la web,
-aunque sus partidas y sus historiales siguen guardados. Mover solo el fin no pide confirmación. Con el
-inicio nuevo en el futuro la ventana vuelve a estar sin empezar, así que las reglas de `Puntuación`
-vuelven a ser editables.
+clasificación se recalcula contra la ventana nueva y la clasificación final de la edición anterior
+queda archivada en `/ediciones` (sus partidas y sus historiales siguen guardados como antes). Mover
+solo el fin no pide confirmación. Con el inicio nuevo en el futuro la ventana vuelve a estar sin
+empezar, así que las reglas de `Puntuación` vuelven a ser editables.
 
 **La edición nueva no hereda participantes.** En la misma transacción que escribe la ventana, todos los
 `APPROVED` y `PENDING` quedan `INACTIVE`: no puntúan en la edición nueva (el motor solo publica

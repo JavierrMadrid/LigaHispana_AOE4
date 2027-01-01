@@ -145,6 +145,9 @@ export function createHomeStressRows(ruleset: ScoringRuleset = DEFAULT_RULESET):
       awards: Object.fromEntries(objectives.map(({ id, points, count }) => [id, { points, count }])),
     } };
     const unranked = index % 7 === 0;
+    // issue #297: algunas filas sin elo actual traen el de la temporada anterior
+    // de ejemplo, para que `?preview=stress` enseñe el pintado atenuado.
+    const conEloAnterior = unranked && index % 21 === 0;
     const divisionIndex = index % DIVISIONS.length;
     const division = DIVISIONS[divisionIndex];
     const tier = Math.floor(index / DIVISIONS.length) % 3 + 1;
@@ -168,6 +171,8 @@ export function createHomeStressRows(ruleset: ScoringRuleset = DEFAULT_RULESET):
       wins,
       losses,
       elo: unranked ? null : ELO_BASE[divisionIndex] + (tier - 1) * 65 + index % 45,
+      previousElo: conEloAnterior ? 2056 - (index % 4) * 65 : null,
+      previousSeason: conEloAnterior ? 14 : null,
       division: unranked ? null : division.id,
       rankLevel: unranked ? null : `${division.rankLevelPrefix}_${tier}`,
       streak,

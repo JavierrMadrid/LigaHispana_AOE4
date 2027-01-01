@@ -9,9 +9,11 @@ import {
   grantObjectAwardManually,
   readObjectThrowBlockersForAdmin,
   revokeObjectAwardsFromStreamExcluded,
+  syncDailyObjectAwards,
   throwObject,
   type ObjectAwardsClient,
 } from "@/lib/object-awards";
+import { DEFAULT_RULESET } from "@/lib/scoring";
 
 /**
  * El orden del desplegable de lanzamiento.
@@ -61,6 +63,7 @@ describe("compareObjectThrowTargets", () => {
 const NOW = new Date("2026-12-10T12:00:00.000Z");
 const OLD = new Date("2026-12-09T10:00:00.000Z");
 const LATER = new Date("2026-12-10T12:01:00.000Z");
+const TEST_WINDOW = { from: "2026-12-01T00:00:00.000Z", to: "2027-01-01T00:00:00.000Z" };
 
 type FakeAward = {
   id: string;
@@ -137,6 +140,8 @@ function fakeClient(input: {
   matches?: FakeMatch[];
   players?: string[];
   throws?: FakeThrow[];
+  onQueryRaw?: (key: string, awards: FakeAward[]) => void;
+  rulesetWindow?: { from: string; to: string | null };
 }) {
   const awards = [input.award, ...(input.otherAwards ?? [])];
   const matches = (input.matches ?? []).map((match) => ({ ...match }));
@@ -151,7 +156,15 @@ function fakeClient(input: {
       findUnique: async ({ where }: { where: { key: string } }) =>
         where.key === "edition.config"
           ? { key: where.key, value: { version: 1, objectsEnabled: true } }
-          : null,
+          : where.key === "scoring.ruleset"
+            ? {
+                key: where.key,
+                value: {
+                  version: DEFAULT_RULESET.version,
+                  window: input.rulesetWindow ?? TEST_WINDOW,
+                },
+              }
+            : null,
     },
     objectAward: {
       findUnique: async ({ where }: { where: { id?: string } }) => {
@@ -222,8 +235,10 @@ function fakeClient(input: {
               return true;
             })
             .map((row) => ({
+              fromId: row.fromId,
               toId: row.toId,
               at: row.at,
+              returned: row.returned,
               award: {
                 kind: awards.find((item) => item.id === row.awardId)?.kind,
               },
@@ -296,6 +311,11 @@ function fakeClient(input: {
       findUnique: async () => null,
       count: async () => 0,
     },
+    $queryRaw: async (_strings: unknown, ...values: unknown[]) => {
+      const key = typeof values[0] === "string" ? values[0] : "";
+      input.onQueryRaw?.(key, awards);
+      return [];
+    },
     $transaction: async (
       operations:
         | Promise<unknown>[]
@@ -313,7 +333,7 @@ function fakeClient(input: {
 }
 
 describe("readObjectThrowBlockersForAdmin", () => {
-  it("incluye desventajas activas y lanzamientos de hoy aunque el premio sea anterior a la ventana del historial", async () => {
+  it("incluye desventajas activas aunque el premio sea anterior a la ventana del historial", async () => {
     const activeOld = makeAward({
       id: "award-old-active",
       day: new Date("2026-11-01T00:00:00.000Z"),
@@ -332,17 +352,6 @@ describe("readObjectThrowBlockersForAdmin", () => {
     const { client } = fakeClient({
       award: makeAward(),
       otherAwards: [activeOld, closedOld],
-      throws: [
-        {
-          id: "throw-old",
-          awardId: "award-old-closed",
-          fromId: "objetivo",
-          toId: "tercero",
-          at: new Date("2026-12-10T09:00:00.000Z"),
-          roll: 0.5,
-          returned: false,
-        },
-      ],
     });
 
     const blockers = await readObjectThrowBlockersForAdmin({
@@ -360,15 +369,60 @@ describe("readObjectThrowBlockersForAdmin", () => {
           pending: true,
           disadvantageActive: true,
         },
-        {
-          kind: ObjectKind.MONEDA,
-          holderId: "tercero",
-          at: new Date("2026-12-10T09:00:00.000Z"),
-          pending: false,
-          disadvantageActive: false,
-        },
       ]),
     );
+  });
+});
+
+describe("throwObject: edición terminada", () => {
+  const endedWindow = { from: "2026-11-01T00:00:00.000Z", to: "2026-12-10T00:00:00.000Z" };
+
+  it("rechaza el lanzamiento si la edición ya terminó y no escribe nada", async () => {
+    const { client, state } = fakeClient({ award: makeAward(), rulesetWindow: endedWindow });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: NOW,
+        random: () => 0.5,
+      }),
+    ).rejects.toThrow(/La edición ya ha terminado: no se pueden lanzar objetos/);
+
+    expect(state.throws).toHaveLength(0);
+    expect(state.awards[0]?.holderId).toBe("ganador");
+    expect(state.awards[0]?.heldSince).toBeNull();
+    expect(state.awards[0]?.exitedAt).toBeNull();
+  });
+
+  it("en el instante window.to ya está terminada (fin inclusivo)", async () => {
+    const { client } = fakeClient({ award: makeAward(), rulesetWindow: endedWindow });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: new Date(endedWindow.to),
+        random: () => 0.5,
+      }),
+    ).rejects.toThrow(/edición ya ha terminado/);
+  });
+
+  it("un instante anterior a window.to sigue permitiendo lanzar", async () => {
+    const { client, state } = fakeClient({ award: makeAward(), rulesetWindow: endedWindow });
+
+    const result = await throwObject({
+      client,
+      awardId: "award-1",
+      toId: "objetivo",
+      now: new Date("2026-12-09T23:59:59.999Z"),
+      random: () => 0.5,
+    });
+
+    expect(result.holderId).toBe("objetivo");
+    expect(state.throws).toHaveLength(1);
   });
 });
 
@@ -398,6 +452,97 @@ describe("throwObject y la nueva semántica de la desventaja", () => {
     expect(result.returned).toBe(false);
     expect(state.awards[0]?.holderId).toBe("objetivo");
     expect(state.awards[0]?.heldSince).toEqual(NOW);
+  });
+
+  it("bloquea lanzar un objeto sin estrenar si una devolución aplicaría una segunda desventaja del mismo tipo al lanzador", async () => {
+    const { client, state } = fakeClient({
+      award: makeAward({ holderId: "ganador" }),
+      otherAwards: [
+        makeAward({
+          id: "award-2",
+          winnerId: "otro",
+          holderId: "ganador",
+          heldSince: OLD,
+        }),
+      ],
+    });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: NOW,
+        random: () => 0.01,
+      }),
+    ).rejects.toThrow(/ya tienes aplicado un objeto de ese tipo/);
+    expect(state.throws).toHaveLength(0);
+  });
+
+  it("rechaza el lanzamiento si otro lanzamiento deja una desventaja activa del mismo tipo en el objetivo antes de escribir", async () => {
+    let injectado = false;
+    const { client, state } = fakeClient({
+      award: makeAward(),
+      onQueryRaw: (key, awards) => {
+        if (!injectado && key.includes("MONEDA")) {
+          injectado = true;
+          awards.push(
+            makeAward({
+              id: "award-carrera",
+              winnerId: "otro",
+              holderId: "objetivo",
+              heldSince: OLD,
+            }),
+          );
+        }
+      },
+    });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: NOW,
+        random: () => 0.5,
+      }),
+    ).rejects.toThrow(
+      "No puedes lanzarle «Moneda del Rey falsificada» a objetivo: ya tiene una desventaja activa de ese tipo.",
+    );
+    expect(state.throws).toHaveLength(0);
+    expect(state.awards.find((award) => award.id === "award-1")?.heldSince).toBeNull();
+  });
+
+  it("rechaza la devolución si otro lanzamiento deja una desventaja activa del mismo tipo en el lanzador antes de escribir", async () => {
+    let injectado = false;
+    const { client, state } = fakeClient({
+      award: makeAward({ holderId: "ganador" }),
+      onQueryRaw: (key, awards) => {
+        if (!injectado && key.includes("MONEDA")) {
+          injectado = true;
+          awards.push(
+            makeAward({
+              id: "award-carrera",
+              winnerId: "otro",
+              holderId: "ganador",
+              heldSince: OLD,
+            }),
+          );
+        }
+      },
+    });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: NOW,
+        random: () => 0,
+      }),
+    ).rejects.toThrow(/ya tienes aplicado un objeto de ese tipo/);
+    expect(state.throws).toHaveLength(0);
+    expect(state.awards.find((award) => award.id === "award-1")?.heldSince).toBeNull();
   });
 
   it("bloquea el lanzamiento si el objetivo ya tiene una desventaja activa del mismo tipo", async () => {
@@ -1168,5 +1313,232 @@ describe("grantObjectAwardManually", () => {
 
     expect(award.winnerMatchId).toBe("m-rendicion");
     expect(state.createdAwards).toHaveLength(1);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Premio del día: reconciliación y consulta de pendientes                     */
+/* -------------------------------------------------------------------------- */
+
+type SyncCandidateRow = {
+  id: string;
+  gameId: string;
+  playerId: string;
+  startedAtMs: number;
+  winReason: string | null;
+  durationSeconds: number | null;
+};
+
+type SyncWinnerMatchRow = {
+  id: string;
+  gameId: string;
+  playerId: string;
+  startedAt: Date;
+};
+
+function rawQueryText(query: unknown): string {
+  return Object.getOwnPropertyNames(query as object)
+    .map((key) => {
+      const value = (query as Record<string, unknown>)[key];
+      if (typeof value === "string") return value;
+      if (Array.isArray(value)) return value.map((item) => String(item)).join(" ");
+      return JSON.stringify(value);
+    })
+    .join(" ");
+}
+
+function fakeSyncDailyClient(input: {
+  candidateRows?: SyncCandidateRow[];
+  pendingRows?: Array<{ playerId: string; dayMs: number }>;
+  awards?: FakeAward[];
+  winnerMatches?: SyncWinnerMatchRow[];
+  objectsEnabled?: boolean;
+} = {}) {
+  const awards = (input.awards ?? []).map((award) => ({ ...award }));
+  const winnerMatches = (input.winnerMatches ?? []).map((match) => ({ ...match }));
+  const created: Array<Record<string, unknown>> = [];
+  const updates: Array<{ where: { id: string }; data: { winnerMatchId: string } }> = [];
+  const rawQueries: unknown[] = [];
+  const transactionOptions: unknown[] = [];
+
+  const client = {
+    setting: {
+      findUnique: async ({ where }: { where: { key: string } }) =>
+        where.key === "edition.config"
+          ? {
+              key: where.key,
+              value: { version: 1, objectsEnabled: input.objectsEnabled ?? true },
+            }
+          : null,
+    },
+    $queryRaw: async (query: unknown) => {
+      rawQueries.push(query);
+      return rawQueryText(query).includes("summaryCheckedAt")
+        ? (input.pendingRows ?? [])
+        : (input.candidateRows ?? []);
+    },
+    $transaction: async (
+      callback: (tx: unknown) => Promise<unknown>,
+      options?: { isolationLevel?: string },
+    ) => {
+      transactionOptions.push(options);
+      return callback(client);
+    },
+    objectAward: {
+      findMany: async () =>
+        awards.map((award) => ({
+          id: award.id,
+          kind: award.kind,
+          day: award.day,
+          winnerId: award.winnerId,
+          winnerMatchId: award.winnerMatchId,
+        })),
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { winnerMatchId: string };
+      }) => {
+        updates.push({ where, data });
+        const award = awards.find((item) => item.id === where.id);
+        if (award === undefined) throw new Error("award not found");
+        Object.assign(award, data);
+        return { ...award };
+      },
+      createManyAndReturn: async ({ data }: { data: Array<Record<string, unknown>> }) => {
+        const rows = data.map((item, index) => {
+          const row = { id: `created-${created.length + index + 1}`, ...item };
+          created.push(row);
+          return row;
+        });
+        return rows;
+      },
+    },
+    match: {
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
+        winnerMatches
+          .filter((match) => where.id.in.includes(match.id))
+          .map((match) => ({ ...match })),
+    },
+  };
+
+  return {
+    state: { awards, created, updates, rawQueries, transactionOptions },
+    client: client as unknown as ObjectAwardsClient,
+  };
+}
+
+describe("syncDailyObjectAwards", () => {
+  it("reconcilia a la victoria más temprana cuando el resumen llega tarde y solo toca winnerMatchId", async () => {
+    const award = makeAward({
+      id: "award-moneda",
+      kind: ObjectKind.MONEDA,
+      day: new Date("2026-12-21T00:00:00.000Z"),
+      winnerId: "mr-jayse",
+      winnerMatchId: "m-tarde",
+      holderId: "objetivo",
+      penaltyId: "sin-barcos-pesqueros",
+      heldSince: OLD,
+    });
+    const { client, state } = fakeSyncDailyClient({
+      awards: [award],
+      candidateRows: [
+        {
+          id: "m-tarde",
+          gameId: "266251808",
+          playerId: "mr-jayse",
+          startedAtMs: Date.parse("2026-12-21T14:39:15.000Z"),
+          winReason: "Elimination",
+          durationSeconds: 1236,
+        },
+        {
+          id: "m-primera",
+          gameId: "266246604",
+          playerId: "mr-jayse",
+          startedAtMs: Date.parse("2026-12-21T14:03:54.000Z"),
+          winReason: "Elimination",
+          durationSeconds: 861,
+        },
+        {
+          id: "m-rendicion",
+          gameId: "266249045",
+          playerId: "mr-jayse",
+          startedAtMs: Date.parse("2026-12-21T14:19:52.000Z"),
+          winReason: "Surrender",
+          durationSeconds: 1088,
+        },
+      ],
+      winnerMatches: [
+        {
+          id: "m-tarde",
+          gameId: "266251808",
+          playerId: "mr-jayse",
+          startedAt: new Date("2026-12-21T14:39:15.000Z"),
+        },
+      ],
+    });
+
+    const result = await syncDailyObjectAwards({
+      client,
+      now: new Date("2026-12-22T00:00:00.000Z"),
+      random: () => 0.5,
+    });
+
+    expect(result).toEqual({ created: 0, updated: 1, awards: [] });
+    expect(state.updates).toEqual([
+      { where: { id: "award-moneda" }, data: { winnerMatchId: "m-primera" } },
+    ]);
+    expect(state.awards[0]?.winnerMatchId).toBe("m-primera");
+    expect(state.awards[0]?.holderId).toBe("objetivo");
+    expect(state.awards[0]?.penaltyId).toBe("sin-barcos-pesqueros");
+    expect(state.awards[0]?.heldSince).toEqual(OLD);
+    expect(state.transactionOptions).toEqual([
+      { isolationLevel: "RepeatableRead" },
+    ]);
+    expect(state.rawQueries).toHaveLength(2);
+    expect(rawQueryText(state.rawQueries[1])).toContain("historyPublic");
+    expect(rawQueryText(state.rawQueries[1])).toContain("is distinct from false");
+  });
+
+  it("no pisa un alta manual cuando la partida actual es anterior que la candidata", async () => {
+    const award = makeAward({
+      id: "award-manual",
+      kind: ObjectKind.RELIQUIA,
+      day: new Date("2026-12-21T00:00:00.000Z"),
+      winnerId: "ana",
+      winnerMatchId: "m-rendicion",
+    });
+    const { client, state } = fakeSyncDailyClient({
+      awards: [award],
+      candidateRows: [
+        {
+          id: "m-sagrada",
+          gameId: "2",
+          playerId: "ana",
+          startedAtMs: Date.parse("2026-12-21T12:00:00.000Z"),
+          winReason: "Sacred Victory",
+          durationSeconds: 900,
+        },
+      ],
+      winnerMatches: [
+        {
+          id: "m-rendicion",
+          gameId: "1",
+          playerId: "ana",
+          startedAt: new Date("2026-12-21T09:00:00.000Z"),
+        },
+      ],
+    });
+
+    const result = await syncDailyObjectAwards({
+      client,
+      now: new Date("2026-12-22T00:00:00.000Z"),
+      random: () => 0.5,
+    });
+
+    expect(result).toEqual({ created: 0, updated: 0, awards: [] });
+    expect(state.updates).toEqual([]);
+    expect(state.awards[0]?.winnerMatchId).toBe("m-rendicion");
   });
 });

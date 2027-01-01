@@ -4,6 +4,7 @@ import {
   GILDED_VILLAGER_PBGID,
   MOUNTED_VILLAGER_PBGID,
   SUMMARY_MAX_PER_RUN,
+  SUMMARY_METRICS_VERSION,
   SUMMARY_MISSING_GRACE_MS,
   SUMMARY_RETRY_DELAY_MS,
   VILLAGER_PBGIDS,
@@ -12,6 +13,7 @@ import {
   isSummaryMissingConclusive,
   parseGameSummary,
   planSummaryBackfill,
+  summaryWriteDecision,
   type SummaryBackfillCandidate,
 } from "@/lib/aoe4world/summary";
 import { mockGameSummaryPayload } from "@/lib/aoe4world/mock/summary";
@@ -169,8 +171,12 @@ describe("parseGameSummary", () => {
     });
   });
 
-  it("sin `apm` no hay marca de summary: queda a null", () => {
-    expect(parseGameSummary(payload({}, { apm: undefined }), PROFILE)?.apm).toBeNull();
+  it("sin `apm` no hay resumen: devuelve null en vez de métricas en cero", () => {
+    expect(parseGameSummary(payload({}, { apm: undefined }), PROFILE)).toBeNull();
+    expect(parseGameSummary(payload({}, { apm: null }), PROFILE)).toBeNull();
+    expect(
+      parseGameSummary(payload({}, { apm: undefined, actions: {}, buildOrder: [] }), PROFILE),
+    ).toBeNull();
   });
 
   it("no inventa pérdidas de otras unidades", () => {
@@ -299,6 +305,17 @@ describe("fetchGameSummary", () => {
     expect(outcome.kind).toBe("failure");
   });
 
+  it("un 200 sin `apm` es `failure`, no un summary vacío: el worker no escribe `summaryCheckedAt`", async () => {
+    const { fetch: fake } = fetchQueResponde(
+      200,
+      payload({}, { apm: undefined, actions: {}, buildOrder: [] }),
+    );
+
+    const outcome = await fetchGameSummary(PROFILE, "9123456", { ...OPCIONES, fetch: fake });
+
+    expect(outcome).toMatchObject({ kind: "failure", throttled: false });
+  });
+
   it("un fallo de red es `failure` y no lanza", async () => {
     const roto = (async () => {
       throw new Error("sin red");
@@ -387,6 +404,94 @@ describe("fetchGameSummary", () => {
   });
 });
 
+describe("summaryWriteDecision", () => {
+  const ATTEMPTED = new Date("2026-12-21T16:00:00.000Z");
+  const RECENT_FINISHED = new Date("2026-12-21T15:32:37.000Z");
+  const OLD_FINISHED = new Date("2026-12-21T12:00:00.000Z");
+
+  it("un summary legible escribe métricas, evidencias, versión y las dos marcas", async () => {
+    const { fetch: fake } = fetchQueResponde(200, payload());
+    const outcome = await fetchGameSummary(PROFILE, "9123456", { ...OPCIONES, fetch: fake });
+    const decision = summaryWriteDecision(outcome, ATTEMPTED, RECENT_FINISHED);
+
+    expect(decision.kind).toBe("summary");
+
+    if (decision.kind !== "summary") {
+      throw new Error("se esperaba un summary");
+    }
+
+    expect(decision.data).toMatchObject({
+      apm: 137,
+      villagersLost: 2,
+      winReason: null,
+      summaryMetricsVersion: SUMMARY_METRICS_VERSION,
+      summaryCheckedAt: ATTEMPTED,
+      summaryLastAttemptAt: ATTEMPTED,
+    });
+    expect(decision.data.summaryAnomalies).not.toBeNull();
+    expect(decision.data.summaryObjectFacts).not.toBeNull();
+  });
+
+  it("un fallo o un 200 sin `apm` solo apunta el intento, sin marcas ni métricas", async () => {
+    const fallos = await Promise.all([
+      fetchQueResponde(503),
+      fetchQueResponde(200, payload({}, { apm: undefined, actions: {}, buildOrder: [] })),
+    ]);
+
+    for (const { fetch: fake } of fallos) {
+      const outcome = await fetchGameSummary(PROFILE, "9123456", { ...OPCIONES, fetch: fake });
+      const decision = summaryWriteDecision(outcome, ATTEMPTED, RECENT_FINISHED);
+
+      expect(decision.kind).toBe("failure");
+      expect(decision.data).toEqual({ summaryLastAttemptAt: ATTEMPTED });
+      expect(decision.data).not.toHaveProperty("summaryCheckedAt");
+      expect(decision.data).not.toHaveProperty("apm");
+      expect(decision.data).not.toHaveProperty("summaryMetricsVersion");
+    }
+  });
+
+  it("un 404 concluyente limpia las métricas obsoletas y escribe las marcas", () => {
+    const decision = summaryWriteDecision(
+      { kind: "none", reason: null },
+      ATTEMPTED,
+      OLD_FINISHED,
+    );
+
+    expect(decision.kind).toBe("missing");
+
+    if (decision.kind !== "missing") {
+      throw new Error("se esperaba un 404 concluyente");
+    }
+
+    expect(decision.data).toMatchObject({
+      apm: null,
+      feudalAgeSeconds: null,
+      castleAgeSeconds: null,
+      imperialAgeSeconds: null,
+      villagersLost: null,
+      gildedVillagersLost: null,
+      mountedVillagersLost: null,
+      winReason: null,
+      summaryMetricsVersion: null,
+      summaryAnomalies: null,
+      summaryObjectFacts: null,
+      summaryCheckedAt: ATTEMPTED,
+      summaryLastAttemptAt: ATTEMPTED,
+    });
+  });
+
+  it("un 404 de partida reciente solo apunta el intento", () => {
+    const decision = summaryWriteDecision(
+      { kind: "none", reason: null },
+      ATTEMPTED,
+      RECENT_FINISHED,
+    );
+
+    expect(decision.kind).toBe("missing-pending");
+    expect(decision.data).toEqual({ summaryLastAttemptAt: ATTEMPTED });
+  });
+});
+
 describe("isSummaryMissingConclusive", () => {
   const NOW = new Date("2026-12-16T20:00:00.000Z");
 
@@ -426,6 +531,7 @@ describe("planSummaryBackfill", () => {
       checkedAt?: string | null;
       attemptedAt?: string | null;
       objectAwardPending?: boolean;
+      metricsOutdated?: boolean;
     } = {},
     profileId = 1,
     playerId = `p${profileId}`,
@@ -440,6 +546,7 @@ describe("planSummaryBackfill", () => {
       finishedAt: new Date(finishedAt),
       summaryCheckedAt: checked === null ? null : new Date(checked),
       summaryLastAttemptAt: attempted === null ? null : new Date(attempted),
+      metricsOutdated: options.metricsOutdated ?? false,
       objectAwardPending: options.objectAwardPending ?? false,
     };
   }
@@ -514,6 +621,38 @@ describe("planSummaryBackfill", () => {
     expect(
       ids(planSummaryBackfill([candidate("1", "2026-10-01T10:00:00.000Z", { checkedAt: "2026-10-01T10:05:00.000Z" })], { now: NOW })),
     ).toEqual([]);
+  });
+
+  it("vuelve a pedir una partida concluyente si sus métricas son de una versión antigua o de un resumen vacío antiguo", () => {
+    const plan = planSummaryBackfill(
+      [
+        candidate("vieja", "2026-10-17T10:00:00.000Z", {
+          checkedAt: "2026-10-17T10:05:00.000Z",
+          metricsOutdated: true,
+        }),
+        candidate("actual", "2026-10-17T11:00:00.000Z", {
+          checkedAt: "2026-10-17T11:05:00.000Z",
+        }),
+      ],
+      { now: NOW },
+    );
+
+    expect(ids(plan)).toEqual(["vieja"]);
+  });
+
+  it("el margen de reintento también frena una partida con métricas antiguas", () => {
+    const plan = planSummaryBackfill(
+      [
+        candidate("1", "2026-10-17T10:00:00.000Z", {
+          checkedAt: "2026-10-17T10:05:00.000Z",
+          attemptedAt: "2026-10-17T11:30:00.000Z",
+          metricsOutdated: true,
+        }),
+      ],
+      { now: NOW },
+    );
+
+    expect(plan).toEqual([]);
   });
 
   it("no reintenta una partida intentada hace menos del margen", () => {
