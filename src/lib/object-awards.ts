@@ -24,6 +24,7 @@ import {
   objectPenaltyText,
   pickDailyAwards,
   pickPenalty,
+  reconcileAwardWinners,
   removePendingAwardDays,
   throwReturnProbability,
   type AwardMatch,
@@ -70,7 +71,7 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * | Operación | Qué hace |
  * |---|---|
  * | `isObjectsModeEnabled()` | Lee `edition.config.objectsEnabled`: la puerta de todo lo demás |
- * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo, día UTC y jugador) con el portador y la desventaja sorteados, sin desventaja activa; espera si el jugador y día tienen victorias con el resumen pendiente |
+ * | `syncDailyObjectAwards()` | Crea los premios que faltan (uno por tipo, día UTC y jugador) con el portador y la desventaja sorteados, sin desventaja activa; espera si el jugador y día tienen victorias con el resumen pendiente y reconcilia `winnerMatchId` si aparece una victoria anterior |
  * | `revokeObjectAwardsFromStreamExcluded()` | Borra los premios que nunca se lanzaron si su partida ganadora quedó excluida por falta de directo, y marca para revisión manual los que ya se lanzaron |
  * | `grantObjectAwardManually()` | Alta manual excepcional por rendición: crea un premio de Reliquia o Monumento sobre una partida ganada por `Surrender`, sin desventaja activa |
  * | `applyObjectBlocks()` | Marca `Match.excludedByAwardId` en las partidas del portador que caen dentro de una desventaja activa |
@@ -126,6 +127,8 @@ export type ObjectAwardsOptions = {
 export type SyncDailyObjectAwardsResult = {
   /** Premios creados de verdad (los que ya existían no cuentan). */
   created: number;
+  /** Premios existentes corregidos para apuntar a su victoria más temprana. */
+  updated: number;
   /** Las filas creadas, ya con el portador y la desventaja. */
   awards: Prisma.ObjectAwardModel[];
 };
@@ -231,7 +234,9 @@ type AwardPendingRow = {
  * `summaryCheckedAt` a `null` y partida terminada dentro de la ventana de revisión.
  * Pasada esa ventana la victoria ya no se va a reintentar, así que deja de retener
  * el premio y se elige con las candidatas conocidas. Una respuesta 404 concluyente
- * también escribe `summaryCheckedAt`, así que no retiene.
+ * también escribe `summaryCheckedAt`, así que no retiene. El jugador con el
+ * historial cerrado (`historyPublic = false`) no publica summaries y tampoco retiene,
+ * igual que en `summaryCandidateQuery()` de `sync-summaries.ts`.
  */
 function pendingAwardDaysQuery(
   ruleset: ScoringRuleset,
@@ -252,6 +257,7 @@ function pendingAwardDaysQuery(
       and m."summaryCheckedAt" is null
       and m."finishedAt" is not null
       and m."finishedAt" >= ${reviewTimestamp}::timestamp
+      and p."historyPublic" is distinct from false
       and ${rankedMatchSql(Prisma.sql`m`, Prisma.sql`p`, ruleset.modes, ruleset.window, cutoffs)}
   `;
 }
@@ -271,14 +277,20 @@ function pendingAwardDaysQuery(
  *
  * `winReason` solo existe cuando se ha guardado el resumen de la partida y los
  * resúmenes se piden de más nuevos a más viejos, así que la primera victoria con
- * resumen conocido puede no ser la más temprana. Para no corregir premios ya creados,
- * el premio de un jugador y día UTC **espera** mientras alguna de sus victorias tenga
- * el resumen pendiente de revisar (`pendingAwardDaysQuery()`): cuando los resúmenes
- * están resueltos o pasa la ventana de revisión, `pickDailyAwards()` elige la victoria
- * más temprana entre todas las candidatas conocidas y el premio nace correcto.
+ * resumen conocido puede no ser la más temprana. El premio de un jugador y día UTC
+ * **espera** mientras alguna de sus victorias tenga el resumen pendiente de revisar
+ * (`pendingAwardDaysQuery()`): cuando los resúmenes están resueltos o pasa la ventana
+ * de revisión, `pickDailyAwards()` elige la victoria más temprana entre todas las
+ * candidatas conocidas. Además, si un premio ya creado apunta a una victoria posterior
+ * porque su resumen llegó tarde, `reconcileAwardWinners()` corrige solo su
+ * `winnerMatchId` a la más temprana (sin tocar portador, desventaja ni lanzamientos).
+ * Las lecturas de candidatas, pendientes y premios existentes van en una sola
+ * transacción `RepeatableRead`: un resumen no puede confirmarse entre ellas y dejar el
+ * premio elegido con una foto incoherente.
  *
- * Devuelve las filas creadas en esta pasada. Un fallo de lectura o de escritura se
- * propaga: el worker lo recoge y sigue con la pasada.
+ * Devuelve cuántos premios se han creado y reconciliado, y las filas creadas. Un
+ * fallo de lectura o de escritura se propaga: el worker lo recoge y sigue con la
+ * pasada.
  */
 export async function syncDailyObjectAwards(
   options: SyncDailyObjectAwardsOptions = {},
@@ -290,27 +302,42 @@ export async function syncDailyObjectAwards(
   // El modo apagado no crea premios: se comprueba antes de leer el ruleset y las
   // partidas, así que una edición sin objetos no gasta la consulta cruda.
   if (!(await isObjectsModeEnabled(client))) {
-    return { created: 0, awards: [] };
+    return { created: 0, updated: 0, awards: [] };
   }
 
   const ruleset = options.ruleset ?? (await readRuleset(client));
 
   if (ruleset.modes.length === 0) {
-    return { created: 0, awards: [] };
+    return { created: 0, updated: 0, awards: [] };
   }
 
   const cutoffs = await readDivisionCutoffs(client);
   const reviewWindowHours =
     options.summaryReviewWindowHours ?? getAoe4WorldConfig().summaryReviewWindowHours;
-  const [rows, pendingRows] = await Promise.all([
-    client.$queryRaw<AwardCandidateRow[]>(awardCandidatesQuery(ruleset, cutoffs)),
-    client.$queryRaw<AwardPendingRow[]>(
-      pendingAwardDaysQuery(ruleset, cutoffs, now, reviewWindowHours),
-    ),
-  ]);
-  const taken = await client.objectAward.findMany({
-    select: { kind: true, day: true, winnerId: true },
-  });
+  const { rows, pendingRows, existing, winnerMatches } = await client.$transaction(
+    async (tx) => {
+      const rows = await tx.$queryRaw<AwardCandidateRow[]>(
+        awardCandidatesQuery(ruleset, cutoffs),
+      );
+      const pendingRows = await tx.$queryRaw<AwardPendingRow[]>(
+        pendingAwardDaysQuery(ruleset, cutoffs, now, reviewWindowHours),
+      );
+      const existing = await tx.objectAward.findMany({
+        select: { id: true, kind: true, day: true, winnerId: true, winnerMatchId: true },
+      });
+      const winnerMatchIds = [...new Set(existing.map((award) => award.winnerMatchId))];
+      const winnerMatches =
+        winnerMatchIds.length === 0
+          ? []
+          : await tx.match.findMany({
+              where: { id: { in: winnerMatchIds } },
+              select: { id: true, gameId: true, playerId: true, startedAt: true },
+            });
+
+      return { rows, pendingRows, existing, winnerMatches };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
 
   const candidates: AwardMatch[] = rows
     .filter((row) => row.startedAtMs <= now.getTime())
@@ -326,27 +353,52 @@ export async function syncDailyObjectAwards(
     playerId: row.playerId,
     day: new Date(row.dayMs),
   }));
-  const planned = pickDailyAwards(removePendingAwardDays(candidates, pending), { taken });
+  const planned = pickDailyAwards(removePendingAwardDays(candidates, pending), {
+    taken: existing,
+  });
+  const winnerMatchesById = new Map(
+    winnerMatches.map((match) => [
+      match.id,
+      {
+        gameId: match.gameId,
+        playerId: match.playerId,
+        startedAt: match.startedAt,
+      },
+    ]),
+  );
+  const corrections = reconcileAwardWinners(
+    candidates,
+    existing.map((award) => ({
+      ...award,
+      winnerMatch: winnerMatchesById.get(award.winnerMatchId) ?? null,
+    })),
+  );
 
-  if (planned.length === 0) {
-    return { created: 0, awards: [] };
+  const awards =
+    planned.length === 0
+      ? []
+      : await client.objectAward.createManyAndReturn({
+          data: planned.map((award) => ({
+            kind: award.kind,
+            day: award.day,
+            penaltyId: pickPenalty(award.kind, random).id,
+            winnerId: award.winnerId,
+            winnerMatchId: award.winnerMatchId,
+            holderId: award.winnerId,
+            // Ganar no aplica la desventaja: queda en su mano para lanzarlo.
+            heldSince: null,
+          })),
+          skipDuplicates: true,
+        });
+
+  for (const correction of corrections) {
+    await client.objectAward.update({
+      where: { id: correction.awardId },
+      data: { winnerMatchId: correction.winnerMatchId },
+    });
   }
 
-  const awards = await client.objectAward.createManyAndReturn({
-    data: planned.map((award) => ({
-      kind: award.kind,
-      day: award.day,
-      penaltyId: pickPenalty(award.kind, random).id,
-      winnerId: award.winnerId,
-      winnerMatchId: award.winnerMatchId,
-      holderId: award.winnerId,
-      // Ganar no aplica la desventaja: queda en su mano para lanzarlo.
-      heldSince: null,
-    })),
-    skipDuplicates: true,
-  });
-
-  return { created: awards.length, awards };
+  return { created: awards.length, updated: corrections.length, awards };
 }
 
 /** Lo que ha cambiado una pasada de revocación por falta de directo. */

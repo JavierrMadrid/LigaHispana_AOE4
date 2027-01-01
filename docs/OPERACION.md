@@ -130,8 +130,9 @@ El incremental ya no pide el histórico jugador a jugador. El cursor es **global
    `windowComplete=false` y **detrás** las ventanas completas cuyo último recorrido venció (F2b),
    desde `max(window.from, registeredAt)`, `BULK` páginas cada uno.
 4. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
-5. **Cursor y resto**: objetos (crear los premios del día que falten y marcar las partidas del
-   portador, ver [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
+5. **Cursor y resto**: objetos (crear los premios del día que falten, reconciliar la victoria
+   más temprana de los existentes y marcar las partidas del portador, ver
+   [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
    hay algo que recalcular, ver **Salto del recálculo**), alertas, historial, Discord
    y streams.
 
@@ -270,8 +271,8 @@ cualquiera se cumple:
   `npm run db:window`), los cortes de división (`npm run alerts:cutoffs`), los eventos puntuales y las
   actuaciones que anulan o revierten partidas. El pool de mapas es la excepción y se detecta por
   `mapPool.status === "updated"`.
-- **Los objetos van justo antes de esta decisión**: `syncDailyObjectAwards()` y
-  `applyObjectBlocks()`, cada uno con su `try`/`catch`. Un fallo se apunta en `objectsError` y no
+- **Los objetos van justo antes de esta decisión**: `syncDailyObjectAwards()` (que crea premios
+  o reconcilia su victoria más temprana) y `applyObjectBlocks()`, cada uno con su `try`/`catch`. Un fallo se apunta en `objectsError` y no
   mueve `lastSuccessAt`; si crean un premio o marcan partidas, fuerzan el recálculo en esta misma
   pasada. Con el modo de objetos apagado (`edition.config.objectsEnabled`, ver
   [`OBJETOS.md`](./OBJETOS.md#modo-configurable)) los dos pasos no hacen nada.

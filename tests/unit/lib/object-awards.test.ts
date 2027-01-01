@@ -9,6 +9,7 @@ import {
   grantObjectAwardManually,
   readObjectThrowBlockersForAdmin,
   revokeObjectAwardsFromStreamExcluded,
+  syncDailyObjectAwards,
   throwObject,
   type ObjectAwardsClient,
 } from "@/lib/object-awards";
@@ -1168,5 +1169,232 @@ describe("grantObjectAwardManually", () => {
 
     expect(award.winnerMatchId).toBe("m-rendicion");
     expect(state.createdAwards).toHaveLength(1);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Premio del día: reconciliación y consulta de pendientes                     */
+/* -------------------------------------------------------------------------- */
+
+type SyncCandidateRow = {
+  id: string;
+  gameId: string;
+  playerId: string;
+  startedAtMs: number;
+  winReason: string | null;
+  durationSeconds: number | null;
+};
+
+type SyncWinnerMatchRow = {
+  id: string;
+  gameId: string;
+  playerId: string;
+  startedAt: Date;
+};
+
+function rawQueryText(query: unknown): string {
+  return Object.getOwnPropertyNames(query as object)
+    .map((key) => {
+      const value = (query as Record<string, unknown>)[key];
+      if (typeof value === "string") return value;
+      if (Array.isArray(value)) return value.map((item) => String(item)).join(" ");
+      return JSON.stringify(value);
+    })
+    .join(" ");
+}
+
+function fakeSyncDailyClient(input: {
+  candidateRows?: SyncCandidateRow[];
+  pendingRows?: Array<{ playerId: string; dayMs: number }>;
+  awards?: FakeAward[];
+  winnerMatches?: SyncWinnerMatchRow[];
+  objectsEnabled?: boolean;
+} = {}) {
+  const awards = (input.awards ?? []).map((award) => ({ ...award }));
+  const winnerMatches = (input.winnerMatches ?? []).map((match) => ({ ...match }));
+  const created: Array<Record<string, unknown>> = [];
+  const updates: Array<{ where: { id: string }; data: { winnerMatchId: string } }> = [];
+  const rawQueries: unknown[] = [];
+  const transactionOptions: unknown[] = [];
+
+  const client = {
+    setting: {
+      findUnique: async ({ where }: { where: { key: string } }) =>
+        where.key === "edition.config"
+          ? {
+              key: where.key,
+              value: { version: 1, objectsEnabled: input.objectsEnabled ?? true },
+            }
+          : null,
+    },
+    $queryRaw: async (query: unknown) => {
+      rawQueries.push(query);
+      return rawQueryText(query).includes("summaryCheckedAt")
+        ? (input.pendingRows ?? [])
+        : (input.candidateRows ?? []);
+    },
+    $transaction: async (
+      callback: (tx: unknown) => Promise<unknown>,
+      options?: { isolationLevel?: string },
+    ) => {
+      transactionOptions.push(options);
+      return callback(client);
+    },
+    objectAward: {
+      findMany: async () =>
+        awards.map((award) => ({
+          id: award.id,
+          kind: award.kind,
+          day: award.day,
+          winnerId: award.winnerId,
+          winnerMatchId: award.winnerMatchId,
+        })),
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { winnerMatchId: string };
+      }) => {
+        updates.push({ where, data });
+        const award = awards.find((item) => item.id === where.id);
+        if (award === undefined) throw new Error("award not found");
+        Object.assign(award, data);
+        return { ...award };
+      },
+      createManyAndReturn: async ({ data }: { data: Array<Record<string, unknown>> }) => {
+        const rows = data.map((item, index) => {
+          const row = { id: `created-${created.length + index + 1}`, ...item };
+          created.push(row);
+          return row;
+        });
+        return rows;
+      },
+    },
+    match: {
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
+        winnerMatches
+          .filter((match) => where.id.in.includes(match.id))
+          .map((match) => ({ ...match })),
+    },
+  };
+
+  return {
+    state: { awards, created, updates, rawQueries, transactionOptions },
+    client: client as unknown as ObjectAwardsClient,
+  };
+}
+
+describe("syncDailyObjectAwards", () => {
+  it("reconcilia a la victoria más temprana cuando el resumen llega tarde y solo toca winnerMatchId", async () => {
+    const award = makeAward({
+      id: "award-moneda",
+      kind: ObjectKind.MONEDA,
+      day: new Date("2026-12-21T00:00:00.000Z"),
+      winnerId: "mr-jayse",
+      winnerMatchId: "m-tarde",
+      holderId: "objetivo",
+      penaltyId: "sin-barcos-pesqueros",
+      heldSince: OLD,
+    });
+    const { client, state } = fakeSyncDailyClient({
+      awards: [award],
+      candidateRows: [
+        {
+          id: "m-tarde",
+          gameId: "266251808",
+          playerId: "mr-jayse",
+          startedAtMs: Date.parse("2026-12-21T14:39:15.000Z"),
+          winReason: "Elimination",
+          durationSeconds: 1236,
+        },
+        {
+          id: "m-primera",
+          gameId: "266246604",
+          playerId: "mr-jayse",
+          startedAtMs: Date.parse("2026-12-21T14:03:54.000Z"),
+          winReason: "Elimination",
+          durationSeconds: 861,
+        },
+        {
+          id: "m-rendicion",
+          gameId: "266249045",
+          playerId: "mr-jayse",
+          startedAtMs: Date.parse("2026-12-21T14:19:52.000Z"),
+          winReason: "Surrender",
+          durationSeconds: 1088,
+        },
+      ],
+      winnerMatches: [
+        {
+          id: "m-tarde",
+          gameId: "266251808",
+          playerId: "mr-jayse",
+          startedAt: new Date("2026-12-21T14:39:15.000Z"),
+        },
+      ],
+    });
+
+    const result = await syncDailyObjectAwards({
+      client,
+      now: new Date("2026-12-22T00:00:00.000Z"),
+      random: () => 0.5,
+    });
+
+    expect(result).toEqual({ created: 0, updated: 1, awards: [] });
+    expect(state.updates).toEqual([
+      { where: { id: "award-moneda" }, data: { winnerMatchId: "m-primera" } },
+    ]);
+    expect(state.awards[0]?.winnerMatchId).toBe("m-primera");
+    expect(state.awards[0]?.holderId).toBe("objetivo");
+    expect(state.awards[0]?.penaltyId).toBe("sin-barcos-pesqueros");
+    expect(state.awards[0]?.heldSince).toEqual(OLD);
+    expect(state.transactionOptions).toEqual([
+      { isolationLevel: "RepeatableRead" },
+    ]);
+    expect(state.rawQueries).toHaveLength(2);
+    expect(rawQueryText(state.rawQueries[1])).toContain("historyPublic");
+    expect(rawQueryText(state.rawQueries[1])).toContain("is distinct from false");
+  });
+
+  it("no pisa un alta manual cuando la partida actual es anterior que la candidata", async () => {
+    const award = makeAward({
+      id: "award-manual",
+      kind: ObjectKind.RELIQUIA,
+      day: new Date("2026-12-21T00:00:00.000Z"),
+      winnerId: "ana",
+      winnerMatchId: "m-rendicion",
+    });
+    const { client, state } = fakeSyncDailyClient({
+      awards: [award],
+      candidateRows: [
+        {
+          id: "m-sagrada",
+          gameId: "2",
+          playerId: "ana",
+          startedAtMs: Date.parse("2026-12-21T12:00:00.000Z"),
+          winReason: "Sacred Victory",
+          durationSeconds: 900,
+        },
+      ],
+      winnerMatches: [
+        {
+          id: "m-rendicion",
+          gameId: "1",
+          playerId: "ana",
+          startedAt: new Date("2026-12-21T09:00:00.000Z"),
+        },
+      ],
+    });
+
+    const result = await syncDailyObjectAwards({
+      client,
+      now: new Date("2026-12-22T00:00:00.000Z"),
+      random: () => 0.5,
+    });
+
+    expect(result).toEqual({ created: 0, updated: 0, awards: [] });
+    expect(state.updates).toEqual([]);
+    expect(state.awards[0]?.winnerMatchId).toBe("m-rendicion");
   });
 });

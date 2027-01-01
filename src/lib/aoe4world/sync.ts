@@ -837,8 +837,8 @@ export type SyncSummary = {
    */
   summariesError: string | null;
   /**
-   * Premios de objeto creados en esta pasada (`syncDailyObjectAwards()`), o `null`
-   * si el paso falló. Es lo que después se refleja en `scripts/sync.ts`.
+   * Premios de objeto creados o reasignados en esta pasada (`syncDailyObjectAwards()`),
+   * o `null` si el paso falló. Es lo que después se refleja en `scripts/sync.ts`.
    */
   objects: SyncDailyObjectAwardsResult | null;
   /** Partidas marcadas como excluidas por una desventaja de objeto en esta pasada. */
@@ -2672,6 +2672,12 @@ export async function syncApprovedPlayers(options: SyncOptions = {}): Promise<Sy
 
     if (objectAwards.created > 0) {
       console.info(`[sync] Objetos: ${objectAwards.created} premio(s) nuevo(s).`);
+    }
+
+    if (objectAwards.updated > 0) {
+      console.info(
+        `[sync] Objetos: ${objectAwards.updated} premio(s) reasignado(s) a su victoria más temprana.`,
+      );
     }
   } catch (error) {
     objectsError = toErrorMessage(error);
