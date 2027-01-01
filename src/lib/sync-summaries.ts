@@ -7,10 +7,13 @@ import { readDivisionCutoffs } from "@/lib/alerts/settings";
 import { getAoe4WorldConfig, type Aoe4WorldConfig } from "@/lib/aoe4world/env";
 import {
   fetchGameSummary,
-  isSummaryMissingConclusive,
   planSummaryBackfill,
+  SUMMARY_METRICS_VERSION,
+  summaryMetricsData,
+  summaryWriteDecision,
   type GameSummaryMetrics,
   type SummaryBackfillCandidate,
+  type SummaryWriteData,
 } from "@/lib/aoe4world/summary";
 import type { SummaryAnomalies } from "@/lib/aoe4world/summary-anomalies";
 import type { ObjectFacts } from "@/lib/aoe4world/summary-objects";
@@ -34,10 +37,10 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  *
  * | Respuesta | Qué se escribe |
  * |---|---|
- * | métricas leídas | las siete columnas de métricas + `winReason` + `summaryAnomalies` + `summaryObjectFacts` + `summaryCheckedAt` + `summaryLastAttemptAt` |
- * | 404 pasado el margen de publicación | `summaryCheckedAt` + `summaryLastAttemptAt` |
+ * | métricas leídas | las siete columnas de métricas + `winReason` + `summaryMetricsVersion` + `summaryAnomalies` + `summaryObjectFacts` + `summaryCheckedAt` + `summaryLastAttemptAt` |
+ * | 404 pasado el margen de publicación | `summaryCheckedAt` + `summaryLastAttemptAt` y limpia las métricas obsoletas |
  * | 404 con la partida reciente | solo `summaryLastAttemptAt` (se reintenta) |
- * | fallo de red, 5xx, timeout, 200 ilegible | solo `summaryLastAttemptAt` |
+ * | fallo de red, 5xx, timeout, 200 ilegible o sin `apm` | solo `summaryLastAttemptAt` |
  * | 429 | `summaryLastAttemptAt`, y **se corta la pasada** |
  *
  * **Un fallo no escribe la marca concluyente.** Si un timeout dejara
@@ -55,11 +58,13 @@ import { readRuleset, type ScoringRuleset } from "@/lib/scoring";
  * ## Las dos marcas
  *
  * `summaryCheckedAt` es **concluyente**: hubo summary o el sitio dijo que no lo
- * tiene **pasado el margen de publicación**, y la partida no se vuelve a pedir.
- * `summaryLastAttemptAt` es **cualquier intento**, con su desenlace, y es lo que usa
- * el planificador puro para no repetir la misma partida en cada pasada y lo que
- * permite detectar, pasada la ventana de revisión, las partidas que se intentaron y
- * nunca se resolvieron.
+ * tiene **pasado el margen de publicación**, y la partida no se vuelve a pedir
+ * salvo que sus métricas sean de una versión antigua o de un resumen vacío antiguo
+ * (`summaryMetricsVersion` nulo o menor que `SUMMARY_METRICS_VERSION`): entonces se
+ * vuelve a pedir para recalcularlas o limpiarlas. `summaryLastAttemptAt` es
+ * **cualquier intento**, con su desenlace, y es lo que usa el planificador puro para
+ * no repetir la misma partida en cada pasada y lo que permite detectar, pasada la
+ * ventana de revisión, las partidas que se intentaron y nunca se resolvieron.
  *
  * ## El orden y el presupuesto
  *
@@ -205,6 +210,13 @@ function reviewFloor(now: Date, reviewWindowHours: number): Date {
  * `historyPublic is distinct from false` deja pasar `null` (sin comprobar): lo que
  * se descarta es a quien consta que tiene el historial cerrado, que no publica
  * summaries.
+ *
+ * También entran las filas con métricas de una versión anterior del parser
+ * (`apm` no nulo y `summaryMetricsVersion` nulo o menor que
+ * `SUMMARY_METRICS_VERSION`) y los resúmenes vacíos antiguos que se guardaron como
+ * revisados con `apm` nulo y ceros, `winReason` o evidencias. La condición de estos
+ * últimos es deliberadamente estricta: un 404 normal (`apm` y todos los campos de
+ * métricas y evidencias a nulo) no vuelve a la cola.
  */
 function summaryCandidateQuery(
   ruleset: ScoringRuleset,
@@ -216,6 +228,28 @@ function summaryCandidateQuery(
   const { window } = ruleset;
   const review = utcTimestamp(reviewFloor(now, reviewWindowHours));
   const retry = utcTimestamp(new Date(now.getTime() - retryDelayMs));
+  // Una fila con `apm` nulo pero con métricas, motivo o evidencias guardadas es un
+  // resumen vacío de la versión anterior: se dio por concluyente con ceros y hay
+  // que volver a intentarlo. Un 404 normal solo dejó las marcas de control.
+  const metricsOutdated = Prisma.sql`(
+    (m."apm" is not null
+      and (m."summaryMetricsVersion" is null or m."summaryMetricsVersion" < ${SUMMARY_METRICS_VERSION}))
+    or (
+      m."apm" is null
+      and m."summaryCheckedAt" is not null
+      and (
+        m."winReason" is not null
+        or m."summaryAnomalies" is not null
+        or m."summaryObjectFacts" is not null
+        or m."feudalAgeSeconds" is not null
+        or m."castleAgeSeconds" is not null
+        or m."imperialAgeSeconds" is not null
+        or m."villagersLost" is not null
+        or m."gildedVillagersLost" is not null
+        or m."mountedVillagersLost" is not null
+      )
+    )
+  )`;
 
   return Prisma.sql`
     select m."gameId" as "gameId",
@@ -224,6 +258,7 @@ function summaryCandidateQuery(
            m."finishedAt" as "finishedAt",
            m."summaryCheckedAt" as "summaryCheckedAt",
            m."summaryLastAttemptAt" as "summaryLastAttemptAt",
+           (${metricsOutdated}) as "metricsOutdated",
            exists (
              select 1 from "ObjectAward" a
              where a."holderId" = m."playerId"
@@ -234,8 +269,10 @@ function summaryCandidateQuery(
     join "Player" p on p."id" = m."playerId"
     where p."status" = ${PlayerStatus.APPROVED}
       and ${rankedMatchSql(Prisma.sql`m`, Prisma.sql`p`, ruleset.modes, window, cutoffs)}
-      and m."apm" is null
-      and m."summaryCheckedAt" is null
+      and (
+        (m."apm" is null and m."summaryCheckedAt" is null)
+        or ${metricsOutdated}
+      )
       and m."finishedAt" is not null
       and m."finishedAt" >= ${review}::timestamp
       and (m."summaryLastAttemptAt" is null or m."summaryLastAttemptAt" <= ${retry}::timestamp)
@@ -280,6 +317,29 @@ function unreviewedQuery(
   `;
 }
 
+/**
+ * Traduce la decisión pura de escritura al `update` de Prisma. En las columnas
+ * `Json?`, `null` de Prisma es "déjalo como está" y `DbNull` es "escríbelo nulo en
+ * la base": las evidencias nulas se limpian con `DbNull`.
+ */
+function matchUpdateData(data: SummaryWriteData): Prisma.MatchUpdateInput {
+  if (!("summaryAnomalies" in data)) {
+    return data;
+  }
+
+  return {
+    ...data,
+    summaryAnomalies:
+      data.summaryAnomalies === null
+        ? Prisma.DbNull
+        : (data.summaryAnomalies as unknown as Prisma.InputJsonValue),
+    summaryObjectFacts:
+      data.summaryObjectFacts === null
+        ? Prisma.DbNull
+        : (data.summaryObjectFacts as unknown as Prisma.InputJsonValue),
+  };
+}
+
 /** Las métricas de un summary, como `update` de Prisma. */
 function metricsData(
   metrics: GameSummaryMetrics,
@@ -287,32 +347,12 @@ function metricsData(
   objectFacts: ObjectFacts | null,
   attemptedAt: Date,
 ): Prisma.MatchUpdateInput {
-  return {
-    apm: metrics.apm,
-    feudalAgeSeconds: metrics.feudalAgeSeconds,
-    castleAgeSeconds: metrics.castleAgeSeconds,
-    imperialAgeSeconds: metrics.imperialAgeSeconds,
-    villagersLost: metrics.villagersLost,
-    gildedVillagersLost: metrics.gildedVillagersLost,
-    mountedVillagersLost: metrics.mountedVillagersLost,
-    // El motivo se guarda literal, sin normalizar: lo publica el summary y hoy no lo
-    // lee ningún objetivo, pero es el dato que hacía falta conservar.
-    winReason: metrics.winReason,
-    // `DbNull` y no `null`: en una columna `Json?` de Prisma, `null` es "déjalo
-    // como está" y `DbNull` es "escríbelo nulo en la base".
-    summaryAnomalies:
-      anomalies === null ? Prisma.DbNull : (anomalies as unknown as Prisma.InputJsonValue),
-    // Los hechos de las desventajas de objeto van en el mismo `update`: es el mismo
-    // summary y tienen que quedar escritos (o nulos) con él.
-    summaryObjectFacts:
-      objectFacts === null ? Prisma.DbNull : (objectFacts as unknown as Prisma.InputJsonValue),
-    summaryCheckedAt: attemptedAt,
-    summaryLastAttemptAt: attemptedAt,
-  };
+  return matchUpdateData(summaryMetricsData(metrics, anomalies, objectFacts, attemptedAt));
 }
 
 /**
- * Rellena las métricas del summary de las partidas que aún no las tienen.
+ * Rellena las métricas del summary de las partidas que aún no las tienen y
+ * recalcula las de una versión antigua o los resúmenes vacíos antiguos.
  *
  * **Nunca lanza.** Como `checkPlayerHistory()`: un fallo de la base o del ruleset
  * va a `warnings` con el resto de la pasada hecho, y un fallo de red de una partida
@@ -426,56 +466,44 @@ export async function backfillMatchSummaries(
           ...(options.signal === undefined ? {} : { signal: options.signal }),
         });
 
-        if (outcome.kind === "failure") {
+        const decision = summaryWriteDecision(outcome, attemptedAt, candidate.finishedAt);
+
+        if (decision.kind === "failure") {
           result.failed += 1;
-          warnings.push(`partida ${candidate.gameId}: ${outcome.reason}`);
-
-          // El fallo no deja métricas, pero sí la hora del intento: sin ella la
-          // partida seguiría siendo la primera de la cola en la pasada siguiente.
-          await db.match.update({
-            where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
-            data: { summaryLastAttemptAt: attemptedAt },
-          });
-
-          if (outcome.throttled) {
-            // AoE4World pide bajar el ritmo: se corta la pasada en vez de seguir
-            // pidiendo el resto de la cola.
-            result.throttled = true;
-            result.planned = index + 1;
-            result.skippedByBudget += planned.length - index - 1;
-
-            break;
-          }
-
-          continue;
+          warnings.push(`partida ${candidate.gameId}: ${decision.reason}`);
         }
 
-        if (outcome.kind === "summary") {
-          // Un summary leído escribe sus métricas, su evidencia y las marcas en el
-          // mismo `update`.
-          await db.match.update({
-            where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
-            data: metricsData(outcome.metrics, outcome.anomalies, outcome.objectFacts, attemptedAt),
-          });
+        // El fallo no deja métricas, pero sí la hora del intento: sin ella la
+        // partida seguiría siendo la primera de la cola en la pasada siguiente. Un
+        // 404 concluyente además limpia cualquier métrica obsoleta que quedara.
+        const data =
+          outcome.kind === "summary"
+            ? metricsData(outcome.metrics, outcome.anomalies, outcome.objectFacts, attemptedAt)
+            : matchUpdateData(decision.data);
+
+        await db.match.update({
+          where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
+          data,
+        });
+
+        if (decision.kind === "summary") {
           result.fetched += 1;
           reviewed.add(candidate.profileId);
-        } else if (isSummaryMissingConclusive(candidate.finishedAt, attemptedAt)) {
-          // Pasado el margen de publicación, el 404 es concluyente: la partida no
-          // tiene summary y se apunta en las dos marcas.
-          await db.match.update({
-            where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
-            data: { summaryCheckedAt: attemptedAt, summaryLastAttemptAt: attemptedAt },
-          });
+        } else if (decision.kind === "missing") {
           result.missing += 1;
-        } else {
-          // Un 404 de una partida recién terminada puede ser "todavía no está": se
-          // apunta solo el intento para que vuelva a la cola pasada la hora.
-          await db.match.update({
-            where: { playerId_gameId: { playerId: candidate.playerId, gameId: candidate.gameId } },
-            data: { summaryLastAttemptAt: attemptedAt },
-          });
+        } else if (decision.kind === "missing-pending") {
           result.failed += 1;
           warnings.push(`partida ${candidate.gameId}: 404 con la partida reciente; se reintentará`);
+        }
+
+        if (decision.kind === "failure" && decision.throttled) {
+          // AoE4World pide bajar el ritmo: se corta la pasada en vez de seguir
+          // pidiendo el resto de la cola.
+          result.throttled = true;
+          result.planned = index + 1;
+          result.skippedByBudget += planned.length - index - 1;
+
+          break;
         }
       } catch (error) {
         // Un fallo al leer o al escribir esta partida es un aviso más: la siguiente

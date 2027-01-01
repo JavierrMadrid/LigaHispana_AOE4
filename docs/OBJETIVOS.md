@@ -95,8 +95,8 @@ como **temporales** (puede cambiar de dueño hasta el cierre): ver [`PUNTUACION.
 - **`ansioso`, los tres `avance-relampago-*` y `defensor-del-pueblo`** salen del **resumen de partida**
   (APM, tiempos de edad y pérdidas), que vive en el sitio de AoE4World —no en su API— y el worker pide
   aparte y guarda en `Match`. Una partida
-  **sin resumen** no cumple ninguna hazaña y **corta** la racha de `ansioso`: un umbral sobre un dato que
-  no existe no se puede afirmar. `ansioso` publica su racha actual (métrica `racha-partidas`, la de
+  **sin resumen** (`apm` nulo) no cumple ninguna hazaña, aunque guarde ceros y edades de un resumen vacío
+  antiguo, y **corta** la racha de `ansioso`: un umbral sobre un dato que no existe no se puede afirmar. `ansioso` publica su racha actual (métrica `racha-partidas`, la de
   partidas seguidas por APM) y los tres `avance-relampago-*` y `defensor-del-pueblo` el recuento de
   partidas que consiguen la hazaña (métrica `partidas`): ese recuento es su valor de ranking, con umbral 1.
   La cabeza `avance-relampago` no mira partidas, sino cuántos de esos tres subobjetivos están completos
