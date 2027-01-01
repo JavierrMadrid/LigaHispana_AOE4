@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildSnapshotRows,
+  editionSnapshotToCapture,
   parseSnapshotRows,
   resolvePublishedRuleSetVersion,
   type SnapshotRow,
@@ -253,6 +254,55 @@ describe("parseSnapshotRows", () => {
         { rank: 1, profileId: 7, name: "Siete" },
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("editionSnapshotToCapture", () => {
+  const PUBLICADA = {
+    from: "2026-09-15T00:00:00.000Z",
+    to: "2026-10-15T00:00:00.000Z",
+  };
+  const DESPUES = new Date("2026-10-20T00:00:00.000Z");
+  const NUEVO_INICIO = "2026-11-01T00:00:00.000Z";
+
+  it("sin ventana publicada no archiva edición fantasma", () => {
+    expect(editionSnapshotToCapture(null, NUEVO_INICIO, DESPUES)).toBeNull();
+  });
+
+  it("una edición abierta no termina y no se archiva", () => {
+    expect(
+      editionSnapshotToCapture({ ...PUBLICADA, to: null }, NUEVO_INICIO, DESPUES),
+    ).toBeNull();
+  });
+
+  it("antes del fin de la edición no se archiva", () => {
+    expect(
+      editionSnapshotToCapture(
+        PUBLICADA,
+        NUEVO_INICIO,
+        new Date("2026-10-14T23:59:59.000Z"),
+      ),
+    ).toBeNull();
+  });
+
+  it("el mismo inicio no empieza una edición nueva", () => {
+    expect(editionSnapshotToCapture(PUBLICADA, PUBLICADA.from, DESPUES)).toBeNull();
+  });
+
+  it("con la edición terminada y otro inicio archiva la ventana saliente", () => {
+    expect(editionSnapshotToCapture(PUBLICADA, NUEVO_INICIO, DESPUES)).toEqual({
+      windowFrom: new Date(PUBLICADA.from),
+      windowTo: new Date(PUBLICADA.to),
+    });
+  });
+
+  it("el instante exacto del fin ya cuenta como terminado", () => {
+    expect(
+      editionSnapshotToCapture(PUBLICADA, NUEVO_INICIO, new Date(PUBLICADA.to)),
+    ).toEqual({
+      windowFrom: new Date(PUBLICADA.from),
+      windowTo: new Date(PUBLICADA.to),
+    });
   });
 });
 

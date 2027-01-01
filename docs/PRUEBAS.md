@@ -753,7 +753,7 @@ Si el torneo se mueve, se mantiene el orden y se comprime S2–S4; no se saltan 
 | `npm run db:check` | 0, sin deriva |
 | `npx tsc --noEmit` | 0 errores |
 | `npx prisma validate` | Schema válido |
-| `npm run db:security -- --check` | 19 tablas con RLS, 0 políticas y sin grants a clientes |
+| `npm run db:security -- --check` | 20 tablas con RLS, 0 políticas y sin grants a clientes |
 | `npm run verify:overlay-api` | 6 comprobaciones, 0 errores |
 | `npm run verify:sync` | 78 correctas, 0 fallos (PRU-001 corregido en S0) |
 | Inventario D0 | 13 jugadores, 6.100 partidas, 1.689 eventos de progreso, 58 alertas |

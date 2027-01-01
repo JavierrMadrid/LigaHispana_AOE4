@@ -4,7 +4,8 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { readEditionConfig } from "@/lib/edition";
 import { isRecord } from "@/lib/json";
-import { RULESET_VERSION } from "@/lib/scoring";
+import { editionEnded } from "@/lib/ranked-match";
+import { RULESET_VERSION, type ScoringWindow } from "@/lib/scoring";
 
 /**
  * El archivo de ediciones: la clasificación final de cada edición, congelada.
@@ -39,6 +40,9 @@ import { RULESET_VERSION } from "@/lib/scoring";
  *   `parseSnapshotRows()` de este módulo (lectura del archivo en las pantallas
  *   públicas), y traerse también la versión de allí cerraría un ciclo de
  *   imports.
+ * - `editionSnapshotToCapture()` decide si una edición saliente se archiva y con
+ *   qué ventana: solo si estaba publicada en `Setting`, ya terminó y el inicio
+ *   nuevo es distinto del guardado.
  *
  * `captureEditionSnapshot()` es la única pieza que toca la base: una lectura de
  * `PlayerScore`, la del nombre de la edición y un `upsert` por `windowFrom`. No
@@ -192,6 +196,46 @@ export function resolvePublishedRuleSetVersion(
   return RULESET_VERSION;
 }
 
+/** Ventana de la edición saliente que se congela. */
+export type EditionArchive = {
+  windowFrom: Date;
+  windowTo: Date;
+};
+
+/**
+ * La edición saliente que hay que archivar al publicar una ventana nueva, o `null`.
+ *
+ * `publishedWindow` es la ventana que estaba **publicada explícitamente** en
+ * `Setting["scoring.ruleset"]` (`publishedRulesetWindow()`), no el `window` que
+ * devuelve `readRuleset()` cuando no hay fila: la ventana de prueba del código no es
+ * una edición que haya existido y no se archiva. Archiva solo si la edición ya
+ * terminó (`editionEnded()`), tiene `to` y el inicio nuevo es distinto del guardado.
+ *
+ * Es pura y se exporta para comprobar los casos sin base de datos.
+ */
+export function editionSnapshotToCapture(
+  publishedWindow: ScoringWindow | null,
+  nextFrom: string,
+  now: Date,
+): EditionArchive | null {
+  if (publishedWindow === null || publishedWindow.to === null) {
+    return null;
+  }
+
+  if (!editionEnded(publishedWindow, now)) {
+    return null;
+  }
+
+  if (nextFrom === publishedWindow.from) {
+    return null;
+  }
+
+  return {
+    windowFrom: new Date(publishedWindow.from),
+    windowTo: new Date(publishedWindow.to),
+  };
+}
+
 /** Cliente con las tres tablas que necesita la captura (`db` o una `tx`). */
 export type EditionSnapshotClient = Pick<
   Prisma.TransactionClient,
@@ -263,9 +307,10 @@ async function readSnapshotSourceRows(
  * pública mostraba— ni escribe `AdminAction` ni ningún otro rastro: el archivo es
  * una foto, no una acción de administración.
  *
- * Acepta el cliente para participar en la transacción de quien llama (el cierre
- * de edición que captura y recalcula van juntos, o no va ninguno); si no se pasa,
- * usa el cliente `db`.
+ * Acepta el cliente para participar en la transacción de quien llama: la captura y
+ * la escritura de la ventana nueva (el `upsert` de `Setting["scoring.ruleset"]`) van
+ * en la misma transacción, o no va ninguna. El recálculo de la clasificación corre
+ * después, solo si la escritura se confirmó. Si no se pasa cliente, usa `db`.
  */
 export async function captureEditionSnapshot(
   edition: { windowFrom: Date; windowTo: Date },

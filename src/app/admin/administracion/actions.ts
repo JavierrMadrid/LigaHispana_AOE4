@@ -31,7 +31,7 @@ import {
   type EditionAnnouncementKind,
   type TestAnnouncementResult,
 } from "@/lib/edition-announcements";
-import { captureEditionSnapshot } from "@/lib/edition-snapshots";
+import { captureEditionSnapshot, editionSnapshotToCapture } from "@/lib/edition-snapshots";
 import { campoSiCambia } from "@/lib/player-fields";
 import { parseEmail } from "@/lib/player-input";
 import { IMPARABLE_ID, VICTORIAS_ID } from "@/lib/objectives";
@@ -43,9 +43,11 @@ import {
   lockedRulesetChanges,
   mergeRuleset,
   readRuleset,
+  readRulesetWithSource,
   recomputeScores,
   writeScoringRuleset,
   type ScoringRuleset,
+  type ScoringWindow,
 } from "@/lib/scoring";
 
 /**
@@ -598,6 +600,17 @@ const RULESET_SAVE_FAILED_MESSAGE =
 const WINDOW_SAVE_FAILED_MESSAGE =
   "No se han podido guardar las fechas del torneo. Inténtalo de nuevo en unos minutos.";
 
+/** Distingue en el `catch` que el fallo fue al archivar la edición, no al escribir la ventana. */
+class EditionArchiveError extends Error {
+  readonly original: unknown;
+
+  constructor(original: unknown) {
+    super(original instanceof Error ? original.message : String(original));
+    this.name = "EditionArchiveError";
+    this.original = original;
+  }
+}
+
 const POINTS_PER_WIN_INVALID_ERROR =
   "Los puntos por victoria tienen que ser un número entero mayor que cero.";
 
@@ -1111,11 +1124,15 @@ async function saveWindowEnd(
  * se pide si se mueve el inicio: mover el fin de una edición terminada —por ejemplo para
  * corregir la fecha de cierre— no reemplaza nada.
  *
- * Antes de escribir la ventana nueva, la acción **archiva la clasificación final de la
- * edición saliente** con `captureEditionSnapshot()` (`src/lib/edition-snapshots.ts`):
- * el recálculo que `writeScoringRuleset()` lanza borra las filas de `PlayerScore` de la
- * edición anterior y, sin la captura, su clasificación final se perdería para siempre.
- * Si el archivo falla, la acción aborta antes de escribir nada.
+ * La acción **archiva la clasificación final de la edición saliente** con
+ * `captureEditionSnapshot()` (`src/lib/edition-snapshots.ts`) en la **misma
+ * transacción** que escribe `Setting["scoring.ruleset"]`: el recálculo que
+ * `writeScoringRuleset()` lanza después borra las filas de `PlayerScore` de la edición
+ * anterior y, sin la captura, su clasificación final se perdería para siempre. Si
+ * cualquiera de las dos escrituras falla, la transacción se revierte y no queda nada.
+ * Solo se archiva si la edición saliente tenía una ventana **publicada** en `Setting`
+ * (`publishedRulesetWindow()`): la ventana de prueba de `DEFAULT_RULESET` no es una
+ * edición real y no crea un archivo fantasma en una base recién creada.
  *
  * Y con la edición nueva, **nadie pasa a la siguiente sin consentirlo**: la misma
  * transacción que escribe la ventana deja `INACTIVE` a todos los `APPROVED` y `PENDING`
@@ -1151,9 +1168,12 @@ export async function saveTournamentWindow(
   const windowTo = readField(formData, "windowTo");
 
   let actual: ScoringRuleset;
+  let publishedWindow: ScoringWindow | null;
 
   try {
-    actual = await readRuleset();
+    const stored = await readRulesetWithSource();
+    actual = stored.ruleset;
+    publishedWindow = stored.publishedWindow;
   } catch (error) {
     logDatabaseFailure("admin/saveTournamentWindow/leer", error);
 
@@ -1231,47 +1251,48 @@ export async function saveTournamentWindow(
     };
   }
 
-  if (empiezaOtraEdicion) {
-    // La captura va ANTES de `writeScoringRuleset()`: el recálculo que este lanza
-    // borra las filas de `PlayerScore` de la edición saliente y, sin esta foto, su
-    // clasificación final se perdería para siempre. Si el archivo falla se aborta
-    // antes de escribir nada: continuar dejaría la edición anterior sin su
-    // clasificación final. `empiezaOtraEdicion` solo es true con la edición
-    // terminada, y `editionEnded()` es falso si `window.to` es null, así que el
-    // `to` saliente existe en runtime; el if lo estrecha para el compilador.
-    if (actual.window.to !== null) {
-      try {
-        await captureEditionSnapshot({
-          windowFrom: new Date(actual.window.from),
-          windowTo: new Date(actual.window.to),
-        });
-      } catch (error) {
-        logDatabaseFailure("admin/saveTournamentWindow/archivo", error);
-
-        return {
-          status: "error",
-          message:
-            "No se ha podido archivar la clasificación final de la edición anterior, así que no se ha guardado nada. Inténtalo de nuevo en unos minutos.",
-        };
-      }
-    }
-  }
+  // La captura va en la misma transacción que `writeScoringRuleset()`: o quedan
+  // escritos el archivo y la ventana nueva, o no queda ninguno. El recálculo que
+  // lanza `writeScoringRuleset()` va después y borra las filas de `PlayerScore` de la
+  // edición saliente; sin la foto, su clasificación final se perdería para siempre.
+  // Solo se archiva si la ventana saliente estaba publicada en `Setting` (no la de
+  // prueba de `DEFAULT_RULESET`).
+  const archivo = empiezaOtraEdicion
+    ? editionSnapshotToCapture(publishedWindow, despues.window.from, now)
+    : null;
 
   let resultado;
 
   try {
-    resultado = await writeScoringRuleset(
-      despues,
-      cambios,
-      actorEmail(admin),
+    resultado = await writeScoringRuleset(despues, cambios, actorEmail(admin), {
       // Al empezar otra edición, la misma transacción del ruleset desactiva a los
       // `APPROVED` y `PENDING`: nadie pasa a la siguiente sin reinscribirse. La fecha
       // del rastro es el `window.from` nuevo, que es la edición que empieza.
-      empiezaOtraEdicion
-        ? { deactivatePlayersForNewEdition: new Date(windowFromInstant) }
+      deactivatePlayersForNewEdition: empiezaOtraEdicion
+        ? new Date(windowFromInstant)
         : undefined,
-    );
+      inTransaction:
+        archivo === null
+          ? undefined
+          : async (tx) => {
+              try {
+                await captureEditionSnapshot(archivo, tx);
+              } catch (error) {
+                throw new EditionArchiveError(error);
+              }
+            },
+    });
   } catch (error) {
+    if (error instanceof EditionArchiveError) {
+      logDatabaseFailure("admin/saveTournamentWindow/archivo", error.original);
+
+      return {
+        status: "error",
+        message:
+          "No se ha podido archivar la clasificación final de la edición anterior, así que no se ha guardado nada. Inténtalo de nuevo en unos minutos.",
+      };
+    }
+
     logDatabaseFailure("admin/saveTournamentWindow", error);
 
     return { status: "error", message: WINDOW_SAVE_FAILED_MESSAGE };
