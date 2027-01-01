@@ -272,3 +272,14 @@ poseen, no se cobran y no aparecen en `/objetivos`; su bono se suma aparte en
 nominal ni en los desempates. En la clasificación y en la ficha del jugador se publica como bloque aparte
 del de objetivos, y la ficha cuadra su total sumando los objetivos cobrados y el bono. La regla está en
 [`PUNTUACION.md`](./PUNTUACION.md#eventos-puntuales).
+
+## Las cifras de la ficha de un participante
+
+«Puntos totales» de la cabecera suma `earnedPoints` de **todos** los objetivos, incluidos los
+parciales por unidad (un `maestro-<civ>` con 1–4 victorias suma lo cobrado, aunque todavía no esté
+conseguido), más `eventBonus.total`. Así coincide con el total de la clasificación (volátiles más
+permanentes). «Objetivos en posesión» sigue contando solo los `achieved`.
+
+«Objetivos que lideras», en el resumen de la ficha, cuenta los objetivos del catálogo entero que el
+jugador tiene en el puesto 1 —también los hijos de familia— y las competiciones que posee, no solo los
+objetivos individuales que aún no ha conseguido.

@@ -1273,6 +1273,16 @@ export type ParticipantObjective = {
    */
   points: number;
   /**
+   * Puntos que el participante ya tiene **cobrados** por este objetivo: en un logro,
+   * lo que suma su beneficiario; en una competición poseída, el premio de la
+   * competición; `0` en cualquier otro caso.
+   *
+   * Es la cifra que suma «Puntos totales» de la ficha, no `points`: un objetivo
+   * todavía no conseguido publica en `points` el precio de la próxima unidad o el
+   * premio de la tarjeta, que no está en su haber.
+   */
+  earnedPoints: number;
+  /**
    * Precio de cada unidad de la métrica en los objetivos que cobran por unidad
    * (`maestro-<civ>`: 1 punto por victoria), o ausente en el resto.
    *
@@ -1356,12 +1366,27 @@ export type ParticipantObjectives = {
    * fila de `PlayerScore` en la **misma versión de reglas publicada** que la
    * clasificación (misma forma que `StandingRow.eventBonus`).
    *
-   * La ficha cuadra el total del torneo sumando los puntos de los objetivos que ya
-   * cobra (`options` con `achieved`) más `eventBonus.total`: el objetivo
-   * `victorias` solo publica su punto base, así que sin este bloque faltaría el
-   * bono. Sin fila o sin bono es `total: 0` y lista vacía.
+   * La ficha cuadra el total del torneo sumando `earnedPoints` de todos los
+   * objetivos más `eventBonus.total`: el objetivo `victorias` solo publica su punto
+   * base, así que sin este bloque faltaría el bono. Sin fila o sin bono es
+   * `total: 0` y lista vacía.
    */
   eventBonus: StandingEventBonus;
+};
+
+/**
+ * Cifras de la cabecera de la ficha de un participante, ya contadas sobre el
+ * catálogo entero (carruseles incluidos).
+ */
+export type ParticipantFigures = {
+  /** Objetivos que ya cobra (`achieved`). */
+  owned: number;
+  /** Objetivos activos, denominador de «en posesión». */
+  total: number;
+  /** Puntos cobrados por todos los objetivos más el bono de eventos. */
+  points: number;
+  /** Objetivos en los que cuenta sin haberlos cobrado todavía. */
+  contending: number;
 };
 
 /**
@@ -1471,6 +1496,34 @@ export function presentParticipantObjectives(
 }
 
 /**
+ * Cuenta las cifras de la cabecera de la ficha a partir de los objetivos ya
+ * proyectados y del bono de eventos.
+ *
+ * «Puntos totales» suma `earnedPoints` de **todos** los objetivos —también los
+ * parciales por unidad, como un `maestro-<civ>` con 1–4 victorias— y el bono de
+ * eventos, que es la misma cuenta que publica la clasificación. «Al alcance»
+ * cuenta los objetivos no conseguidos en los que el jugador ya tiene puesto.
+ *
+ * Es pura y se exporta para comprobar sin base de datos que el total cuadra con
+ * los puntos cobrados más el bono.
+ */
+export function participantFigures(
+  options: readonly ParticipantObjective[],
+  eventBonus: StandingEventBonus = { total: 0, awards: [] },
+): ParticipantFigures {
+  return {
+    owned: options.filter((option) => option.achieved).length,
+    total: options.length,
+    points:
+      options.reduce((total, option) => total + option.earnedPoints, 0) +
+      eventBonus.total,
+    contending: options.filter(
+      (option) => !option.achieved && option.position !== null,
+    ).length,
+  };
+}
+
+/**
  * Proyecta el ranking de un objetivo sobre un participante concreto.
  *
  * La entrada del jugador en el ranking es la fuente de `value`, `matches`,
@@ -1504,6 +1557,12 @@ export function participantObjective(
     option.kind === "achievement"
       ? (option.beneficiaries.find((value) => value.profileId === profileId) ?? null)
       : null;
+  const earnedPoints =
+    option.kind === "competition"
+      ? holder === null
+        ? 0
+        : option.points
+      : (beneficiary?.points ?? 0);
   const achieved =
     option.kind === "competition"
       ? holder !== null
@@ -1526,6 +1585,7 @@ export function participantObjective(
     points:
       beneficiary?.points ??
       (option.pointsPerUnit !== undefined ? option.pointsPerUnit : option.points),
+    earnedPoints,
     count: beneficiary?.count ?? 1,
     parent: option.parent,
     value: entry?.value ?? 0,
