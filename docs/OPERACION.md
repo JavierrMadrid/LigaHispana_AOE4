@@ -136,8 +136,9 @@ El incremental ya no pide el histórico jugador a jugador. El cursor es **global
    `windowComplete=false` y **detrás** las ventanas completas cuyo último recorrido venció (F2b),
    desde `max(window.from, registeredAt)`, `BULK` páginas cada uno.
 6. **Perfil**: solo los que no estén frescos por la ladder o por la caché de 1 h.
-7. **Cursor y resto**: objetos (crear los premios del día que falten y marcar las partidas del
-   portador, ver [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
+7. **Cursor y resto**: objetos (crear los premios del día que falten, reconciliar la victoria
+   más temprana de los existentes y marcar las partidas del portador, ver
+   [`OBJETOS.md`](./OBJETOS.md#persistencia-y-worker)), scoring (solo si
    hay algo que recalcular, ver **Salto del recálculo**), alertas, historial, Discord
    y streams.
 
@@ -277,8 +278,8 @@ cualquiera se cumple:
   `npm run db:window`), los cortes de división (`npm run alerts:cutoffs`), los eventos puntuales y las
   actuaciones que anulan o revierten partidas. El pool de mapas es la excepción y se detecta por
   `mapPool.status === "updated"`.
-- **Los objetos van justo antes de esta decisión**: `syncDailyObjectAwards()` y
-  `applyObjectBlocks()`, cada uno con su `try`/`catch`. Un fallo se apunta en `objectsError` y no
+- **Los objetos van justo antes de esta decisión**: `syncDailyObjectAwards()` (que crea premios
+  o reconcilia su victoria más temprana) y `applyObjectBlocks()`, cada uno con su `try`/`catch`. Un fallo se apunta en `objectsError` y no
   mueve `lastSuccessAt`; si crean un premio o marcan partidas, fuerzan el recálculo en esta misma
   pasada. Con el modo de objetos apagado (`edition.config.objectsEnabled`, ver
   [`OBJETOS.md`](./OBJETOS.md#modo-configurable)) los dos pasos no hacen nada.
@@ -1329,7 +1330,7 @@ El modo de objetos (issue 134) vive en `edition.config.objectsEnabled` y lo oper
 | Paso | Cuándo | Qué hace |
 |---|---|---|
 | `revokeObjectAwardsFromStreamExcluded()` | Cada pasada, con la evidencia de directo y **antes** de crear premios | Elimina los premios de partidas excluidas por falta de directo (`Match.streamExcludedAt`) que nunca se lanzaron y deja para revisión manual los que ya se lanzaron. Solo se ejecuta con `edition.streamingRequired`; con el modo de objetos apagado no hace nada |
-| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea los premios que falten por tipo, día UTC y jugador (sin desventaja activa: `heldSince = null`) y sortea la desventaja. Recorre toda la ventana de la edición: reparte retroactivamente los premios que falten sin tocar los existentes |
+| `syncDailyObjectAwards()` | Cada pasada, tras el resumen | Crea los premios que falten por tipo, día UTC y jugador (sin desventaja activa: `heldSince = null`) y sortea la desventaja. Recorre toda la ventana de la edición: reparte retroactivamente los premios que falten y retrasa el de un jugador y día mientras alguna de sus victorias tenga el resumen pendiente de revisar |
 | `applyObjectBlocks()` | Acto seguido | Marca `Match.excludedByAwardId` en las partidas de la ventana con desventaja activa (`heldSince` informado y `exitedAt` a `null`); un premio ganado sin lanzar no marca nada |
 | `autoFulfillObjectAwards()` | Acto seguido, antes de decidir el recálculo | Cierra el premio con desventaja activa cuya primera partida posterior cumple la desventaja con los hechos del resumen; un ganado sin lanzar no se revisa |
 | Privados del premio | Tras el aviso a `#objetos` | Manda al portador el objeto, la desventaja y el comando, y deja su estado en `ObjectNotice` |

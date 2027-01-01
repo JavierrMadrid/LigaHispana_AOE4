@@ -388,7 +388,7 @@ export type PickDailyAwardsOptions = {
   /**
    * Triples (tipo, día UTC, jugador) que **ya existen** en la base: no se vuelven a
    * proponer. Es el complemento de `@@unique([kind, day, winnerId])`: la función es
-   * la mitad pura de un alta que no debe reescribir el histórico. El `day` se
+   * la mitad pura de un alta que no debe duplicar premios ya existentes. El `day` se
    * normaliza a medianoche UTC antes de comparar.
    */
   taken?: Iterable<{ kind: ObjectKind; day: Date; winnerId: string }>;
@@ -456,11 +456,22 @@ export function pickDailyAwards(
     }));
 }
 
-/** Si `candidate` va antes que `current`: primero `startedAt`, después `gameId`. */
-function earlierThan(candidate: AwardMatch, current: AwardMatch): boolean {
+/** Campos que ordenan las candidatas: `startedAt`, `gameId` y `playerId`. */
+type AwardMatchOrder = Pick<AwardMatch, "startedAt" | "gameId" | "playerId">;
+
+/** Compara dos partidas con el mismo orden que la consulta de candidatas. */
+function compareAwardMatches(candidate: AwardMatchOrder, current: AwardMatchOrder): number {
   const difference = candidate.startedAt.getTime() - current.startedAt.getTime();
 
-  return difference === 0 ? candidate.gameId < current.gameId : difference < 0;
+  return difference !== 0
+    ? difference
+    : compareStrings(candidate.gameId, current.gameId) ||
+        compareStrings(candidate.playerId, current.playerId);
+}
+
+/** Si `candidate` va antes que `current`: primero `startedAt`, después `gameId` y `playerId`. */
+function earlierThan(candidate: AwardMatchOrder, current: AwardMatchOrder): boolean {
+  return compareAwardMatches(candidate, current) < 0;
 }
 
 /** Comparación de código, para que el orden no dependa del entorno. */
@@ -471,6 +482,154 @@ function compareStrings(a: string, b: string): number {
 /** Clave de (tipo, día, jugador) para el mapa y para el conjunto de ya otorgados. */
 function awardKey(kind: ObjectKind, day: Date, winnerId: string): string {
   return `${kind}:${day.toISOString()}:${winnerId}`;
+}
+
+/** Un jugador y día UTC con alguna victoria pendiente de resumen. */
+export type PendingAwardDay = {
+  /** `Player.id`. */
+  playerId: string;
+  /** Cualquier instante de ese día UTC: se normaliza a medianoche. */
+  day: Date;
+};
+
+/**
+ * Quita las candidatas de los jugadores y días UTC que todavía tienen alguna
+ * victoria pendiente de resumen.
+ *
+ * `Match.winReason` solo existe cuando se ha guardado el resumen de la partida, y
+ * los resúmenes se piden de más nuevos a más viejos y con presupuesto por pasada.
+ * Si se crea el premio con la primera victoria cuyo resumen ya está, una anterior
+ * puede llegar después y el premio se quedaría apuntando a la partida equivocada.
+ * Por eso el premio de ese jugador y día espera a que no queden victorias con el
+ * resumen pendiente de revisar (o a que pase la ventana de revisión). Después se
+ * elige la más temprana con `pickDailyAwards()` y no hay nada que corregir.
+ */
+export function removePendingAwardDays(
+  matches: readonly AwardMatch[],
+  pending: Iterable<PendingAwardDay>,
+): AwardMatch[] {
+  const pendingKeys = new Set<string>();
+
+  for (const item of pending) {
+    pendingKeys.add(`${item.playerId}:${objectDay(item.day).getTime()}`);
+  }
+
+  return matches.filter(
+    (match) => !pendingKeys.has(`${match.playerId}:${objectDay(match.startedAt).getTime()}`),
+  );
+}
+
+/** Datos de la partida que otorga un premio existente y que ordenan la comparación. */
+export type AwardWinnerMatch = Pick<AwardMatch, "gameId" | "playerId" | "startedAt">;
+
+/** Un premio que ya existe, con la partida a la que apunta ahora mismo. */
+export type ExistingAwardWinner = {
+  /** `ObjectAward.id`. */
+  id: string;
+  kind: ObjectKind;
+  day: Date;
+  winnerId: string;
+  /** `Match.id` actual de `ObjectAward.winnerMatchId`. */
+  winnerMatchId: string;
+  /**
+   * Metadatos de la partida actual, si se conocen. Se cargan aparte porque
+   * `winnerMatchId` no tiene clave foránea y la partida actual puede no ser una
+   * candidata automática (por ejemplo, un alta manual por rendición).
+   */
+  winnerMatch?: AwardWinnerMatch | null;
+};
+
+/** Una corrección de `winnerMatchId` sobre un premio existente. */
+export type AwardWinnerCorrection = {
+  /** `ObjectAward.id` de la fila que se actualiza. */
+  awardId: string;
+  kind: ObjectKind;
+  day: Date;
+  winnerId: string;
+  /** `Match.id` de la victoria más temprana conocida para ese (tipo, día, jugador). */
+  winnerMatchId: string;
+  /** `Match.id` que tenía el premio antes de corregirlo. */
+  previousWinnerMatchId: string;
+};
+
+/**
+ * Corrige `winnerMatchId` de los premios existentes cuando aparece una victoria
+ * **estrictamente anterior** para el mismo `(kind, day UTC, winnerId)`.
+ *
+ * `Match.winReason` solo existe cuando se ha guardado el resumen de la partida y los
+ * resúmenes se piden de más nuevos a más viejos: el premio puede nacer apuntando a
+ * una victoria posterior. Cuando el resumen de una anterior llega en otra pasada,
+ * esta función propone el cambio solo si la candidata más temprana va antes que la
+ * partida actual del premio por `(startedAt, gameId, playerId)`. No toca portador,
+ * desventaja ni lanzamientos, y no corrige un alta manual si no hay una candidata
+ * estrictamente anterior o si su partida actual ya va antes. Si no se conoce la
+ * partida actual, se es conservador y no se cambia.
+ *
+ * La salida va ordenada de forma determinista por día, catálogo, jugador y premio.
+ */
+export function reconcileAwardWinners(
+  matches: readonly AwardMatch[],
+  awards: readonly ExistingAwardWinner[],
+): AwardWinnerCorrection[] {
+  const candidateById = new Map<string, AwardWinnerMatch>();
+  const earliestByKey = new Map<string, AwardMatch>();
+
+  for (const match of matches) {
+    candidateById.set(match.id, {
+      gameId: match.gameId,
+      playerId: match.playerId,
+      startedAt: match.startedAt,
+    });
+
+    const kind = objectKindForWinReason(match.winReason);
+
+    if (kind === null) {
+      continue;
+    }
+
+    const day = objectDay(match.startedAt);
+    const key = awardKey(kind, day, match.playerId);
+    const current = earliestByKey.get(key);
+
+    if (current === undefined || earlierThan(match, current)) {
+      earliestByKey.set(key, match);
+    }
+  }
+
+  const corrections: AwardWinnerCorrection[] = [];
+
+  for (const award of awards) {
+    const day = objectDay(award.day);
+    const earliest = earliestByKey.get(awardKey(award.kind, day, award.winnerId));
+
+    if (earliest === undefined) {
+      continue;
+    }
+
+    const current =
+      award.winnerMatch ?? candidateById.get(award.winnerMatchId) ?? null;
+
+    if (current === null || !earlierThan(earliest, current)) {
+      continue;
+    }
+
+    corrections.push({
+      awardId: award.id,
+      kind: award.kind,
+      day,
+      winnerId: award.winnerId,
+      winnerMatchId: earliest.id,
+      previousWinnerMatchId: award.winnerMatchId,
+    });
+  }
+
+  return corrections.sort(
+    (a, b) =>
+      a.day.getTime() - b.day.getTime() ||
+      OBJECT_KINDS.indexOf(a.kind) - OBJECT_KINDS.indexOf(b.kind) ||
+      compareStrings(a.winnerId, b.winnerId) ||
+      compareStrings(a.awardId, b.awardId),
+  );
 }
 
 /** Datos de un lanzamiento que hacen falta para la probabilidad de devolución. */
