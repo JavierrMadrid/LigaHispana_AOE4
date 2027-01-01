@@ -3,6 +3,8 @@ import {
   diagnoseThrowBlock,
   OBJECT_CATALOG,
   objectPenaltyText,
+  returnDuplicateKindText,
+  returnWouldDuplicateKind,
   type KindApplication,
   type ObjectThrowBlockReason,
   type ObjectThrowRecord,
@@ -442,6 +444,52 @@ function targetChoiceName(
     base.length <= maxBase ? base : `${base.slice(0, Math.max(0, maxBase - 1))}…`;
 
   return `${clippedBase}${suffix}`;
+}
+
+/**
+ * Motivo por el que el comando rechaza un lanzamiento antes de crear el borrador,
+ * o `null` si puede seguir.
+ *
+ * Reúne las dos reglas que `throwObject()` volverá a comprobar al confirmar: el
+ * bloqueo del receptor (`diagnoseThrowBlock()`, regla Y y desventaja activa del
+ * mismo tipo) y el rechazo por devolución que duplicaría el tipo del lanzador
+ * (`returnWouldDuplicateKind()`). El texto es el mismo que saldría al confirmar.
+ */
+export function commandThrowBlockText(input: {
+  kind: ObjectKind;
+  throws: readonly ObjectThrowRecord[];
+  applications: readonly KindApplication[];
+  toId: string;
+  day: Date;
+  targetName: string | null;
+  throwerId: string;
+  currentAwardActive: boolean;
+}): string | null {
+  const block = diagnoseThrowBlock({
+    kind: input.kind,
+    throws: input.throws,
+    applications: input.applications,
+    toId: input.toId,
+    day: input.day,
+    targetName: input.targetName,
+  });
+
+  if (block !== null) {
+    return block.text;
+  }
+
+  if (
+    returnWouldDuplicateKind(
+      input.applications,
+      input.kind,
+      input.throwerId,
+      input.currentAwardActive,
+    )
+  ) {
+    return returnDuplicateKindText(input.kind);
+  }
+
+  return null;
 }
 
 /** Puesto ascendente, los sin puesto al final, y después nombre e id. */

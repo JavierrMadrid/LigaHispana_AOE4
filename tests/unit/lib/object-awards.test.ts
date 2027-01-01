@@ -137,6 +137,7 @@ function fakeClient(input: {
   matches?: FakeMatch[];
   players?: string[];
   throws?: FakeThrow[];
+  onQueryRaw?: (key: string, awards: FakeAward[]) => void;
 }) {
   const awards = [input.award, ...(input.otherAwards ?? [])];
   const matches = (input.matches ?? []).map((match) => ({ ...match }));
@@ -298,6 +299,11 @@ function fakeClient(input: {
       findUnique: async () => null,
       count: async () => 0,
     },
+    $queryRaw: async (_strings: unknown, ...values: unknown[]) => {
+      const key = typeof values[0] === "string" ? values[0] : "";
+      input.onQueryRaw?.(key, awards);
+      return [];
+    },
     $transaction: async (
       operations:
         | Promise<unknown>[]
@@ -407,6 +413,72 @@ describe("throwObject y la nueva semántica de la desventaja", () => {
       }),
     ).rejects.toThrow(/ya tienes aplicado un objeto de ese tipo/);
     expect(state.throws).toHaveLength(0);
+  });
+
+  it("rechaza el lanzamiento si otro lanzamiento deja una desventaja activa del mismo tipo en el objetivo antes de escribir", async () => {
+    let injectado = false;
+    const { client, state } = fakeClient({
+      award: makeAward(),
+      onQueryRaw: (key, awards) => {
+        if (!injectado && key.includes("MONEDA")) {
+          injectado = true;
+          awards.push(
+            makeAward({
+              id: "award-carrera",
+              winnerId: "otro",
+              holderId: "objetivo",
+              heldSince: OLD,
+            }),
+          );
+        }
+      },
+    });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: NOW,
+        random: () => 0.5,
+      }),
+    ).rejects.toThrow(
+      "No puedes lanzarle «Moneda del Rey falsificada» a objetivo: ya tiene una desventaja activa de ese tipo.",
+    );
+    expect(state.throws).toHaveLength(0);
+    expect(state.awards.find((award) => award.id === "award-1")?.heldSince).toBeNull();
+  });
+
+  it("rechaza la devolución si otro lanzamiento deja una desventaja activa del mismo tipo en el lanzador antes de escribir", async () => {
+    let injectado = false;
+    const { client, state } = fakeClient({
+      award: makeAward({ holderId: "ganador" }),
+      onQueryRaw: (key, awards) => {
+        if (!injectado && key.includes("MONEDA")) {
+          injectado = true;
+          awards.push(
+            makeAward({
+              id: "award-carrera",
+              winnerId: "otro",
+              holderId: "ganador",
+              heldSince: OLD,
+            }),
+          );
+        }
+      },
+    });
+
+    await expect(
+      throwObject({
+        client,
+        awardId: "award-1",
+        toId: "objetivo",
+        now: NOW,
+        random: () => 0,
+      }),
+    ).rejects.toThrow(/ya tienes aplicado un objeto de ese tipo/);
+    expect(state.throws).toHaveLength(0);
+    expect(state.awards.find((award) => award.id === "award-1")?.heldSince).toBeNull();
   });
 
   it("bloquea el lanzamiento si el objetivo ya tiene una desventaja activa del mismo tipo", async () => {

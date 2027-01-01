@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ObjectKind } from "@/generated/prisma/enums";
 import {
   diagnoseThrowBlock,
+  filterLosableAwardsByActiveKind,
   MANUAL_GRANT_KINDS,
   OBJECT_CATALOG,
   OBJECT_KINDS,
@@ -114,6 +115,45 @@ describe("sameKindBlocked", () => {
     const aplicados = [aplicado(ObjectKind.RELIQUIA, "bea", "2026-11-04T09:00:00.000Z", true)];
 
     expect(sameKindBlocked(aplicados, ObjectKind.RELIQUIA, "ana")).toBe(false);
+  });
+});
+
+describe("filterLosableAwardsByActiveKind", () => {
+  const award = (kind: ObjectKind, heldSince: Date | null) => ({ kind, heldSince });
+
+  it("oculta los objetos sin estrenar de un tipo que el portador ya tiene como desventaja activa", () => {
+    const awards = [
+      award(ObjectKind.MONEDA, null),
+      award(ObjectKind.MONEDA, at("2026-11-03T09:00:00.000Z")),
+      award(ObjectKind.RELIQUIA, null),
+    ];
+
+    expect(filterLosableAwardsByActiveKind(awards)).toEqual([awards[1], awards[2]]);
+  });
+
+  it("conserva los activos y los que no son del tipo bloqueado, y no muta la entrada", () => {
+    const awards = [
+      award(ObjectKind.MONEDA, null),
+      award(ObjectKind.MONEDA, at("2026-11-03T09:00:00.000Z")),
+      award(ObjectKind.MONUMENTO, at("2026-11-03T09:00:00.000Z")),
+      award(ObjectKind.RELIQUIA, null),
+    ];
+
+    expect(filterLosableAwardsByActiveKind(awards)).toEqual([
+      awards[1],
+      awards[2],
+      awards[3],
+    ]);
+    expect(awards).toHaveLength(4);
+  });
+
+  it("sin desventaja activa del mismo tipo no oculta nada", () => {
+    const awards = [
+      award(ObjectKind.MONEDA, null),
+      award(ObjectKind.RELIQUIA, null),
+    ];
+
+    expect(filterLosableAwardsByActiveKind(awards)).toEqual(awards);
   });
 });
 

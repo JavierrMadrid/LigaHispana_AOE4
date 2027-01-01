@@ -776,6 +776,32 @@ export function sameKindBlocked(
 }
 
 /**
+ * Quita de los premios lanzables los que el portador no puede lanzar por la regla
+ * de una desventaja activa por tipo (issue 318).
+ *
+ * `awards` son todos los premios abiertos del portador, también los perdidos: una
+ * desventaja activa cuenta aunque su objeto ya no se pueda relanzar. Solo se ocultan
+ * los premios **sin estrenar** (`heldSince = null`) de un tipo que el portador ya
+ * tiene como desventaja activa; un premio activo sigue pudiendo relanzarse, y los de
+ * otro tipo no se tocan.
+ */
+export function filterLosableAwardsByActiveKind<
+  T extends { kind: ObjectKind; heldSince: Date | null },
+>(awards: readonly T[]): T[] {
+  const activeKinds = new Set<ObjectKind>();
+
+  for (const award of awards) {
+    if (award.heldSince !== null) {
+      activeKinds.add(award.kind);
+    }
+  }
+
+  return awards.filter(
+    (award) => award.heldSince !== null || !activeKinds.has(award.kind),
+  );
+}
+
+/**
  * ¿Una devolución aplicaría una segunda desventaja del mismo tipo al lanzador?
  *
  * Si el objeto que se lanza ya estaba activo en el lanzador, una devolución conserva

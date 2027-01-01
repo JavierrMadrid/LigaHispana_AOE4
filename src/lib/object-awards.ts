@@ -769,7 +769,7 @@ type OpenWindow = {
  * otro objeto.
  */
 function blockWindowUpdate(
-  client: ObjectAwardsClient,
+  client: Pick<PrismaClient, "match">,
   award: OpenWindow,
 ): Prisma.PrismaPromise<Prisma.BatchPayload> {
   return client.match.updateMany({
@@ -913,7 +913,7 @@ export type ObjectThrowBlockers = {
  * objeto sin estrenar, en el lanzador al que una devolución se la aplicaría.
  */
 export async function readObjectThrowBlockers(
-  client: ObjectAwardsClient,
+  client: Pick<PrismaClient, "objectAward" | "objectThrow">,
   award: { id: string; kind: ObjectKind },
   now: Date,
 ): Promise<ObjectThrowBlockers> {
@@ -1001,6 +1001,22 @@ export type ThrowObjectResult = {
 };
 
 /**
+ * Toma un cerrojo consultivo de transacción en Postgres para serializar los
+ * lanzamientos que afectan al mismo premio o al mismo `(tipo, jugador)`.
+ *
+ * `hashtext()` convierte la clave en el `int4` que espera
+ * `pg_advisory_xact_lock()`. El `::text` no es cosmético: la función devuelve `void`
+ * y Prisma no sabe deserializar ese tipo. Se toma dentro de la transacción, así que
+ * se libera sola al confirmar o deshacer.
+ */
+async function lockObjectThrow(
+  client: Pick<PrismaClient, "$queryRaw">,
+  key: string,
+): Promise<void> {
+  await client.$queryRaw`select pg_advisory_xact_lock(hashtext(${`object-throw:${key}`}))::text`;
+}
+
+/**
  * Lanza un objeto a otro jugador.
  *
  * Valida, en este orden: que el premio exista, que tenga portador y siga abierto, que el
@@ -1027,6 +1043,13 @@ export type ThrowObjectResult = {
  * anota el lanzamiento con `returned = true` y, si el lanzador no tenía desventaja
  * activa (`heldSince = null`), se sella `heldSince = now` para que empiece a contar en
  * ese instante; si ya tenía una, se conserva. No se puede relanzar nunca (issue 224).
+ *
+ * Las comprobaciones y las escrituras van en la misma transacción interactiva, con
+ * cerrojos consultivos de Postgres (`pg_advisory_xact_lock`) por premio y por
+ * `(tipo, jugador)` de los dos afectados, tomados en orden determinista. Así dos
+ * lanzamientos simultáneos del mismo tipo no pueden pasar los dos la comprobación
+ * de desventaja activa y dejar dos desventajas activas en la misma persona: el
+ * segundo espera al primero y vuelve a leer el estado ya confirmado.
  */
 export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObjectResult> {
   const client = options.client ?? db;
@@ -1066,119 +1089,150 @@ export async function throwObject(options: ThrowObjectOptions): Promise<ThrowObj
   }
 
   const ruleset = await readRuleset(client);
-  const { throws, applications } = await readObjectThrowBlockers(client, award, now);
 
-  if (objectLost(throws)) {
-    throw new Error(
-      "El objeto se perdió al devolverse el lanzamiento: la desventaja sigue pendiente y ya no se puede volver a lanzar.",
-    );
-  }
+  return client.$transaction(async (tx) => {
+    // Primero el premio: fija el portador actual aunque otro lanzamiento del mismo
+    // objeto haya podido moverlo entre la lectura previa y la transacción.
+    await lockObjectThrow(tx, `award:${awardId}`);
 
-  // Regla Y y regla del mismo tipo (issue 318): como mucho una desventaja activa de
-  // cada tipo por persona. Un objeto ganado sin lanzar no bloquea. El diagnóstico
-  // distingue el motivo para que el bot lo explique.
-  const block = diagnoseThrowBlock({
-    kind: award.kind,
-    throws,
-    applications,
-    toId,
-    day: now,
-    targetName: target.name,
-  });
+    const current = await tx.objectAward.findUnique({ where: { id: awardId } });
 
-  if (block !== null) {
-    throw new Error(block.text);
-  }
+    if (current === null) {
+      throw new Error("El objeto no existe.");
+    }
 
-  if (
-    returnWouldDuplicateKind(
+    const holderId = current.holderId;
+
+    if (holderId === null) {
+      throw new Error("El objeto no tiene portador.");
+    }
+
+    if (current.exitedAt !== null) {
+      throw new Error("El objeto ya no está pendiente.");
+    }
+
+    if (toId === holderId) {
+      throw new Error("El objeto no se puede lanzar a quien ya lo tiene.");
+    }
+
+    // El lanzador puede recibir una devolución y el objetivo el objeto: los dos
+    // entran en el cerrojo del tipo, en orden fijo para no cruzarse con otro
+    // lanzamiento que toque a los mismos jugadores.
+    const kindLocks = [
+      `kind:${current.kind}:${holderId}`,
+      `kind:${current.kind}:${toId}`,
+    ].sort();
+
+    for (const key of kindLocks) {
+      await lockObjectThrow(tx, key);
+    }
+
+    const { throws, applications } = await readObjectThrowBlockers(tx, current, now);
+
+    if (objectLost(throws)) {
+      throw new Error(
+        "El objeto se perdió al devolverse el lanzamiento: la desventaja sigue pendiente y ya no se puede volver a lanzar.",
+      );
+    }
+
+    // Regla Y y regla del mismo tipo (issue 318): como mucho una desventaja activa
+    // de cada tipo por persona. Un objeto ganado sin lanzar no bloquea. El
+    // diagnóstico distingue el motivo para que el bot lo explique.
+    const block = diagnoseThrowBlock({
+      kind: current.kind,
+      throws,
       applications,
-      award.kind,
-      award.holderId,
-      award.heldSince !== null,
-    )
-  ) {
-    throw new Error(returnDuplicateKindText(award.kind));
-  }
+      toId,
+      day: now,
+      targetName: target.name,
+    });
 
-  const [throwerScore, targetScore, totalPlayers] = await Promise.all([
-    client.playerScore.findUnique({
-      where: { playerId_ruleSetVersion: { playerId: award.holderId, ruleSetVersion: ruleset.version } },
-      select: { rank: true },
-    }),
-    client.playerScore.findUnique({
-      where: { playerId_ruleSetVersion: { playerId: toId, ruleSetVersion: ruleset.version } },
-      select: { rank: true },
-    }),
-    client.playerScore.count({ where: { ruleSetVersion: ruleset.version } }),
-  ]);
+    if (block !== null) {
+      throw new Error(block.text);
+    }
 
-  const probability = throwReturnProbability({
-    throwerRank: throwerScore?.rank ?? null,
-    targetRank: targetScore?.rank ?? null,
-    totalPlayers,
-  });
-  const roll = random();
-  const returned = roll < probability;
-  const holderId = award.holderId;
+    if (
+      returnWouldDuplicateKind(
+        applications,
+        current.kind,
+        holderId,
+        current.heldSince !== null,
+      )
+    ) {
+      throw new Error(returnDuplicateKindText(current.kind));
+    }
 
-  if (returned) {
-    const throwCreate = () =>
-      client.objectThrow.create({
+    const [throwerScore, targetScore, totalPlayers] = await Promise.all([
+      tx.playerScore.findUnique({
+        where: { playerId_ruleSetVersion: { playerId: holderId, ruleSetVersion: ruleset.version } },
+        select: { rank: true },
+      }),
+      tx.playerScore.findUnique({
+        where: { playerId_ruleSetVersion: { playerId: toId, ruleSetVersion: ruleset.version } },
+        select: { rank: true },
+      }),
+      tx.playerScore.count({ where: { ruleSetVersion: ruleset.version } }),
+    ]);
+
+    const probability = throwReturnProbability({
+      throwerRank: throwerScore?.rank ?? null,
+      targetRank: targetScore?.rank ?? null,
+      totalPlayers,
+    });
+    const roll = random();
+    const returned = roll < probability;
+
+    if (returned) {
+      // Ganado sin lanzar: la devolución le impone la desventaja desde ahora; si ya
+      // tenía desventaja activa, conserva su heldSince y la ventana no se toca.
+      await tx.objectThrow.create({
         data: { awardId, fromId: holderId, toId, at: now, roll, returned: true },
       });
 
-    if (award.heldSince === null) {
-      // Ganado sin lanzar: la devolución le impone la desventaja desde ahora.
-      await client.$transaction([
-        throwCreate(),
-        client.objectAward.update({
+      if (current.heldSince === null) {
+        await tx.objectAward.update({
           where: { id: awardId },
           data: { heldSince: now },
-        }),
-      ]);
+        });
+      }
     } else {
-      // Ya tenía desventaja activa: conserva su heldSince y la ventana no se toca.
-      await throwCreate();
-    }
-  } else {
-    const createThrow = () =>
-      client.objectThrow.create({
-        data: { awardId, fromId: holderId, toId, at: now, roll, returned: false },
-      });
-    const moveWindow = () =>
-      client.objectAward.update({
-        where: { id: awardId },
-        // La fila guarda **una** ventana, así que la anterior no se puede cerrar
-        // aquí sin cerrar también la nueva: su rastro queda en las partidas ya
-        // marcadas y en el `ObjectThrow` que acaba de crearse, y `exitedAt` vuelve
-        // a `null` para que el objetivo quede con la desventaja activa. Con
-        // `exitedAt = now` la ventana nueva nacería vacía.
-        data: { exitedAt: null, holderId: toId, heldSince: now },
-      });
+      const createThrow = () =>
+        tx.objectThrow.create({
+          data: { awardId, fromId: holderId, toId, at: now, roll, returned: false },
+        });
+      const moveWindow = () =>
+        tx.objectAward.update({
+          where: { id: awardId },
+          // La fila guarda **una** ventana, así que la anterior no se puede cerrar
+          // aquí sin cerrar también la nueva: su rastro queda en las partidas ya
+          // marcadas y en el `ObjectThrow` que acaba de crearse, y `exitedAt` vuelve
+          // a `null` para que el objetivo quede con la desventaja activa. Con
+          // `exitedAt = now` la ventana nueva nacería vacía.
+          data: { exitedAt: null, holderId: toId, heldSince: now },
+        });
 
-    if (award.heldSince === null) {
-      // El lanzador era el ganador sin lanzar: no tenía ventana que marcar.
-      await client.$transaction([createThrow(), moveWindow()]);
-    } else {
-      await client.$transaction([
-        blockWindowUpdate(client, {
-          id: award.id,
+      if (current.heldSince === null) {
+        // El lanzador era el ganador sin lanzar: no tenía ventana que marcar.
+        await createThrow();
+        await moveWindow();
+      } else {
+        await blockWindowUpdate(tx, {
+          id: current.id,
           holderId,
-          heldSince: award.heldSince,
-        }),
-        createThrow(),
-        moveWindow(),
-      ]);
+          heldSince: current.heldSince,
+        });
+        await createThrow();
+        await moveWindow();
+      }
     }
-  }
 
-  return {
-    returned,
-    probability,
-    roll,
-    holderId: returned ? award.holderId : toId,
-  };
+    return {
+      returned,
+      probability,
+      roll,
+      holderId: returned ? holderId : toId,
+    };
+  });
 }
 
 export type FulfillObjectOptions = ObjectAwardsOptions & {
