@@ -108,8 +108,9 @@ normalidad. La partida que ya estaba en juego cuando le llegó la desventaja no 
 siguiente que empiece, sí.
 
 El portador **lanza** el objeto a otro participante con el comando `/lanzar-objeto` de Discord (el panel
-permite el mismo lanzamiento como respaldo). El lanzamiento es definitivo y puede devolverse. La
-probabilidad de que se devuelva es:
+permite el mismo lanzamiento como respaldo). Solo se puede lanzar mientras la edición está en curso:
+una vez terminada (`window.to`), los objetos pendientes se conservan pero no se pueden lanzar. El
+lanzamiento es definitivo y puede devolverse. La probabilidad de que se devuelva es:
 
 ```text
 min(0,99, max(0,01, (puestoObjetivo - puestoLanzador) / totalJugadores))

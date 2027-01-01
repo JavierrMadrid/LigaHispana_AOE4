@@ -15,6 +15,7 @@ import {
   draftConfirmationText,
   draftFailureText,
   draftResultText,
+  editionEndedText,
   holderNoticeText,
   missingObjectText,
   missingTargetText,
@@ -715,8 +716,17 @@ describe("textos", () => {
     expect(noticeKindToResend({ recorded: null, lastThrow: { returned: false } })).toBe("TARGET");
   });
 
+  it("con la edición terminada dice que no se pueden lanzar objetos", () => {
+    const texto = editionEndedText();
+
+    expect(texto).toContain("La edición ya ha terminado");
+    expect(texto).toContain("no se pueden lanzar objetos");
+    expect(texto).toContain("quedan como estaban");
+  });
+
   it("los textos de estado son claros y no hablan de ids", () => {
     for (const texto of [
+      editionEndedText(),
       noLosableAwardsText(),
       staleDraftText(),
       draftCancelledText(),

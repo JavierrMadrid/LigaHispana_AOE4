@@ -20,6 +20,7 @@ import { ObjectiveRankingDialog } from "@/components/objective-ranking-dialog";
 import { SectionIndexBar, type DocSection } from "@/components/section-index";
 import { StatFigure } from "@/components/stat-figure";
 import {
+  countLeadingObjectives,
   hasNoCap,
   hasReachedTarget,
   leaderDistance,
@@ -168,7 +169,9 @@ export function ParticipantObjectivesView({
       ? null
       : leaderDistance(bestBet.distance, bestBet.position, bestBet.metric);
   const onPodium = contending.filter((option) => (option.position ?? 0) <= 3).length;
-  const leading = contending.filter((option) => option.position === 1).length;
+  // «Objetivos que lideras» cuenta todo el catálogo: los hijos de familia y las
+  // competiciones ya poseídas también cuentan como liderados.
+  const leading = countLeadingObjectives(options);
   const oneAway = contending.filter((option) => option.position === 2).length;
 
   return (

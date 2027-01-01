@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   completedContenders,
   completionSummary,
+  countLeadingObjectives,
   contenderShare,
   contenderShareOfObjective,
   contenderValue,
@@ -631,6 +632,37 @@ describe("objectiveStandingsView", () => {
     const view = objectiveStandingsView(players, [ranked(4, 7), ranked(2, 3)]);
 
     expect(view.rows.map((row) => row.position)).toEqual([1, 2]);
+  });
+});
+
+describe("countLeadingObjectives: los objetivos que lidera el jugador", () => {
+  const lider = (overrides: Partial<{
+    kind: ObjectiveKind;
+    achieved: boolean;
+    position: number | null;
+  }> = {}) => ({
+    kind: "achievement" as const,
+    achieved: false,
+    position: null as number | null,
+    ...overrides,
+  });
+
+  it("cuenta los primeros puestos, también los de familia, y las competiciones poseídas", () => {
+    expect(
+      countLeadingObjectives([
+        lider({ position: 1 }),
+        lider({ position: 1 }),
+        lider({ kind: "competition", achieved: true, position: 1 }),
+        lider({ kind: "competition", achieved: true, position: null }),
+        lider({ position: 2 }),
+        lider({ position: null }),
+        lider({ kind: "competition", position: 2 }),
+      ]),
+    ).toBe(4);
+  });
+
+  it("sin objetivos no hay lideratos", () => {
+    expect(countLeadingObjectives([])).toBe(0);
   });
 });
 

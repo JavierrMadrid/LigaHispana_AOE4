@@ -4,8 +4,9 @@ import { notFound } from "next/navigation";
 import { WarningCircle } from "@phosphor-icons/react/dist/ssr/WarningCircle";
 import { EmptyState } from "@/components/empty-state";
 import { PageHead } from "@/components/page-head";
-import { ParticipantHeader, type ParticipantFigures } from "@/components/participant-header";
+import { ParticipantHeader } from "@/components/participant-header";
 import { ParticipantTabs } from "@/components/participant-tabs";
+import { participantFigures } from "@/lib/public";
 import { readParticipant } from "./data";
 
 // El avance de un jugador sale de la misma foto que la clasificación, que el
@@ -108,19 +109,9 @@ async function ParticipantFrame({
   // Las cifras de la cabecera son del catálogo entero —los carruseles de familia
   // también son objetivos, y sus puntos cuentan—, la misma cuenta que hacía la
   // ficha cuando la cabecera vivía en la pestaña de objetivos. El total suma
-  // además el bono de eventos, como la clasificación: los objetivos publican su
-  // punto base y el bono viaja aparte.
-  const achieved = options.filter((option) => option.achieved);
-  const figures: ParticipantFigures = {
-    owned: achieved.length,
-    total: options.length,
-    points:
-      achieved.reduce((total, option) => total + option.points, 0) +
-      eventBonus.total,
-    contending: options.filter(
-      (option) => !option.achieved && option.position !== null,
-    ).length,
-  };
+  // `earnedPoints` (lo cobrado, también en los objetivos por unidad a medias) y
+  // además el bono de eventos, como la clasificación.
+  const figures = participantFigures(options, eventBonus);
 
   return (
     <div>
